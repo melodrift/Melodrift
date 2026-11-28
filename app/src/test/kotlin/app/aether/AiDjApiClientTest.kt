@@ -63,7 +63,7 @@ class AiDjApiClientTest {
             val ok = client.checkConnection()
             assertEquals(AiApiCheckState.WORKING, ok.state)
             assertEquals(200, ok.httpCode)
-            assertEquals("Ollama", ok.providerLabel)
+            assertEquals("OpenAI", ok.providerLabel)
             assertEquals("llama3.2", ok.model)
             assertEquals("http://127.0.0.1:${server.address.port}/v1/chat/completions", ok.endpoint)
             assertEquals("OK", ok.replyPreview)
