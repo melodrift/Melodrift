@@ -418,7 +418,12 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                             compositingStrategy = if (printFlying()) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                         } else Modifier),
                 )
-                // Only while Now Playing is up: halftone morph over the cover during blends.
+                // Only while Now Playing is up: halftone particle dispersion over poster or Canvas during Automix.
+                val morphModifier = if (treatment == ArtTreatment.Original && (films.isNotEmpty() || videos.isNotEmpty())) {
+                    Modifier.fillMaxWidth().height(stage.filmFoot).graphicsLayer { alpha = grown(Growth::landed) }
+                } else {
+                    Modifier.at(printSpot).clip(Corners.Medium).graphicsLayer { alpha = grown(Growth::landed) }
+                }
                 if (shown) CoverMorph(
                     blends = container.playback.automixBlend,
                     planned = container.playback.automixPlanned,
@@ -426,7 +431,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     currentId = track.id.value,
                     treatment = treatment,
                     state = morph,
-                    modifier = Modifier.at(printSpot).graphicsLayer { alpha = grown(Growth::landed) },
+                    modifier = morphModifier,
                 )
                 Song(
                     track = track,

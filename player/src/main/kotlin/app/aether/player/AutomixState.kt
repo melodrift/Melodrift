@@ -174,10 +174,48 @@ data class Blend(
     val progress: Float,
     val atNanos: Long,
     val perSecond: Float,
+    val durationSec: Float = 0f,
 ) {
     /** Where the blend is this instant. */
     fun progressAt(nanos: Long): Float =
         (progress + perSecond * ((nanos - atNanos).coerceAtLeast(0L) / 1e9f)).coerceIn(0f, 1f)
+}
+
+internal data class MorphWindow(
+    val started: Boolean,
+    val progress: Float,
+    val perSecond: Float,
+    val durationSec: Float,
+)
+
+/**
+ * Aligns particle dispersion progress and rate with [crossfadeSeconds] while Automix is active
+ * (`crossfadeSeconds == 0` follows the transition's own audio span).
+ */
+internal fun morphWindowFor(
+    audioProgress: Float,
+    audioSpanMs: Float,
+    handoffFraction: Float,
+    crossfadeSeconds: Int,
+    playbackRate: Float,
+    isPlaying: Boolean,
+): MorphWindow {
+    val safeAudioMs = audioSpanMs.coerceAtLeast(500f)
+    val cfMs = if (crossfadeSeconds > 0) crossfadeSeconds * 1000f else safeAudioMs
+    val elapsedMs = audioProgress.coerceIn(0f, 1f) * safeAudioMs
+
+    return if (cfMs < safeAudioMs - 50f) {
+        val centerMs = handoffFraction.coerceIn(0.2f, 0.8f) * safeAudioMs
+        val startMs = (centerMs - cfMs * 0.5f).coerceIn(0f, (safeAudioMs - cfMs).coerceAtLeast(0f))
+        val started = elapsedMs >= startMs
+        val prog = if (started) ((elapsedMs - startMs) / cfMs).coerceIn(0f, 1f) else 0f
+        val perSec = if (isPlaying && started && prog < 1f) playbackRate * 1000f / cfMs else 0f
+        MorphWindow(started = started, progress = prog, perSecond = perSec, durationSec = cfMs / 1000f)
+    } else {
+        val prog = (elapsedMs / cfMs).coerceIn(0f, 1f)
+        val perSec = if (isPlaying && prog < 1f) playbackRate * 1000f / cfMs else 0f
+        MorphWindow(started = true, progress = prog, perSecond = perSec, durationSec = cfMs / 1000f)
+    }
 }
 
 /** Curated phrase & FX hint supplied by the optional AI API advisor for one outgoing->incoming pair. */

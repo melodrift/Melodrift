@@ -1716,6 +1716,8 @@ class AutomixController(
         publishBlend(out, into, force = true)
         blendFromId = out.currentMediaItem?.mediaId
         blendToId = into.currentMediaItem?.mediaId
+        val startWallSpan = (fadeMs * if (render.advanced) mediaRatio else 1.0).toFloat()
+        publishMorph(into, progress = 0f, wallSpan = startWallSpan)
         AutomixState.smartMixInProgress.value = isRealMix()
         if (isRealMix()) publishMixView(out, into)
         // The bar fills to the end through the first half of the blend, which
@@ -2334,15 +2336,19 @@ class AutomixController(
      * own speed), so the morph drawn between ticks follows the music to the frame.
      */
     private fun publishMorph(into: ExoPlayer, progress: Float, wallSpan: Float) {
-        if (!smartFadeActive) return
+        if (!smartFadeActive && !AutomixState.smartFadeEnabled.value) return
         val from = blendFromId ?: return
         val to = blendToId ?: return
-        val perSecond = if (into.isPlaying && progress < 1f && wallSpan > 0f) {
-            into.playbackParameters.speed * 1000f / wallSpan
-        } else {
-            0f
-        }
-        AutomixState.publish(Blend(from, to, progress, System.nanoTime(), perSecond))
+        val win = morphWindowFor(
+            audioProgress = progress,
+            audioSpanMs = wallSpan,
+            handoffFraction = render.handoffAt,
+            crossfadeSeconds = AutomixState.crossfadeSeconds.value,
+            playbackRate = into.playbackParameters.speed,
+            isPlaying = into.isPlaying,
+        )
+        if (!win.started) return
+        AutomixState.publish(Blend(from, to, win.progress, System.nanoTime(), win.perSecond, win.durationSec))
     }
 
     private fun clearMixView() {
@@ -2757,9 +2763,17 @@ class AutomixController(
         val toId = blendToId
         val mixSpan = session.clock.releaseAt.coerceAtLeast(1.0)
         if (fromId != null && toId != null && m >= 0.0) {
-            val prog = (m / mixSpan).toFloat().coerceIn(0f, 1f)
-            val perSec = if (out.isPlaying && prog < 1f) (1.0 / mixSpan).toFloat() else 0f
-            AutomixState.publish(Blend(fromId, toId, prog, now, perSec))
+            val win = morphWindowFor(
+                audioProgress = (m / mixSpan).toFloat().coerceIn(0f, 1f),
+                audioSpanMs = (mixSpan * 1000.0).toFloat(),
+                handoffFraction = (session.clock.handoffAt / mixSpan).toFloat().coerceIn(0.2f, 0.8f),
+                crossfadeSeconds = AutomixState.crossfadeSeconds.value,
+                playbackRate = 1f,
+                isPlaying = out.isPlaying,
+            )
+            if (win.started) {
+                AutomixState.publish(Blend(fromId, toId, win.progress, now, win.perSecond, win.durationSec))
+            }
         }
         announceLoopPosition()
         if (m >= session.clock.elementAt + LOOP_END_MARGIN_SECONDS) finishLoop()
