@@ -52,6 +52,12 @@ interface AnalysisAudio {
      * the next tick. Asking is what starts fetching it. Never blocks.
      */
     fun copyOf(trackId: String): AnalysisCopy?
+
+    /**
+     * Optional fast streaming reader for provisional head-only BPM & key detection while the full
+     * track is still downloading. Default returns null.
+     */
+    fun fastCopyOf(trackId: String): AnalysisCopy? = null
 }
 
 /** One readable copy of a song: [key] names that copy, [open] gives a fresh source over it each time. */
@@ -197,9 +203,20 @@ class TrackAnalyzer(
      * 22:09:41.
      */
     private val triedRenditions = ConcurrentHashMap.newKeySet<String>()
+    private val previewRunning = ConcurrentHashMap.newKeySet<String>()
+    private val previewAttempted = ConcurrentHashMap.newKeySet<String>()
+    private val fullAnalyzed = ConcurrentHashMap.newKeySet<String>()
+    private val dspLock = Any()
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "aether-automix-analysis").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY
+        }
+    }
+
+    private val previewExecutor = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "aether-automix-preview").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY
         }
@@ -237,7 +254,8 @@ class TrackAnalyzer(
         executor.execute {
             val stored = store.load(trackId) ?: return@execute
             Log.d(TAG, "Restored analysis for $trackId: bpm=${stored.bpm} conf=${stored.beatConfidence}")
-            results.putIfAbsent(trackId, stored)
+            fullAnalyzed.add(trackId)
+            results[trackId] = stored
         }
     }
 
@@ -252,15 +270,12 @@ class TrackAnalyzer(
      * is the difference between something being wrong and something simply
      * taking the several seconds it takes.
      */
-    fun isAnalysing(trackId: String): Boolean = trackId in running
+    fun isAnalysing(trackId: String): Boolean = trackId in running || trackId in previewRunning
 
     /**
      * Queues [trackId] for analysis if it isn't done or in flight. Cheap to call on every tick: a
      * track measured before (in any session) is restored from the store, and one whose audio isn't
-     * on the phone yet is asked for and looked at again next tick.
-     *
-     * One pass, over the whole track, once its audio is all there: AETHER's source fetches a song
-     * whole (BitChord's analysed an opening first, while its cache filled as the song played).
+     * on the phone yet triggers an instant 36s head-stream preview pass while the whole file downloads.
      */
     fun request(trackId: String, durationSeconds: Double, urgent: Boolean = false) {
         if (trackId.isBlank()) return
@@ -270,21 +285,102 @@ class TrackAnalyzer(
             if (urgent) synchronized(waiting) { waiting.firstOrNull { it.trackId == trackId }?.urgent = true }
             return
         }
-        // A track measured in an earlier session costs nothing to restore, so only the work below
-        // waits for the phone to cool.
         restoreOnce(trackId)
         if (overheated) return
         val recorded = results[trackId]
-        if (recorded != null && recorded.isUsable) return
-        val copy = audio.copyOf(trackId) ?: return
+        val hasWhole = trackId in fullAnalyzed || (recorded != null && recorded.status == TrackAnalysis.STATUS_READY && !recorded.isUsable)
+        if (hasWhole) return
+
+        val copy = audio.copyOf(trackId)
+        if (copy == null) {
+            // Whole copy still downloading: try fast head preview over range-streamed audio once.
+            if ((recorded == null || !recorded.isUsable) &&
+                trackId !in previewAttempted &&
+                previewRunning.add(trackId)
+            ) {
+                val headCopy = audio.fastCopyOf(trackId)
+                if (headCopy != null) {
+                    previewAttempted.add(trackId)
+                    previewExecutor.execute { runHeadPreview(trackId, durationSeconds, headCopy) }
+                } else {
+                    previewRunning.remove(trackId)
+                }
+            }
+            return
+        }
         if (recorded != null && copy.key in triedRenditions) return
         if (!running.add(trackId)) return
 
-        // AETHER: passes wait in line, and the one a mix is waiting on ([urgent]: the song coming next,
-        // moved there a moment ago, say) goes first, ahead of songs that were next before it. BitChord's
-        // single thread took them strictly in the order asked.
         synchronized(waiting) { waiting += Waiting(trackId, durationSeconds, urgent, nextTicket++) }
         executor.execute(::runNext)
+    }
+
+    private fun runHeadPreview(trackId: String, durationSeconds: Double, copy: AnalysisCopy) {
+        try {
+            if (stopped || results[trackId]?.isUsable == true) return
+            val effectiveDuration = if (durationSeconds.isFinite() && durationSeconds > 0.0) {
+                durationSeconds
+            } else {
+                copy.open()?.use(AudioDecoder::containerDurationSeconds) ?: 180.0
+            }
+            val decodeSpan = minOf(effectiveDuration, HEAD_PREVIEW_SECONDS)
+            if (decodeSpan < MIN_HEAD_SECONDS) return
+            val decoded = copy.open()?.use { AudioDecoder.decodeRegion(it, 0.0, decodeSpan) { stopped } } ?: return
+            val (pcm, _) = decoded
+            val decodedSec = if (pcm.sampleRate > 0) pcm.samples.size / pcm.sampleRate else 0.0
+            if (decodedSec < MIN_HEAD_SECONDS || stopped) return
+            val structRate = TrackFeatures.sampleRate
+            val samples = if (abs(pcm.sampleRate - structRate) > 1.0) {
+                synchronized(dspLock) { TrackFeatures.resample(pcm.samples, pcm.sampleRate, structRate) } ?: return
+            } else {
+                pcm.samples
+            }
+            val features = synchronized(dspLock) {
+                TrackFeatures.analyze(samples, effectiveDuration.coerceAtLeast(decodedSec))
+            } ?: return
+            if (features.bpm <= 0.0 || stopped) return
+            results.putIfAbsent(trackId, provisionalAnalysis(trackId, effectiveDuration.coerceAtLeast(decodedSec), features))
+            Log.d(TAG, "Fast head preview $trackId: ${features.bpm} BPM ${features.key} (${decodedSec}s)")
+        } catch (t: Throwable) {
+            Log.w(TAG, "Fast preview failed for $trackId: ${t.message}")
+        } finally {
+            previewRunning.remove(trackId)
+        }
+    }
+
+    private fun provisionalAnalysis(trackId: String, duration: Double, features: TrackFeatures.Features): TrackAnalysis {
+        val beatSec = if (features.beatInterval > 0.0) features.beatInterval else 60.0 / features.bpm
+        val first = features.firstBeat.takeIf { it.isFinite() && it >= 0.0 } ?: 0.25
+        val downbeats = if (features.downbeats.isNotEmpty()) {
+            features.downbeats
+        } else {
+            generateSequence(first) { it + beatSec * 4.0 }.takeWhile { it < duration - 0.5 }.toList()
+        }
+        return TrackAnalysis(
+            status = TrackAnalysis.STATUS_READY,
+            trackId = trackId,
+            duration = duration,
+            contentEndTime = (duration - 1.5).coerceAtLeast(features.contentEndTime),
+            bpm = features.bpm,
+            beatInterval = beatSec,
+            beatConfidence = features.beatConfidence.coerceAtLeast(0.58),
+            downbeats = downbeats,
+            firstBeat = first,
+            phraseBoundaries = features.phraseBoundaries,
+            key = features.key,
+            keyConfidence = features.keyConfidence,
+            audibleStartTime = features.audibleStartTime,
+            pickupTime = features.pickupTime,
+            introEndTime = features.introEndTime,
+            outroStartTime = features.outroStartTime,
+            mixInTime = features.mixInTime.takeIf { it > 0.0 } ?: downbeats.getOrElse(4) { first },
+            mixOutTime = features.mixOutTime,
+            mixInCandidates = features.mixInCandidates,
+            mixOutCandidates = features.mixOutCandidates,
+            energyCurve = features.energyCurve,
+            lowEnergyCurve = features.lowEnergyCurve,
+            vocalProbability = features.vocalProbability,
+        )
     }
 
     /** A pass waiting for the thread. */
@@ -313,13 +409,13 @@ class TrackAnalyzer(
                         Process.THREAD_PRIORITY_DEFAULT
                     },
                 )
-                val landed = results[trackId]
-                if (landed != null && landed.isUsable) return@run
+                if (trackId in fullAnalyzed && results[trackId]?.isUsable == true) return@run
                 if (stopped) return@run
                 val outcome = analyze(trackId, durationSeconds)
                 val whole = outcome.analysis
                 if (whole != null) {
                     results[trackId] = whole
+                    if (whole.isUsable) fullAnalyzed.add(trackId)
                     shortDecodes.remove(trackId)
                     store.save(trackId, whole)
                     restoreAttempted.add(trackId)
@@ -481,6 +577,12 @@ class TrackAnalyzer(
         if (stopped) return WholeTrack(null)
         if (structural.decodedShort) return WholeTrack(null, decodedShort = true)
         val features = structural.features ?: return WholeTrack(empty(trackId, effectiveDuration))
+
+        // Expose Pass 1 DSP BPM/Key immediately in RAM so Deck A/B telemetry & Mix Now work
+        // right away while Beat This! + UMX-HQ neural models refine the grids below.
+        if (features.bpm > 0.0) {
+            results.putIfAbsent(trackId, provisionalAnalysis(trackId, effectiveDuration, features))
+        }
 
         // Pass 2 (Phases 2 and 3, models): the Beat This! grid and the open-unmix vocal mask, over
         // the opening and the ending only. A transition only ever reads the tail of the outgoing
@@ -919,9 +1021,13 @@ class TrackAnalyzer(
 
     fun release() {
         executor.shutdownNow()
+        previewExecutor.shutdownNow()
         restoreAttempted.clear()
         shortDecodes.clear()
         triedRenditions.clear()
+        previewRunning.clear()
+        previewAttempted.clear()
+        fullAnalyzed.clear()
         tracker.release()
         vocals.release()
     }
@@ -1011,6 +1117,7 @@ class TrackAnalyzer(
          * whose first attempt covered only a few seconds.
          */
         const val HEAD_RETRY_GROWTH = 2
+        const val HEAD_PREVIEW_SECONDS = 34.0
     }
 }
 

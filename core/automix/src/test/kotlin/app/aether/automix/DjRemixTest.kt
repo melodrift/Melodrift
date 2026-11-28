@@ -98,6 +98,53 @@ class DjRemixTest {
         assertEquals(64, plan.transitionBeats)
     }
 
+    @Test
+    fun `provisional track without downbeats synthesizes beat-locked mix now transition`() {
+        val deckA = track("a", bpm = 124.0, key = "A minor", vocal = 0.3).copy(
+            downbeats = emptyList(),
+            headBeats = null,
+            tailBeats = null,
+        )
+        val deckB = track("b", bpm = 126.0, key = "C major", vocal = 0.2).copy(
+            downbeats = emptyList(),
+            headBeats = null,
+            tailBeats = null,
+        )
+
+        val plan = planImmediateDjTransition(
+            analysis = deckA,
+            nextAnalysis = deckB,
+            currentTime = 20.0,
+            duration = deckA.duration,
+            style = DjRemixStyle.ADAPTIVE,
+        )
+
+        assertEquals(TransitionStyle.DJ_BLEND, plan.transitionStyle)
+        assertTrue(plan.bassSwap)
+        assertTrue(plan.transitionStart >= 21.0)
+        assertEquals(124.0 / 126.0, plan.incomingPlaybackRate, 1e-3)
+    }
+
+    @Test
+    fun `harmonic style uses filter handoff instead of plain crossfade on tempo gap`() {
+        val deckA = track("a", bpm = 120.0, key = "C major", vocal = 0.9)
+        val deckB = track("b", bpm = 94.0, key = "F♯ major", vocal = 0.9)
+
+        val plan = planTransition(
+            analysis = deckA,
+            nextAnalysis = deckB,
+            currentTrack = TransitionTrackInfo("a", 200_000),
+            nextTrack = TransitionTrackInfo("b", 200_000),
+            currentTime = 10.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            djStyle = DjRemixStyle.HARMONIC,
+        )
+
+        assertEquals(TransitionStyle.DJ_FILTER, plan.transitionStyle)
+    }
+
     private fun track(id: String, bpm: Double, key: String, vocal: Double): TrackAnalysis {
         val beat = 60.0 / bpm
         val beats = generateSequence(0.5) { it + beat }.takeWhile { it < 199.0 }.toList()

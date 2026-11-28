@@ -225,7 +225,7 @@ internal fun AiDjRemixSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             GlassPill(
-                text = if (buildingMix) "Matching…" else "Build Similar BPM Mix",
+                text = if (buildingMix) "Matching…" else "Remix Similar BPM",
                 icon = Glyph.Discover,
                 lit = true,
                 modifier = Modifier.weight(1f),
@@ -238,7 +238,7 @@ internal fun AiDjRemixSheet(
                             val count = actions.rebuildAiDjMixFrom(currentTrack)
                             buildingMix = false
                             actions.keep.note(
-                                if (count > 0) "Queued $count similar BPM & harmonic songs"
+                                if (count > 0) "Deck B & queue remixed with $count BPM-matched tracks"
                                 else "No additional recommendations found",
                             )
                         }
@@ -251,15 +251,11 @@ internal fun AiDjRemixSheet(
                 onClick = {
                     if (state.upcoming.size > 1) {
                         actions.playback.reorderQueueForDj(activeStyle == DjRemixStyle.HARMONIC)
-                        actions.keep.note("Upcoming queue matched by BPM & Camelot key")
+                        actions.keep.note("Upcoming queue sorted by BPM & Camelot key")
                     } else {
                         actions.keep.note("Add more upcoming songs to sort")
                     }
                 },
-            )
-            GlassPill(
-                text = "Close",
-                onClick = onDismiss,
             )
         }
     }
@@ -300,7 +296,7 @@ private fun DeckTelemetryCard(
         Txt(track?.artistLine.orEmpty().ifBlank { "Waiting" }, Type.Meta, color = Ink.Grey, maxLines = 1)
         Spacer(Modifier.height(8.dp))
 
-        val bpmText = if (bpm > 0.0) "${bpm.roundToInt()} BPM" else "Measuring…"
+        val bpmText = if (bpm > 0.0) "${bpm.roundToInt()} BPM" else if (track != null) "Syncing BPM…" else "Waiting"
         val stretchText = stretchPct?.let {
             val sign = if (it >= 0.0) "+" else ""
             " ($sign${"%.1f".format(java.util.Locale.ROOT, it)}%)"

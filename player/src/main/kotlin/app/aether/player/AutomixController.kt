@@ -1283,11 +1283,11 @@ class AutomixController(
      */
     private fun requestAnalysisAround(player: ExoPlayer, duration: Long) {
         val currentItem = player.currentMediaItem ?: return
+        if (!currentItem.isVideoOrigin) requestAnalysis(currentItem, duration)
         val nextIndex = player.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET) return
         val nextItem = player.getMediaItemAt(nextIndex)
-        if (currentItem.isVideoOrigin || nextItem.isVideoOrigin || !mixable(currentItem, nextItem)) return
-        requestAnalysis(currentItem, duration)
+        if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) return
         requestAnalysis(nextItem, nextItemDurationMs(nextIndex, nextItem))
     }
 
@@ -2993,10 +2993,13 @@ class AutomixController(
                 FilterTransitionVariant.ECHO_RIDE -> "Echo Ride"
             }
             plan?.transitionStyle == TransitionStyle.GAPLESS -> "Gapless Album Flow"
-            plan != null -> "Smooth Crossfade"
-            a.isUsable && b?.isUsable == true -> "Ready to Mix"
-            a.isUsable -> "Analysing Deck B"
-            else -> "Measuring Tempo & Key"
+            a.isUsable && b?.isUsable == true -> {
+                val alignedB = HarmonicWheel.alignedBpm(aBpm, bBpm)
+                val delta = if (aBpm > 0.0) abs(1.0 - aBpm / alignedB) else 1.0
+                if (delta <= 0.14) "Beatmatch · Bass Swap Ready" else "Filter Handoff Ready"
+            }
+            a.isUsable -> "Deck A ${aBpm.roundToInt()} BPM · Syncing B"
+            else -> "Syncing Beat Grid…"
         }
 
         val bars = when {

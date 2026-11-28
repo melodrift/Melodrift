@@ -27,6 +27,8 @@ import app.aether.player.automix.LocalAudioSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -61,6 +63,7 @@ internal class AutomixAudio(
 
     private val asked = ConcurrentHashMap<String, Asked>()
     private val found = ConcurrentHashMap<String, Found>()
+    private val liveStreams = ConcurrentHashMap<String, Stream>()
     private val fetching = ConcurrentHashMap.newKeySet<String>()
     private val failedAt = ConcurrentHashMap<String, Long>()
 
@@ -81,6 +84,17 @@ internal class AutomixAudio(
             null -> fetch(id)
         }
         return null
+    }
+
+    override fun fastCopyOf(trackId: String): AnalysisCopy? {
+        val id = MediaId(trackId)
+        if (env.keptFile(id) != null || found.containsKey(trackId)) return null
+        val stream = liveStreams[trackId]?.takeIf { it.manifest == Stream.Manifest.NONE }
+        if (stream == null) {
+            fetch(id)
+            return null
+        }
+        return AnalysisCopy("stream:${stream.cacheKey}") { HttpRangeMediaDataSource(env.http, stream) }
     }
 
     private fun phoneCopy(uri: Uri) = AnalysisCopy(uri.toString()) { LocalAudioSource.open(context.contentResolver, uri) }
@@ -111,21 +125,30 @@ internal class AutomixAudio(
             return Found.Cached(store, key, ContentMetadata.getContentLength(store.getContentMetadata(key)))
         }
         val ask = asked[id.value]
-        val listening = ask != null && !ask.playing
-        var stream = streamOf(id, if (listening) StreamPurpose.LISTEN else StreamPurpose.KEEP, ask?.track)
-        if (listening && !wholeAndLight(stream)) stream = streamOf(id, StreamPurpose.KEEP, null)
+        // Prefer LISTEN first so Automix and ExoPlayer share automixCache without downloading twice.
+        var stream = streamOf(id, StreamPurpose.LISTEN, ask?.track)
+        if (!wholeAndLight(stream)) {
+            stream = runCatching { streamOf(id, StreamPurpose.KEEP, ask?.track) }.getOrNull()
+                ?.takeIf(::wholeAndLight)
+                ?: streamOf(id, StreamPurpose.KEEP, null)
+        }
         val uri = Uri.parse(stream.url)
         if (LocalAudioSource.isLocal(uri)) return Found.OnPhone(uri)
         if (!wholeAndLight(stream)) {
             Log.d(TAG, "${id.value}: no one file to measure (${stream.manifest}, ${stream.sampleRateHz} Hz)")
             return Found.Unreadable
         }
-        val began = SystemClock.elapsedRealtime()
-        val cache = AudioStore.automixCache(context)
-        val length = write(cache, stream)
-        if (length <= 0L || !cache.isCached(stream.cacheKey, 0, length)) throw IOException("the cache didn't keep it whole")
-        Log.d(TAG, "fetched ${id.value} for Automix (${stream.cacheKey}, ${length / 1024} KB) in ${SystemClock.elapsedRealtime() - began} ms")
-        return Found.Cached(cache, stream.cacheKey, length)
+        liveStreams[id.value] = stream
+        return try {
+            val began = SystemClock.elapsedRealtime()
+            val cache = AudioStore.automixCache(context)
+            val length = write(cache, stream)
+            if (length <= 0L || !cache.isCached(stream.cacheKey, 0, length)) throw IOException("the cache didn't keep it whole")
+            Log.d(TAG, "fetched ${id.value} for Automix (${stream.cacheKey}, ${length / 1024} KB) in ${SystemClock.elapsedRealtime() - began} ms")
+            Found.Cached(cache, stream.cacheKey, length)
+        } finally {
+            liveStreams.remove(id.value)
+        }
     }
 
     private suspend fun streamOf(id: MediaId, purpose: StreamPurpose, track: Track?): Stream =
@@ -221,5 +244,77 @@ internal class CacheMediaDataSource(
 
     private companion object {
         const val WINDOW = 512 * 1024
+    }
+}
+
+/**
+ * Lightweight HTTP range-backed [MediaDataSource] with an in-memory 128 KB page cache for instant
+ * head-preview decoding before the full file finishes downloading into [AudioStore.automixCache].
+ */
+internal class HttpRangeMediaDataSource(
+    private val client: OkHttpClient,
+    private val stream: Stream,
+) : MediaDataSource() {
+    private val totalLength = stream.contentLength ?: -1L
+    private val pages = object : LinkedHashMap<Long, ByteArray>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean = size > MAX_PAGES
+    }
+    private var totalFetched = 0L
+    @Volatile private var closed = false
+
+    @Synchronized
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (closed || position < 0L) return -1
+        if (totalLength > 0L && position >= totalLength) return -1
+        if (size == 0) return 0
+
+        val pageIndex = position / PAGE_BYTES
+        val pageOffset = (position % PAGE_BYTES).toInt()
+        val page = pages[pageIndex] ?: fetchPage(pageIndex) ?: return -1
+        if (pageOffset >= page.size) return -1
+
+        val available = minOf(size, page.size - pageOffset)
+        System.arraycopy(page, pageOffset, buffer, offset, available)
+        return available
+    }
+
+    private fun fetchPage(pageIndex: Long): ByteArray? {
+        if (closed || totalFetched >= MAX_TOTAL_BYTES) return null
+        val start = pageIndex * PAGE_BYTES
+        if (totalLength > 0L && start >= totalLength) return null
+        val end = if (totalLength > 0L) {
+            minOf(totalLength - 1L, start + PAGE_BYTES - 1L)
+        } else {
+            start + PAGE_BYTES - 1L
+        }
+        val reqBuilder = Request.Builder()
+            .url(stream.url)
+            .header("Range", "bytes=$start-$end")
+        stream.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+        return try {
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val bytes = resp.body?.bytes() ?: return null
+                totalFetched += bytes.size
+                pages[pageIndex] = bytes
+                bytes
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun getSize(): Long = totalLength
+
+    @Synchronized
+    override fun close() {
+        closed = true
+        pages.clear()
+    }
+
+    private companion object {
+        const val PAGE_BYTES = 128L * 1024L
+        const val MAX_PAGES = 28
+        const val MAX_TOTAL_BYTES = 6L * 1024L * 1024L
     }
 }

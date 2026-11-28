@@ -8,13 +8,13 @@ import kotlin.math.roundToInt
 /** AI DJ mixing profile selectable live from the Now Playing DJ console or Sound settings. */
 enum class DjRemixStyle(val key: String, val label: String) {
     /** Beatmatched blend + loop extension + vocal-aware bass/EQ swap. */
-    ADAPTIVE("adaptive", "Adaptive AI"),
+    ADAPTIVE("adaptive", "Adaptive"),
 
     /** Extended phrase-locked club blends (16/8 bars) with pronounced bass swap & loops. */
     CLUB_LOOP("club", "Club Loop"),
 
     /** Key-conscious melodic blends (8/4 bars) with smooth EQ/filter handoffs. */
-    HARMONIC("harmonic", "Harmonic Flow"),
+    HARMONIC("harmonic", "Harmonic"),
     ;
 
     companion object {
@@ -203,7 +203,7 @@ fun planImmediateDjTransition(
     currentTime: Double,
     duration: Double,
     style: DjRemixStyle = DjRemixStyle.ADAPTIVE,
-    leadSeconds: Double = 1.6,
+    leadSeconds: Double = 1.1,
 ): TransitionPlan {
     val length = max(duration, analysis.duration)
     if (length <= 0.0) return TransitionPlan(blocked = true, reason = "no-duration")
@@ -231,10 +231,18 @@ fun planImmediateDjTransition(
     val barSeconds = beatSeconds * 4.0
 
     // Anchor Mix Now start onto the first upcoming downbeat >= safeNow + leadSeconds,
-    // or fallback to the nearest upcoming beat so Mix Now feels responsive within ~2s.
+    // synthesizing a 4/4 grid from firstBeat when sparse provisional analysis has few downbeats.
     val earliestStart = min(safeNow + max(0.5, leadSeconds), length - 1.2)
+    val effectiveDownbeats = if (analysis.downbeats.isNotEmpty()) {
+        analysis.downbeats
+    } else if (currentBpm in 40.0..220.0) {
+        val anchor0 = analysis.firstBeat.takeIf { it.isFinite() && it >= 0.0 } ?: 0.25
+        generateSequence(anchor0) { it + barSeconds }.takeWhile { it < length - 0.5 }.toList()
+    } else {
+        emptyList()
+    }
     val allBeats = analysis.tailBeats?.beats?.ifEmpty { null } ?: analysis.headBeats?.beats.orEmpty()
-    val anchorStart = analysis.downbeats.firstOrNull { it >= earliestStart && it <= safeNow + barSeconds + leadSeconds }
+    val anchorStart = effectiveDownbeats.firstOrNull { it >= earliestStart && it <= safeNow + barSeconds + leadSeconds }
         ?: allBeats.firstOrNull { it >= earliestStart && it <= safeNow + 3.0 }
         ?: earliestStart
 

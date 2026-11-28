@@ -1445,6 +1445,7 @@ fun planTransition(
         albumSequential = albumSequential,
         advanced = advanced,
         phraseBars = resolvedPhraseBars,
+        djStyle = djStyle,
     )
     if (djStyle == DjRemixStyle.HARMONIC && plan.transitionStyle == TransitionStyle.DJ_FILTER && plan.filterSweep > 0.0) {
         plan = plan.copy(filterSweep = (plan.filterSweep * 0.65).coerceAtLeast(0.35))
@@ -1496,6 +1497,7 @@ private fun planTransitionInner(
     albumSequential: Boolean = false,
     advanced: Boolean = false,
     phraseBars: Int = 0,
+    djStyle: DjRemixStyle = DjRemixStyle.ADAPTIVE,
 ): TransitionPlan {
     val length = max(duration.orZero(), trackDurationSeconds(currentTrack))
     val playbackTime = max(0.0, currentTime.orZero())
@@ -1586,7 +1588,9 @@ private fun planTransitionInner(
     // unsynced songs on top of each other mid-arrangement. The listener's own
     // crossfade at the real end of the song, into the incoming intro, is what
     // sounds right for these.
-    if (isUnmixablePair(analysis, nextAnalysis)) {
+    // Club Loop / Harmonic DJ profiles always try a vocal-safe filter or bass handoff rather than
+    // dropping to a dry flat crossfade when both songs have measured tempi.
+    if (djStyle == DjRemixStyle.ADAPTIVE && isUnmixablePair(analysis, nextAnalysis)) {
         val transitionStart = max(0.0, finalMixAnchor - standardFade)
         val incomingCueTime = incomingStartPoint(nextAnalysis)
         val started = playbackTime >= transitionStart
