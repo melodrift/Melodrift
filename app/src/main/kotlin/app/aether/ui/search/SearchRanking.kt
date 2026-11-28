@@ -104,8 +104,10 @@ internal object SearchRanking {
         val albumWords = track.album?.title?.let { TrackNormalizer.identityKey(it) }
             ?.split(' ')?.filter { it.isNotBlank() }.orEmpty().toSet()
 
+        val lowerTitle = TrackNormalizer.identityKey(track.title)
+        val rawLowerWords = lowerTitle.split(' ').filter { it.isNotBlank() }.toSet()
         val allArtistWords = artistWords + featuredWords
-        val combinedWords = (titleWords + allArtistWords).toSet()
+        val combinedWords = (titleWords + allArtistWords + rawLowerWords).toSet()
 
         // Strip matched artist tokens from the query so "blinding lights the weeknd"
         // discovers that the remaining title portion is an exact match for "blinding lights".
@@ -153,23 +155,25 @@ internal object SearchRanking {
 
         // Version/derivative fidelity modifier.
         val tags = titleAnalysis.version.tags
-        val lowerTitle = TrackNormalizer.identityKey(track.title)
-        val rawLowerWords = lowerTitle.split(' ').filter { it.isNotBlank() }.toSet()
         val hasUnbracketedDerivative = rawLowerWords.any { it in DERIVATIVE_NOISE_WORDS } && !q.wantsDerivativeAudio
         val hasLoopNoise = rawLowerWords.any { it in LOOP_NOISE_WORDS } && !q.wantsExtendedLoop
 
         if (tags.isEmpty() && !hasUnbracketedDerivative && !hasLoopNoise) {
-            // Pure studio master.
-            score += 150.0
-            if (titleAnalysis.version.variants.isEmpty()) score += 20.0
+            // Pure studio master: boosted only when user did not explicitly request a variant tag.
+            if (q.requestedTags.isEmpty()) {
+                score += 150.0
+                if (titleAnalysis.version.variants.isEmpty()) score += 20.0
+            }
         } else {
             val matchedRequested = tags.count { it in q.requestedTags }
-            score += matchedRequested * 260.0
+            score += matchedRequested * 340.0
 
             val unwantedTags = tags.filter { it !in q.requestedTags }
             for (tag in unwantedTags) {
                 score -= when (tag) {
-                    VersionTag.SLOWED, VersionTag.REVERB, VersionTag.NIGHTCORE, VersionTag.SPED_UP -> 480.0
+                    // "Slowed + Reverb" commonly go together when listener asks for "slowed".
+                    VersionTag.REVERB -> if (VersionTag.SLOWED in q.requestedTags) 15.0 else 480.0
+                    VersionTag.SLOWED, VersionTag.NIGHTCORE, VersionTag.SPED_UP -> 480.0
                     VersionTag.KARAOKE, VersionTag.A_CAPPELLA, VersionTag.INSTRUMENTAL, VersionTag.COVER, VersionTag.DEMO -> 430.0
                     VersionTag.MASHUP, VersionTag.MEDLEY -> 320.0
                     VersionTag.REMIX -> 270.0

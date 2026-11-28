@@ -70,7 +70,7 @@ class StationAiDjTest {
             "ytm:seed" to analysis("ytm:seed", bpm = 126.0, key = "A minor"),
             "ytm:clash" to analysis("ytm:clash", bpm = 91.0, key = "E♭ minor"),
             "ytm:dbl" to analysis("ytm:dbl", bpm = 64.0, key = "C major"), // half-time 128 BPM, relative 8B
-            "ytm:harm" to analysis("ytm:harm", bpm = 125.0, key = "E minor"), // +1 BPM, Camelot 9A
+            "ytm:harm" to analysis("ytm:harm", bpm = 125.0, key = "A minor"), // +1 BPM, Camelot 8A match
         )
 
         val result = Station.extendSmart(
@@ -89,6 +89,19 @@ class StationAiDjTest {
         )
 
         assertEquals(listOf("ytm:harm", "ytm:dbl"), result.map { it.id.value })
+
+        val neutralPick = Station.extendSmart(
+            existing = listOf(seed),
+            candidates = listOf(
+                Station.RecommendationCandidate(song("other", "Neutral Track", "Neutral Artist"), fromUpNext = true, similarityRank = 0),
+                Station.RecommendationCandidate(harmonicMatch, fromUpNext = true, similarityRank = 1),
+            ),
+            limit = 1,
+            seed = seed,
+            taste = Station.TasteHints(likedArtists = setOf("Artist D")),
+            aiDjActive = false,
+        )
+        assertEquals(listOf("ytm:harm"), neutralPick.map { it.id.value })
     }
 
     @Test
