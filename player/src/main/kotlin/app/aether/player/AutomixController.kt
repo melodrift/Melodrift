@@ -2297,6 +2297,8 @@ class AutomixController(
     /** AETHER: the songs of the transition in flight, for the cover's morph. */
     private var blendFromId: String? = null
     private var blendToId: String? = null
+    private var loopFromId: String? = null
+    private var loopToId: String? = null
 
     /**
      * AETHER: where the blend is, and how fast it's moving (the incoming song's own clock, at its
@@ -2320,6 +2322,8 @@ class AutomixController(
         AutomixState.publish(null)
         blendFromId = null
         blendToId = null
+        loopFromId = null
+        loopToId = null
         mixWavePair = null
         mixViewIds = null
         outgoingWave = null
@@ -2628,6 +2632,8 @@ class AutomixController(
         inPort: LoopMixPort,
     ) {
         val items = (0 until out.mediaItemCount).map { out.getMediaItemAt(it) }
+        loopFromId = out.currentMediaItem?.mediaId
+        loopToId = items.getOrNull(nextIndex)?.mediaId
         queuedItemCount = items.size
         into.skipSilenceEnabled = false
         into.repeatMode = out.repeatMode
@@ -2673,6 +2679,9 @@ class AutomixController(
         if (session.outPort.interrupted) return loopBail("the outgoing sink was flushed", settle = false)
         if (session.outPort.tookOver) {
             phase = Phase.LOOP_RUNNING
+            blendFromId = loopFromId
+            blendToId = loopToId
+            loopToId?.let { AutomixState.publishIncoming(it) }
             AutomixState.smartTransitionWindow.value = null
             AutomixState.smartMixInProgress.value = true
             scope.launch(Dispatchers.Default) {
@@ -2715,6 +2724,14 @@ class AutomixController(
             handOff(out, into)
         }
         publishLoopBeat(session, m, now)
+        val fromId = blendFromId
+        val toId = blendToId
+        val mixSpan = session.clock.releaseAt.coerceAtLeast(1.0)
+        if (fromId != null && toId != null && m >= 0.0) {
+            val prog = (m / mixSpan).toFloat().coerceIn(0f, 1f)
+            val perSec = if (out.isPlaying && prog < 1f) (1.0 / mixSpan).toFloat() else 0f
+            AutomixState.publish(Blend(fromId, toId, prog, now, perSec))
+        }
         announceLoopPosition()
         if (m >= session.clock.elementAt + LOOP_END_MARGIN_SECONDS) finishLoop()
     }
