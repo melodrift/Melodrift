@@ -13,10 +13,10 @@ import app.aether.player.Station
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Test
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
-import kotlin.test.AfterTest
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
 
 class AiDjApiClientTest {
 
-    @AfterTest
+    @After
     fun resetState() {
         AutomixState.aiApiCheck.value = AiApiCheckResult()
     }
