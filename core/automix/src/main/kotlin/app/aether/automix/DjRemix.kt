@@ -231,7 +231,7 @@ private data class AnchorCandidate(
 
 private fun effectiveDownbeatsFor(analysis: TrackAnalysis, length: Double, beatSeconds: Double): List<Double> {
     if (analysis.downbeats.isNotEmpty()) return analysis.downbeats
-    if (beatSeconds <= 0.0 || length <= 1.0) return emptyList()
+    if (analysis.bpm !in 40.0..220.0 || beatSeconds <= 0.0 || length <= 1.0) return emptyList()
     val barSeconds = beatSeconds * 4.0
     val anchor0 = analysis.firstBeat.takeIf { it.isFinite() && it >= 0.0 && it < length } ?: 0.25
     return generateSequence(anchor0) { it + barSeconds }.takeWhile { it < length - 0.5 }.toList()
