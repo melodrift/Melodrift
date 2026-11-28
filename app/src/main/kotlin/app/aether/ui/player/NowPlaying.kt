@@ -418,7 +418,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                             compositingStrategy = if (printFlying()) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                         } else Modifier),
                 )
-                // Only while Now Playing is up: halftone morph + twinkling sparkles over poster & Canvas.
+                // Only while Now Playing is up: halftone morph over the cover during blends.
                 if (shown) CoverMorph(
                     blends = container.playback.automixBlend,
                     planned = container.playback.automixPlanned,
@@ -427,11 +427,6 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     treatment = treatment,
                     state = morph,
                     modifier = Modifier.at(printSpot).graphicsLayer { alpha = grown(Growth::landed) },
-                    sparkleModifier = if (treatment == ArtTreatment.Original && (films.isNotEmpty() || videos.isNotEmpty())) {
-                        Modifier.fillMaxWidth().height(stage.filmFoot).graphicsLayer { alpha = grown(Growth::landed) }
-                    } else {
-                        Modifier.at(printSpot).clip(Corners.Medium).graphicsLayer { alpha = grown(Growth::landed) }
-                    },
                 )
                 Song(
                     track = track,

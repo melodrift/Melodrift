@@ -67,6 +67,8 @@ import app.aether.ui.common.Colophon
 import androidx.compose.ui.platform.LocalContext
 import app.aether.ui.account.SignInActivity
 import app.aether.ui.account.SpotifySignInActivity
+import app.aether.automix.AiApiProvider
+import app.aether.core.data.AiApiAccount
 import app.aether.core.data.SpotifyAccount
 import app.aether.core.model.Outcome
 import app.aether.core.model.SourceError
@@ -133,6 +135,13 @@ fun SettingsScreen() {
     val session by container.account.cookies.collectAsStateWithLifecycle()
     val spotifySession by container.spotifyAccount.cookies.collectAsStateWithLifecycle()
     var pastingSpotifyCookie by remember { mutableStateOf(false) }
+    val aiApiKey by container.aiApiAccount.apiKey.collectAsStateWithLifecycle()
+    val aiApiProviderKey by settings.aiApiProvider.collectAsStateWithLifecycle()
+    val aiApiModel by settings.aiApiModel.collectAsStateWithLifecycle()
+    val aiApiEndpoint by settings.aiApiEndpoint.collectAsStateWithLifecycle()
+    var editingAiApiKey by remember { mutableStateOf(false) }
+    var editingAiModel by remember { mutableStateOf(false) }
+    var editingAiEndpoint by remember { mutableStateOf(false) }
     val sources by container.sources.added.collectAsStateWithLifecycle()
     val addresses by container.settings.addons.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
@@ -299,6 +308,54 @@ fun SettingsScreen() {
                     "Find the cleanest phrase match anywhere in both songs and glide between them using S-curve faders and filter sweeps instead of sudden cuts.",
                     lCutRemix,
                 ) { settings.setLCutRemix(!lCutRemix) }
+                val providerEntries = AiApiProvider.entries
+                Choice(
+                    title = "AI DJ model provider",
+                    detail = "AURA always uses its bundled BeatThis beat-grid & UMX-HQ neural models locally for zero-wait mixes. Optionally pair with Gemini or an OpenAI-compatible API key for cloud track curation.",
+                    options = providerEntries.map { it.label },
+                    selected = providerEntries.indexOfFirst { it.key == aiApiProviderKey }.coerceAtLeast(0),
+                    onSelect = { settings.setAiApiProvider(providerEntries[it].key) },
+                )
+                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Words(
+                        "AI DJ API key (optional)",
+                        if (aiApiKey != null) {
+                            "Connected (${AiApiAccount.mask(aiApiKey)}). Sealed in Android Keystore."
+                        } else {
+                            "Paste your own Google Gemini (AIza…) or OpenAI / Groq API key, or leave blank for built-in ONNX neural mixing."
+                        },
+                        Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    GlassPill(
+                        if (aiApiKey != null) "Edit" else "Set Key",
+                        small = true,
+                        lit = aiApiKey != null,
+                    ) { editingAiApiKey = true }
+                }
+                Rule()
+                if (aiApiKey != null) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Words(
+                            "AI model name",
+                            aiApiModel.ifBlank { "Automatic default (gemini-2.5-flash / gpt-4o-mini)." },
+                            Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        GlassPill("Model", small = true) { editingAiModel = true }
+                    }
+                    Rule()
+                    Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Words(
+                            "Custom API endpoint",
+                            aiApiEndpoint.ifBlank { "Default provider URL. Set to use Groq, OpenRouter, or custom endpoints." },
+                            Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        GlassPill("URL", small = true) { editingAiEndpoint = true }
+                    }
+                    Rule()
+                }
                 Choice(
                     title = "ReplayGain",
                     detail = "Every song brought to one loudness by the levels its file carries (ReplayGain, or Apple's Sound Check), never louder than its own peaks allow. By album, an album's quiet songs stay quiet. Songs without those levels play as they are.",
@@ -523,6 +580,43 @@ fun SettingsScreen() {
             }
         },
         onDismiss = { pastingSpotifyCookie = false },
+    )
+    if (editingAiApiKey) NameDialog(
+        "Gemini or OpenAI API key",
+        "",
+        onDone = { typed ->
+            editingAiApiKey = false
+            val raw = typed.trim()
+            if (raw.isEmpty()) {
+                container.aiApiAccount.clear()
+                notes.note("AI API key cleared · using built-in ONNX models")
+            } else if (container.aiApiAccount.save(raw)) {
+                notes.note("AI API key saved securely in Keystore")
+            } else {
+                notes.note("Key looks too short or invalid")
+            }
+        },
+        onDismiss = { editingAiApiKey = false },
+    )
+    if (editingAiModel) NameDialog(
+        "AI model name",
+        aiApiModel,
+        onDone = { typed ->
+            editingAiModel = false
+            settings.setAiApiModel(typed)
+            notes.note(if (typed.isBlank()) "Using default AI model" else "AI model: ${typed.trim()}")
+        },
+        onDismiss = { editingAiModel = false },
+    )
+    if (editingAiEndpoint) NameDialog(
+        "OpenAI-compatible endpoint URL",
+        aiApiEndpoint,
+        onDone = { typed ->
+            editingAiEndpoint = false
+            settings.setAiApiEndpoint(typed)
+            notes.note(if (typed.isBlank()) "Using default API endpoint" else "Custom AI endpoint updated")
+        },
+        onDismiss = { editingAiEndpoint = false },
     )
     if (adding) NameDialog("Source address", "https://", onDone = { typed ->
         adding = false

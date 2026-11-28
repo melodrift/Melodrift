@@ -129,6 +129,9 @@ interface PlaybackEnvironment {
     /** Listener likes/recents hints for personalized station ranking. */
     suspend fun tasteHints(): Station.TasteHints = Station.TasteHints()
 
+    /** Pre-warms AI DJ recommendations / analysis caches right when [track] begins playing. */
+    fun prewarmRecommendations(track: Track) {}
+
     /** A song's id, each time a copy of it from one of the listener's sources turns up after it began. */
     val lateCopies: Flow<MediaId> get() = emptyFlow()
 
@@ -647,6 +650,12 @@ class PlaybackService : MediaLibraryService() {
     private fun songChanged(item: MediaItem?) {
         retried = null
         if (pendingCopy?.value != item?.mediaId) pendingCopy = null
+        item?.toTrack()?.let { track ->
+            automixAudio.warm(item)
+            val nextIdx = player.nextMediaItemIndex
+            if (nextIdx != C.INDEX_UNSET) automixAudio.warm(player.getMediaItemAt(nextIdx))
+            env.prewarmRecommendations(track)
+        }
         saveSoon()
         topUp()
     }

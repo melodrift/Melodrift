@@ -291,6 +291,35 @@ class DjRemixTest {
         }
     }
 
+    @Test
+    fun `instant mix now locks onto next beat under 0_9s and works even before bpm finishes measuring`() {
+        val deckA = track("a", bpm = 120.0, key = "A minor", vocal = 0.2)
+        val deckB = track("b", bpm = 122.0, key = "A minor", vocal = 0.2)
+
+        val fastPlan = planImmediateDjTransition(
+            analysis = deckA,
+            nextAnalysis = deckB,
+            currentTime = 41.05,
+            duration = 200.0,
+            style = DjRemixStyle.ADAPTIVE,
+            leadSeconds = 0.18,
+        )
+        assertFalse(fastPlan.blocked)
+        assertTrue(fastPlan.transitionStart in 41.20..42.10)
+
+        val unmeasured = TrackAnalysis(trackId = "cold", duration = 200.0)
+        val coldPlan = planImmediateDjTransition(
+            analysis = unmeasured,
+            nextAnalysis = TrackAnalysis(trackId = "next", duration = 200.0),
+            currentTime = 15.0,
+            duration = 200.0,
+            leadSeconds = 0.18,
+        )
+        assertFalse(coldPlan.blocked)
+        assertEquals(TransitionStyle.DJ_FILTER, coldPlan.transitionStyle)
+        assertTrue(coldPlan.transitionStart in 15.10..15.50)
+    }
+
     private fun contouredTrack(
         id: String,
         bpm: Double,

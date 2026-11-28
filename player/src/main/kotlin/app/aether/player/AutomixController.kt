@@ -1096,6 +1096,9 @@ class AutomixController(
         // The DJ planner is Automix now; there is no separate mode switch.
         val advanced = true
 
+        val hint = AutomixState.aiCueHint.value?.takeIf {
+            it.outTrackId == currentItem.mediaId && it.inTrackId == nextItem.mediaId
+        }
         val plan = forcedPlanFor(currentItem.mediaId, nextItem.mediaId) ?: planTransition(
             analysis = currentAnalysis,
             nextAnalysis = nextAnalysis,
@@ -1108,6 +1111,9 @@ class AutomixController(
             advanced = advanced,
             djStyle = AutomixState.djRemixStyle.value,
             lCutAnywhere = AutomixState.lCutRemix.value,
+            preferredOutFraction = hint?.outFrac,
+            preferredInFraction = hint?.inFrac,
+            fxGesture = hint?.fxGesture,
         )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
@@ -1304,6 +1310,14 @@ class AutomixController(
         val nextItem = player.getMediaItemAt(nextIndex)
         if (currentItem.isVideoOrigin || nextItem.isVideoOrigin) return
         requestAnalysis(nextItem, nextItemDurationMs(nextIndex, nextItem))
+        // Pre-warm one track deeper so Remix & Blend or rapid skips find BPM/key already measured.
+        val afterNext = nextIndex + 1
+        if (afterNext in 0 until player.mediaItemCount) {
+            val secondItem = player.getMediaItemAt(afterNext)
+            if (!secondItem.isVideoOrigin) {
+                requestAnalysis(secondItem, nextItemDurationMs(afterNext, secondItem))
+            }
+        }
     }
 
     /**
@@ -2945,13 +2959,22 @@ class AutomixController(
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
             ?: queuedDurationMs(current).takeIf { it > 0L }
             ?: (analysisFor(current).duration * 1000).roundToLong().takeIf { it > 0L }
-            ?: return
+            ?: 180_000L
+        if (!current.isVideoOrigin) requestAnalysis(current, duration)
+        if (!next.isVideoOrigin) requestAnalysis(next, nextItemDurationMs(nextIndex, next))
+        val hint = AutomixState.aiCueHint.value?.takeIf {
+            it.outTrackId == current.mediaId && it.inTrackId == next.mediaId
+        }
         val plan = planImmediateDjTransition(
             analysis = analysisFor(current),
             nextAnalysis = analysisFor(next),
             currentTime = player.currentPosition / 1000.0,
             duration = duration / 1000.0,
             style = AutomixState.djRemixStyle.value,
+            leadSeconds = 0.18,
+            preferredOutFraction = hint?.outFrac,
+            preferredInFraction = hint?.inFrac,
+            fxGesture = hint?.fxGesture,
         )
         if (plan.blocked) return
         forcedMixPair = current.mediaId to next.mediaId
@@ -3648,12 +3671,13 @@ class AutomixController(
         // identically. At full collision the entry corner reaches
         // [BLEND_ENTRY_CLASH_HIGH_PASS_HZ] and holds longer.
         val clash = render.vocalOverlap.coerceIn(0.0, 1.0)
+        val entryBaseHz = if (render.lCut) 640.0 else BLEND_ENTRY_HIGH_PASS_HZ
         val entry = maxOf(
             bassCutoff(1.0 - handover),
             entryHighPass(
                 progress,
                 1.0,
-                glide(BLEND_ENTRY_HIGH_PASS_HZ, BLEND_ENTRY_CLASH_HIGH_PASS_HZ, clash),
+                glide(entryBaseHz, BLEND_ENTRY_CLASH_HIGH_PASS_HZ, clash),
                 render.blendEntryOpenBy,
             ),
         )
@@ -3676,7 +3700,8 @@ class AutomixController(
     private fun blendExitLowPass(progress: Float, clash: Double): Float {
         val from = render.blendExitFrom
         val amount = ((progress - from) / (1.0 - from)).coerceIn(0.0, 1.0)
-        val floor = glide(BLEND_EXIT_LOW_PASS_HZ, BLEND_EXIT_CLASH_LOW_PASS_HZ, clash)
+        val openFloorHz = if (render.lCut) 1_550.0 else BLEND_EXIT_LOW_PASS_HZ
+        val floor = glide(openFloorHz, BLEND_EXIT_CLASH_LOW_PASS_HZ, clash)
         return glide(TransitionFilterProcessor.OPEN_HZ.toDouble(), floor, amount).toFloat()
     }
 

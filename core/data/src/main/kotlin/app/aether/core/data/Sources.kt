@@ -423,6 +423,32 @@ class Settings(context: Context) {
     val lCutRemix: StateFlow<Boolean> = _lCutRemix.asStateFlow()
     fun setLCutRemix(on: Boolean) = set(L_CUT_REMIX, on, _lCutRemix)
 
+    private val _aiApiProvider = MutableStateFlow(prefs.getString(AI_API_PROVIDER, "auto") ?: "auto")
+    /** External AI curator provider (`auto`, `gemini`, `openai`). */
+    val aiApiProvider: StateFlow<String> = _aiApiProvider.asStateFlow()
+    fun setAiApiProvider(value: String) {
+        prefs.edit().putString(AI_API_PROVIDER, value).apply()
+        _aiApiProvider.value = value
+    }
+
+    private val _aiApiModel = MutableStateFlow(prefs.getString(AI_API_MODEL, "") ?: "")
+    /** Optional model override (`gemini-2.5-flash`, `gpt-4o-mini`, etc.). Blank uses provider default. */
+    val aiApiModel: StateFlow<String> = _aiApiModel.asStateFlow()
+    fun setAiApiModel(value: String) {
+        val clean = value.trim()
+        prefs.edit().putString(AI_API_MODEL, clean).apply()
+        _aiApiModel.value = clean
+    }
+
+    private val _aiApiEndpoint = MutableStateFlow(prefs.getString(AI_API_ENDPOINT, "") ?: "")
+    /** Optional custom OpenAI-compatible chat completions URL (Groq, OpenRouter, local). */
+    val aiApiEndpoint: StateFlow<String> = _aiApiEndpoint.asStateFlow()
+    fun setAiApiEndpoint(value: String) {
+        val clean = value.trim()
+        prefs.edit().putString(AI_API_ENDPOINT, clean).apply()
+        _aiApiEndpoint.value = clean
+    }
+
     private val _replayGain = MutableStateFlow(prefs.getInt(REPLAY_GAIN, 1))
     /**
      * ReplayGain (Gramophone's): each song brought to one loudness by the levels its own file carries.
@@ -522,6 +548,9 @@ class Settings(context: Context) {
         const val DJ_REMIX_STYLE = "dj_remix_style"
         const val AI_DJ_MODE = "ai_dj_mode"
         const val L_CUT_REMIX = "l_cut_remix"
+        const val AI_API_PROVIDER = "ai_api_provider"
+        const val AI_API_MODEL = "ai_api_model"
+        const val AI_API_ENDPOINT = "ai_api_endpoint"
         const val REPLAY_GAIN = "replay_gain"
         const val BIT_PERFECT = "bit_perfect"
         const val SPOTIFY_CANVAS = "spotify_canvas"

@@ -1,6 +1,8 @@
 package app.aether.player
 
 import app.aether.automix.AutomixPerformanceMode
+import app.aether.automix.AiApiProvider
+import app.aether.automix.DjFxGesture
 import app.aether.automix.DjRemixStyle
 import app.aether.automix.DjTelemetry
 import app.aether.automix.MixBlend
@@ -131,6 +133,12 @@ object AutomixState {
     /** Whether whole-song best-match L-cut remixing is active. */
     val lCutRemix = MutableStateFlow(true)
 
+    /** Active optional AI API status / provider label for UI telemetry. */
+    val aiApiProvider = MutableStateFlow(AiApiProvider.AUTO)
+    val aiApiConnected = MutableStateFlow(false)
+    val aiDjNote = MutableStateFlow<String?>(null)
+    val aiCueHint = MutableStateFlow<AiCueHint?>(null)
+
     /** Live Deck A / Deck B telemetry (BPM, Camelot key, vocal %, stretch %, strategy). */
     val djTelemetry = MutableStateFlow(DjTelemetry())
 
@@ -171,3 +179,14 @@ data class Blend(
     fun progressAt(nanos: Long): Float =
         (progress + perSecond * ((nanos - atNanos).coerceAtLeast(0L) / 1e9f)).coerceIn(0f, 1f)
 }
+
+/** Curated phrase & FX hint supplied by the optional AI API advisor for one outgoing->incoming pair. */
+data class AiCueHint(
+    val outTrackId: String,
+    val inTrackId: String,
+    val outFrac: Double? = null,
+    val inFrac: Double? = null,
+    val fxGesture: DjFxGesture = DjFxGesture.BASS_DROP,
+    val note: String = "",
+    val sourceLabel: String = "",
+)

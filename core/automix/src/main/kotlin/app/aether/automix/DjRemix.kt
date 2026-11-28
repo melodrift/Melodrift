@@ -381,6 +381,8 @@ fun findBestAnywhereMatch(
     allowEarlyExit: Boolean = false,
     leadSeconds: Double = 1.1,
     minExitOverride: Double? = null,
+    preferredOutFraction: Double? = null,
+    preferredInFraction: Double? = null,
 ): BestMatchPair? {
     val outLength = max(duration, analysis.duration)
     if (outLength <= 4.0) return null
@@ -418,11 +420,25 @@ fun findBestAnywhereMatch(
 
     val safeNow = currentTime.coerceIn(0.0, max(0.0, outLength - 1.5))
     val immediateStart = if (allowEarlyExit) {
-        val earliest = min(safeNow + max(0.5, leadSeconds), outLength - 1.5)
-        val beats = analysis.tailBeats?.beats?.ifEmpty { null } ?: analysis.headBeats?.beats.orEmpty()
-        outDownbeats.firstOrNull { it >= earliest && it <= safeNow + barSec + leadSeconds }
-            ?: beats.firstOrNull { it >= earliest && it <= safeNow + 3.0 }
-            ?: earliest
+        val beats = analysis.tailBeats?.beats?.ifEmpty { null }
+            ?: analysis.headBeats?.beats?.ifEmpty { null }
+            ?: if (outBpm in 40.0..220.0) {
+                val anchor0 = analysis.firstBeat.takeIf { it.isFinite() && it >= 0.0 } ?: 0.25
+                generateSequence(anchor0) { it + outBeatSec }.takeWhile { it < outLength - 0.5 }.toList()
+            } else {
+                emptyList()
+            }
+        if (leadSeconds < 0.5) {
+            val earliest = min(safeNow + leadSeconds.coerceAtLeast(0.12), outLength - 1.5)
+            outDownbeats.firstOrNull { it >= earliest && it <= safeNow + outBeatSec * 2.0 + leadSeconds }
+                ?: beats.firstOrNull { it >= earliest && it <= safeNow + outBeatSec + leadSeconds + 0.15 }
+                ?: earliest
+        } else {
+            val earliest = min(safeNow + max(0.5, leadSeconds), outLength - 1.5)
+            outDownbeats.firstOrNull { it >= earliest && it <= safeNow + barSec + leadSeconds }
+                ?: beats.firstOrNull { it >= earliest && it <= safeNow + 3.0 }
+                ?: earliest
+        }
     } else {
         0.0
     }
@@ -581,7 +597,19 @@ fun findBestAnywhereMatch(
             val bassScore = if (inKick != null && inKick > 0.08) (inKick * 0.22).coerceAtMost(0.18) else 0.0
 
             val tailProgressBonus = if (!allowEarlyExit) 0.05 * (outEnd / outLength).coerceIn(0.0, 1.0) else 0.0
-            val totalScore = vocalScore + cleanRunwayBonus + energyScore + bassScore + outAnchor.bonus + inAnchor.bonus + tailProgressBonus
+            val aiOutBias = if (!allowEarlyExit && preferredOutFraction != null) {
+                val d = abs((outEnd / outLength) - preferredOutFraction.coerceIn(0.25, 0.98))
+                0.18 * (1.0 - min(1.0, d / 0.18))
+            } else {
+                0.0
+            }
+            val aiInBias = if (preferredInFraction != null && inLength > 0.0) {
+                val d = abs((inDrop / inLength) - preferredInFraction.coerceIn(0.0, 0.72))
+                0.18 * (1.0 - min(1.0, d / 0.18))
+            } else {
+                0.0
+            }
+            val totalScore = vocalScore + cleanRunwayBonus + energyScore + bassScore + outAnchor.bonus + inAnchor.bonus + tailProgressBonus + aiOutBias + aiInBias
 
             if (best == null || totalScore > best.score) {
                 best = BestMatchPair(
@@ -619,6 +647,9 @@ fun planProDjLCutTransition(
     allowEarlyExit: Boolean = false,
     leadSeconds: Double = 1.1,
     policyReasons: List<String> = emptyList(),
+    preferredOutFraction: Double? = null,
+    preferredInFraction: Double? = null,
+    fxGesture: DjFxGesture? = null,
 ): TransitionPlan? {
     val outLength = max(duration, analysis.duration)
     val inLength = max(nextDuration, nextAnalysis.duration)
@@ -633,6 +664,8 @@ fun planProDjLCutTransition(
         currentTime = currentTime,
         allowEarlyExit = allowEarlyExit,
         leadSeconds = leadSeconds,
+        preferredOutFraction = preferredOutFraction,
+        preferredInFraction = preferredInFraction,
     ) ?: return null
 
     // If user seeked past an earlier optimal phrase during natural playback, pick the best match ahead.
@@ -646,6 +679,8 @@ fun planProDjLCutTransition(
             currentTime = currentTime,
             allowEarlyExit = false,
             minExitOverride = min(currentTime + 2.0, outLength),
+            preferredOutFraction = preferredOutFraction,
+            preferredInFraction = preferredInFraction,
         )
         if (ahead != null && ahead.outEnd > currentTime + 0.5) {
             match = ahead
@@ -675,8 +710,14 @@ fun planProDjLCutTransition(
     val outRate = if (tempoMatchable && !allowEarlyExit) outgoingRateFor(mediaRatio, advanced) else 1.0
     val ratioDelta = if (outBpm > 0.0 && alignedInBpm > 0.0) abs(1.0 - outBpm / alignedInBpm) else 1.0
 
-    val styleMode = if (tempoMatchable) TransitionStyle.DJ_BLEND else TransitionStyle.DJ_FILTER
+    val styleMode = when {
+        fxGesture == DjFxGesture.FILTER_SWEEP && !tempoMatchable -> TransitionStyle.DJ_FILTER
+        tempoMatchable -> TransitionStyle.DJ_BLEND
+        else -> TransitionStyle.DJ_FILTER
+    }
     val variant = when {
+        fxGesture == DjFxGesture.FILTER_SWEEP -> FilterTransitionVariant.SWEEP
+        fxGesture == DjFxGesture.BASS_DROP && tempoMatchable -> FilterTransitionVariant.BASS_HANDOFF
         match.vocalOverlap >= 0.35 -> FilterTransitionVariant.SWEEP
         style == DjRemixStyle.HARMONIC -> FilterTransitionVariant.SWEEP
         tempoMatchable -> FilterTransitionVariant.BASS_HANDOFF
@@ -691,6 +732,11 @@ fun planProDjLCutTransition(
     }
     val started = currentTime >= match.outStart
     val reasonTag = if (allowEarlyExit) "mix-now-${style.key}" else if (started) "l-cut-${style.key}" else "before-l-cut-${style.key}"
+    val curatedTag = if (preferredOutFraction != null || preferredInFraction != null || fxGesture != null) {
+        listOf("ai-api-curated")
+    } else {
+        emptyList()
+    }
 
     return TransitionPlan(
         shouldStart = started,
@@ -709,7 +755,7 @@ fun planProDjLCutTransition(
         bassSwap = tempoMatchable && (style != DjRemixStyle.HARMONIC || ratioDelta <= 0.12),
         bassSwapFraction = match.bassSwapFraction,
         transitionStyle = styleMode,
-        filterSweep = if (styleMode == TransitionStyle.DJ_FILTER) FILTER_SWEEP * 0.72 else 0.0,
+        filterSweep = if (styleMode == TransitionStyle.DJ_FILTER) FILTER_SWEEP * 0.78 else 0.0,
         filterVariant = variant,
         vocalOverlap = match.vocalOverlap,
         outgoingBpm = if (tempoMatchable) outBpm else 0.0,
@@ -717,13 +763,13 @@ fun planProDjLCutTransition(
         beatSeconds = if (outBpm in 40.0..220.0) outBeatSec else 0.0,
         phaseLock = phaseLock,
         echoSeconds = 0.0,
-        policyReasons = (policyReasons + "l-cut-best-match").distinct(),
+        policyReasons = (policyReasons + "l-cut-best-match" + curatedTag).distinct(),
         reason = reasonTag,
     )
 }
 
 /**
- * Plans an immediate bar-locked L-cut AI DJ transition ("Mix Now") starting cleanly on the next
+ * Plans an immediate beat-locked L-cut AI DJ transition ("Mix Now") starting cleanly on the next
  * beat/downbeat just ahead of [currentTime], matching anywhere into [nextAnalysis] where it blends best.
  */
 fun planImmediateDjTransition(
@@ -733,6 +779,9 @@ fun planImmediateDjTransition(
     duration: Double,
     style: DjRemixStyle = DjRemixStyle.ADAPTIVE,
     leadSeconds: Double = 1.1,
+    preferredOutFraction: Double? = null,
+    preferredInFraction: Double? = null,
+    fxGesture: DjFxGesture? = null,
 ): TransitionPlan {
     val length = max(duration, analysis.duration)
     if (length <= 0.0) return TransitionPlan(blocked = true, reason = "no-duration")
@@ -759,9 +808,10 @@ fun planImmediateDjTransition(
     val beatSeconds = if (currentBpm in 40.0..220.0) 60.0 / currentBpm else 0.5
     val barSeconds = beatSeconds * 4.0
 
-    // Anchor Mix Now start onto the first upcoming downbeat >= safeNow + leadSeconds,
-    // synthesizing a 4/4 grid from firstBeat when sparse provisional analysis has few downbeats.
-    val earliestStart = min(safeNow + max(0.5, leadSeconds), length - 1.2)
+    val earliestStart = min(
+        safeNow + if (leadSeconds < 0.5) leadSeconds.coerceAtLeast(0.12) else max(0.5, leadSeconds),
+        length - 1.2,
+    )
     val effectiveDownbeats = if (analysis.downbeats.isNotEmpty()) {
         analysis.downbeats
     } else if (currentBpm in 40.0..220.0) {
@@ -771,9 +821,15 @@ fun planImmediateDjTransition(
         emptyList()
     }
     val allBeats = analysis.tailBeats?.beats?.ifEmpty { null } ?: analysis.headBeats?.beats.orEmpty()
-    val anchorStart = effectiveDownbeats.firstOrNull { it >= earliestStart && it <= safeNow + barSeconds + leadSeconds }
-        ?: allBeats.firstOrNull { it >= earliestStart && it <= safeNow + 3.0 }
-        ?: earliestStart
+    val anchorStart = if (leadSeconds < 0.5) {
+        effectiveDownbeats.firstOrNull { it >= earliestStart && it <= safeNow + beatSeconds * 2.0 + leadSeconds }
+            ?: allBeats.firstOrNull { it >= earliestStart && it <= safeNow + beatSeconds + leadSeconds + 0.15 }
+            ?: earliestStart
+    } else {
+        effectiveDownbeats.firstOrNull { it >= earliestStart && it <= safeNow + barSeconds + leadSeconds }
+            ?: allBeats.firstOrNull { it >= earliestStart && it <= safeNow + 3.0 }
+            ?: earliestStart
+    }
 
     val maxFitOverlap = (length - anchorStart - 0.25).coerceAtLeast(1.5)
     val desiredBars = when (style) {
@@ -809,6 +865,9 @@ fun planImmediateDjTransition(
         advanced = true,
         allowEarlyExit = true,
         leadSeconds = leadSeconds,
+        preferredOutFraction = preferredOutFraction,
+        preferredInFraction = preferredInFraction,
+        fxGesture = fxGesture,
     )?.let { return it }
 
     val nextLength = nextAnalysis.duration

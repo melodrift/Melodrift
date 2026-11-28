@@ -39,6 +39,9 @@ import app.aether.automix.DjRemixStyle
 import app.aether.automix.DjTelemetry
 import app.aether.automix.MixDeck
 import app.aether.automix.MixTransitionView
+import app.aether.player.AutomixState
+import app.aether.ui.common.LocalContainer
+import app.aether.ui.common.NameDialog
 import app.aether.core.designsystem.component.GlassButton
 import app.aether.core.designsystem.component.GlassPill
 import app.aether.core.designsystem.component.GlassSegments
@@ -70,6 +73,7 @@ internal fun AiDjRemixSheet(
     onDismiss: () -> Unit,
 ) {
     val actions = LocalActions.current
+    val container = LocalContainer.current
     val scope = rememberCoroutineScope()
 
     DisposableEffect(open) {
@@ -85,20 +89,26 @@ internal fun AiDjRemixSheet(
     val liveMix by actions.playback.smartMixView.collectAsStateWithLifecycle()
     val previewMix by actions.playback.smartMixPreview.collectAsStateWithLifecycle()
     val mixProgress by actions.playback.smartMixProgress.collectAsStateWithLifecycle()
+    val aiApiConnected by AutomixState.aiApiConnected.collectAsStateWithLifecycle()
+    val aiApiProvider by AutomixState.aiApiProvider.collectAsStateWithLifecycle()
+    val aiDjNote by AutomixState.aiDjNote.collectAsStateWithLifecycle()
 
     val visualMix = liveMix ?: previewMix
     val currentTrack = state.current
     val nextTrack = state.upcoming.firstOrNull()
     var buildingMix by remember { mutableStateOf(false) }
+    var editingApiKey by remember { mutableStateOf(false) }
 
     val subtitle = when {
         state.bitPerfect -> "Bit-perfect USB DAC bypass active"
         !automix -> "Enable Automix to beatmatch and blend songs"
         telemetry.mixing -> "MIXING LIVE · ${telemetry.strategyLabel}"
+        !aiDjNote.isNullOrBlank() -> "${aiDjNote} · ${telemetry.strategyLabel}"
         telemetry.strategyLabel.isNotBlank() -> telemetry.strategyLabel
-        else -> "Beatmatch · Loop Mix · Vocal EQ Swap"
+        else -> "BeatThis Neural + UMX · Instant L-Cut"
     }
 
+    Box(Modifier.fillMaxWidth()) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -182,6 +192,11 @@ internal fun AiDjRemixSheet(
             if (telemetry.bassSwapActive) MetaChip("Bass Swap")
             if (telemetry.loopMixActive) MetaChip("Loop Mix", lit = true)
             if (telemetry.vocalProtectionActive) MetaChip("Vocal Shield")
+            MetaChip(
+                if (aiApiConnected) "${aiApiProvider.label} + ONNX" else "BeatThis + UMX AI",
+                lit = aiApiConnected,
+            )
+            aiDjNote?.takeIf { it.isNotBlank() }?.let { MetaChip(it, lit = true) }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -205,10 +220,15 @@ internal fun AiDjRemixSheet(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Txt("Blend From Best Match Anywhere", Type.Label, color = Ink.Grey, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
+            Txt("Best-Match L-Cut", Type.Label, color = Ink.Grey, modifier = Modifier.weight(1f))
+            GlassPill(
+                text = if (aiApiConnected) "API On" else "AI Key",
+                lit = aiApiConnected,
+                small = true,
+                onClick = { editingApiKey = true },
+            )
             GlassPill(
                 text = if (lCutRemix) "L-Cut On" else "L-Cut Off",
                 lit = lCutRemix,
@@ -288,6 +308,26 @@ internal fun AiDjRemixSheet(
                 },
             )
         }
+    }
+    if (editingApiKey) {
+        NameDialog(
+            "Gemini or OpenAI API key (blank clears)",
+            "",
+            onDone = { typed ->
+                editingApiKey = false
+                val raw = typed.trim()
+                if (raw.isEmpty()) {
+                    container.aiApiAccount.clear()
+                    actions.keep.note("Using built-in ONNX BeatThis & UMX AI")
+                } else if (container.aiApiAccount.save(raw)) {
+                    actions.keep.note("AI API key saved in Keystore · active for mixes")
+                } else {
+                    actions.keep.note("API key looks too short or invalid")
+                }
+            },
+            onDismiss = { editingApiKey = false },
+        )
+    }
     }
 }
 

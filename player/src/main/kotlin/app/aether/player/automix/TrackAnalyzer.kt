@@ -207,6 +207,7 @@ class TrackAnalyzer(
     private val previewAttempted = ConcurrentHashMap.newKeySet<String>()
     private val fullAnalyzed = ConcurrentHashMap.newKeySet<String>()
     private val dspLock = Any()
+    private val modelLock = Any()
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "aether-automix-analysis").apply {
@@ -215,7 +216,7 @@ class TrackAnalyzer(
         }
     }
 
-    private val previewExecutor = Executors.newFixedThreadPool(2) { runnable ->
+    private val previewExecutor = Executors.newFixedThreadPool(3) { runnable ->
         Thread(runnable, "aether-automix-preview").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY
@@ -292,22 +293,19 @@ class TrackAnalyzer(
         if (hasWhole) return
 
         val copy = audio.copyOf(trackId)
-        if (copy == null) {
-            // Whole copy still downloading: try fast head preview over range-streamed audio once.
-            if ((recorded == null || !recorded.isUsable) &&
-                trackId !in previewAttempted &&
-                previewRunning.add(trackId)
-            ) {
-                val headCopy = audio.fastCopyOf(trackId)
-                if (headCopy != null) {
-                    previewAttempted.add(trackId)
-                    previewExecutor.execute { runHeadPreview(trackId, durationSeconds, headCopy) }
-                } else {
-                    previewRunning.remove(trackId)
-                }
+        if ((recorded == null || !recorded.isUsable) &&
+            trackId !in previewAttempted &&
+            previewRunning.add(trackId)
+        ) {
+            val headCopy = audio.fastCopyOf(trackId) ?: copy
+            if (headCopy != null) {
+                previewAttempted.add(trackId)
+                previewExecutor.execute { runHeadPreview(trackId, durationSeconds, headCopy) }
+            } else {
+                previewRunning.remove(trackId)
             }
-            return
         }
+        if (copy == null) return
         if (recorded != null && copy.key in triedRenditions) return
         if (!running.add(trackId)) return
 
@@ -317,7 +315,7 @@ class TrackAnalyzer(
 
     private fun runHeadPreview(trackId: String, durationSeconds: Double, copy: AnalysisCopy) {
         try {
-            if (stopped || results[trackId]?.isUsable == true) return
+            if (stopped || trackId in fullAnalyzed) return
             val effectiveDuration = if (durationSeconds.isFinite() && durationSeconds > 0.0) {
                 durationSeconds
             } else {
@@ -326,25 +324,66 @@ class TrackAnalyzer(
             val decodeSpan = minOf(effectiveDuration, HEAD_PREVIEW_SECONDS)
             if (decodeSpan < MIN_HEAD_SECONDS) return
             val decoded = copy.open()?.use { AudioDecoder.decodeRegion(it, 0.0, decodeSpan) { stopped } } ?: return
-            val (pcm, _) = decoded
+            val (pcm, actualStart) = decoded
             val decodedSec = if (pcm.sampleRate > 0) pcm.samples.size / pcm.sampleRate else 0.0
             if (decodedSec < MIN_HEAD_SECONDS || stopped) return
+            val totalDur = effectiveDuration.coerceAtLeast(decodedSec)
             val structRate = TrackFeatures.sampleRate
-            val samples = if (abs(pcm.sampleRate - structRate) > 1.0) {
-                synchronized(dspLock) { TrackFeatures.resample(pcm.samples, pcm.sampleRate, structRate) } ?: return
+            val features = synchronized(dspLock) {
+                val samples = if (abs(pcm.sampleRate - structRate) > 1.0) {
+                    TrackFeatures.resample(pcm.samples, pcm.sampleRate, structRate) ?: return@synchronized null
+                } else {
+                    pcm.samples
+                }
+                TrackFeatures.analyze(samples, totalDur)
+            } ?: return
+            if (features.bpm <= 0.0 || stopped) return
+
+            val dspProvision = provisionalAnalysis(trackId, totalDur, features)
+            results.putIfAbsent(trackId, dspProvision)
+            Log.d(TAG, "Fast head preview $trackId: ${features.bpm} BPM ${features.key} (${decodedSec}s)")
+
+            if (stopped || trackId in fullAnalyzed) return
+            val melInput = if (abs(pcm.sampleRate - MelSpectrogram.sampleRate) > 1.0) {
+                MelSpectrogram.resample(pcm.samples, pcm.sampleRate, MelSpectrogram.sampleRate)
             } else {
                 pcm.samples
             }
-            val features = synchronized(dspLock) {
-                TrackFeatures.analyze(samples, effectiveDuration.coerceAtLeast(decodedSec))
-            } ?: return
-            if (features.bpm <= 0.0 || stopped) return
-            results.putIfAbsent(trackId, provisionalAnalysis(trackId, effectiveDuration.coerceAtLeast(decodedSec), features))
-            Log.d(TAG, "Fast head preview $trackId: ${features.bpm} BPM ${features.key} (${decodedSec}s)")
+            val grid = melInput?.let { synchronized(modelLock) { tracker.track(it, offsetSeconds = actualStart) } }
+            if (grid != null && !stopped && trackId !in fullAnalyzed) {
+                val headSide = BeatSide(
+                    beats = grid.beats,
+                    downbeats = grid.downbeats,
+                    bpm = grid.bpm,
+                    confidence = grid.beatConfidence,
+                )
+                val fullDownbeats = if (grid.downbeats.size >= 4) {
+                    grid.downbeats
+                } else {
+                    dspProvision.downbeats
+                }
+                results[trackId] = dspProvision.copy(
+                    bpm = grid.bpm,
+                    beatInterval = grid.beatInterval,
+                    beatConfidence = grid.beatConfidence,
+                    downbeats = fullDownbeats,
+                    firstBeat = grid.firstBeat,
+                    headBeats = headSide,
+                )
+                Log.d(TAG, "Neural BeatThis head $trackId: ${grid.bpm} BPM conf=${grid.beatConfidence}")
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "Fast preview failed for $trackId: ${t.message}")
         } finally {
             previewRunning.remove(trackId)
+            if (running.isEmpty() && previewRunning.isEmpty()) {
+                synchronized(modelLock) {
+                    if (running.isEmpty() && previewRunning.isEmpty()) {
+                        tracker.release()
+                        vocals.release()
+                    }
+                }
+            }
         }
     }
 
@@ -379,6 +418,7 @@ class TrackAnalyzer(
             mixOutCandidates = features.mixOutCandidates,
             energyCurve = features.energyCurve,
             lowEnergyCurve = features.lowEnergyCurve,
+            vocalActivityMask = features.vocalActivityMask.map(::heuristicVocalOnModelScale),
             vocalProbability = features.vocalProbability,
         )
     }
@@ -439,9 +479,13 @@ class TrackAnalyzer(
             } finally {
                 lastPassEndedAt = SystemClock.elapsedRealtime()
                 running.remove(trackId)
-                if (running.isEmpty()) {
-                    tracker.release()
-                    vocals.release()
+                if (running.isEmpty() && previewRunning.isEmpty()) {
+                    synchronized(modelLock) {
+                        if (running.isEmpty() && previewRunning.isEmpty()) {
+                            tracker.release()
+                            vocals.release()
+                        }
+                    }
                 }
             }
         }
@@ -831,9 +875,9 @@ class TrackAnalyzer(
         // process was dying. Same reasoning [derived] already had, one level further out.
         val inputs = regionInputs(stereo, seconds, deriveFeatures)
 
-        val vocalValues = if (features != null) vocalValues(stereo) else null
+        val vocalValues = if (features != null) synchronized(modelLock) { vocalValues(stereo) } else null
         return Region(
-            grid = inputs.forModel?.let { tracker.track(it, offsetSeconds = actualStart) },
+            grid = inputs.forModel?.let { synchronized(modelLock) { tracker.track(it, offsetSeconds = actualStart) } },
             vocalMask = if (features != null && vocalValues != null) vocalMask(vocalValues, features, actualStart) else null,
             seconds = seconds,
             features = inputs.derived,
@@ -1117,7 +1161,7 @@ class TrackAnalyzer(
          * whose first attempt covered only a few seconds.
          */
         const val HEAD_RETRY_GROWTH = 2
-        const val HEAD_PREVIEW_SECONDS = 34.0
+        const val HEAD_PREVIEW_SECONDS = 15.0
     }
 }
 

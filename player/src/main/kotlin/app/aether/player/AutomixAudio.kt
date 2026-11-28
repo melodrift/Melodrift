@@ -73,6 +73,15 @@ internal class AutomixAudio(
         asked[item.mediaId] = Asked(track, playing)
     }
 
+    /** Proactively starts resolving and caching [item] ahead of time so head preview & playback never wait. */
+    fun warm(item: MediaItem) {
+        val track = item.toTrack() ?: return
+        asked.putIfAbsent(item.mediaId, Asked(track, playing = false))
+        val id = track.id
+        if (env.keptFile(id) != null || found.containsKey(track.id.value)) return
+        fetch(id)
+    }
+
     override fun copyOf(trackId: String): AnalysisCopy? {
         val id = MediaId(trackId)
         // A kept song is read from its file in the Music folder, wherever its stream would come from.
@@ -313,8 +322,8 @@ internal class HttpRangeMediaDataSource(
     }
 
     private companion object {
-        const val PAGE_BYTES = 128L * 1024L
+        const val PAGE_BYTES = 96L * 1024L
         const val MAX_PAGES = 28
-        const val MAX_TOTAL_BYTES = 6L * 1024L * 1024L
+        const val MAX_TOTAL_BYTES = 3L * 1024L * 1024L
     }
 }

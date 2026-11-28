@@ -36,7 +36,6 @@ import kotlin.math.sqrt
 private const val MeshVertex = """
     uniform float t;
     uniform float unit;
-    uniform float sparkle;
 
     Varyings main(const Attributes a) {
         Varyings v;
@@ -51,8 +50,7 @@ private const val MeshVertex = """
             sin(c.y / (62.0 * unit) + seed * 6.283 + t * 5.0),
             cos(c.x / (54.0 * unit) + seed * 4.0 + t * 4.0)
         ) * lift * 11.0 * unit;
-        float glint = pow(max(0.0, sin(t * 26.0 + seed * 47.12 + delay * 19.0)), 14.0) * lift * sparkle;
-        float r = mix(a.radii.x, a.radii.y, e) * (1.0 - 0.36 * lift + 0.65 * glint);
+        float r = mix(a.radii.x, a.radii.y, e) * (1.0 - 0.36 * lift);
         float reach = r + 1.25;
         float2 corner = float2(a.extra.xy) * 2.0 - 1.0;
         v.position = c + corner * reach;
@@ -65,7 +63,6 @@ private const val MeshVertex = """
 private const val ColourVertex = """
     uniform float t;
     uniform float unit;
-    uniform float sparkle;
 
     Varyings main(const Attributes a) {
         Varyings v;
@@ -80,15 +77,13 @@ private const val ColourVertex = """
             sin(c.y / (62.0 * unit) + seed * 6.283 + t * 5.0),
             cos(c.x / (54.0 * unit) + seed * 4.0 + t * 4.0)
         ) * lift * 11.0 * unit;
-        float glint = pow(max(0.0, sin(t * 26.0 + seed * 47.12 + delay * 19.0)), 14.0) * lift * sparkle;
-        float r = mix(a.radii.x, a.radii.y, e) * (1.0 - 0.36 * lift + 0.65 * glint);
+        float r = mix(a.radii.x, a.radii.y, e) * (1.0 - 0.36 * lift);
         float reach = r + 1.25;
         float2 corner = float2(a.extra.xy) * 2.0 - 1.0;
         v.position = c + corner * reach;
         v.local = corner * reach;
         v.radius = r;
-        float4 baseTint = mix(float4(a.from), float4(a.to), e);
-        v.tint = mix(baseTint, float4(1.0), glint * 0.85);
+        v.tint = mix(float4(a.from), float4(a.to), e);
         return v;
     }
 """
@@ -247,7 +242,7 @@ class DotMorph private constructor(private val meshes: List<Mesh>) {
          * [dotPx] apart and [angle] radians, and builds what draws them. Off the main thread. In
          * [colour], each dot is the pictures' own colour where it starts and where it lands; otherwise white.
          */
-        fun build(from: Bitmap, to: Bitmap, width: Int, height: Int, dotPx: Float, angle: Float, contrast: Float, density: Float, colour: Boolean = false, sparkle: Boolean = false): DotMorph {
+        fun build(from: Bitmap, to: Bitmap, width: Int, height: Int, dotPx: Float, angle: Float, contrast: Float, density: Float, colour: Boolean = false): DotMorph {
             val a = Print(from, width, height, contrast)
             val b = Print(to, width, height, contrast)
             val s = sin(angle)
@@ -336,7 +331,6 @@ class DotMorph private constructor(private val meshes: List<Mesh>) {
                 chunk.limit(count * 6)
                 val mesh = Mesh(spec, Mesh.TRIANGLES, vertices.slice().order(ByteOrder.nativeOrder()), count * 4, chunk.slice(), bounds)
                 mesh.setFloatUniform("unit", density)
-                mesh.setFloatUniform("sparkle", if (sparkle) 1f else 0f)
                 meshes += mesh
                 first += count
             }

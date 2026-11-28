@@ -1423,6 +1423,9 @@ fun planTransition(
     mixWindow: Boolean = false,
     djStyle: DjRemixStyle = DjRemixStyle.ADAPTIVE,
     lCutAnywhere: Boolean = false,
+    preferredOutFraction: Double? = null,
+    preferredInFraction: Double? = null,
+    fxGesture: DjFxGesture? = null,
 ): TransitionPlan {
     val resolvedPhraseBars = when {
         phraseBars != 0 -> phraseBars
@@ -1448,6 +1451,9 @@ fun planTransition(
         phraseBars = resolvedPhraseBars,
         djStyle = djStyle,
         lCutAnywhere = lCutAnywhere,
+        preferredOutFraction = preferredOutFraction,
+        preferredInFraction = preferredInFraction,
+        fxGesture = fxGesture,
     )
     if (djStyle == DjRemixStyle.HARMONIC && plan.transitionStyle == TransitionStyle.DJ_FILTER && plan.filterSweep > 0.0 && "l-cut-best-match" !in plan.policyReasons) {
         plan = plan.copy(filterSweep = (plan.filterSweep * 0.65).coerceAtLeast(0.35))
@@ -1501,6 +1507,9 @@ private fun planTransitionInner(
     phraseBars: Int = 0,
     djStyle: DjRemixStyle = DjRemixStyle.ADAPTIVE,
     lCutAnywhere: Boolean = false,
+    preferredOutFraction: Double? = null,
+    preferredInFraction: Double? = null,
+    fxGesture: DjFxGesture? = null,
 ): TransitionPlan {
     val length = max(duration.orZero(), trackDurationSeconds(currentTrack))
     val playbackTime = max(0.0, currentTime.orZero())
@@ -1629,6 +1638,9 @@ private fun planTransitionInner(
             style = djStyle,
             advanced = advanced,
             policyReasons = policy.reasons,
+            preferredOutFraction = preferredOutFraction,
+            preferredInFraction = preferredInFraction,
+            fxGesture = fxGesture,
         )?.let { return it }
     }
 

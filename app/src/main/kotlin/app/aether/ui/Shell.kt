@@ -270,7 +270,7 @@ class Actions(
      */
     fun playRadio(track: Track) = play(listOf(track.copy(context = null)))
 
-    /** Launches an AI DJ set anchored on [seed] with harmonic & BPM-matched tracks queued behind it. */
+    /** Launches an instant AI DJ set anchored on [seed] with harmonic & BPM-matched tracks queued behind it. */
     fun startAiDjRemix(seed: Track) {
         if (!container.settings.automix.value) container.settings.setAutomix(true)
         if (!container.settings.aiDjMode.value) container.settings.setAiDjMode(true)
@@ -279,27 +279,29 @@ class Actions(
         container.scope.launch { container.library.remember(listOf(clean)) }
         playback.play(listOf(clean))
         container.scope.launch {
-            val candidates = runCatching { container.fetchAiDjCandidates(clean) }.getOrDefault(emptyList())
+            val raw = runCatching { container.fetchAiDjCandidates(clean) }.getOrDefault(emptyList())
+            val candidates = container.curatedAiDjOrder(clean, raw)
             val taste = runCatching { container.fetchTasteHints() }.getOrDefault(app.aether.player.Station.TasteHints())
             if (candidates.isNotEmpty()) {
                 playback.replaceUpcomingWithAiDjMix(candidates, taste)
             }
         }
-        keep.note("AI DJ Remix started · building similar BPM set")
+        keep.note("AI DJ Remix started · synced next tracks")
     }
 
-    /** Rebuilds the upcoming queue behind [seed] with BPM/Camelot matches and optionally L-cuts right into it. */
+    /** Rebuilds the upcoming queue behind [seed] with instant cached/AI BPM/Camelot matches and L-cuts right into it. */
     suspend fun rebuildAiDjMixFrom(seed: Track, blendAfter: Boolean = false): Int {
         if (!container.settings.automix.value) container.settings.setAutomix(true)
         if (!container.settings.aiDjMode.value) container.settings.setAiDjMode(true)
         if (!container.settings.lCutRemix.value) container.settings.setLCutRemix(true)
         val clean = seed.copy(context = null)
-        val candidates = runCatching { container.fetchAiDjCandidates(clean) }.getOrDefault(emptyList())
+        val raw = runCatching { container.fetchAiDjCandidates(clean) }.getOrDefault(emptyList())
+        val candidates = container.curatedAiDjOrder(clean, raw)
         val taste = runCatching { container.fetchTasteHints() }.getOrDefault(app.aether.player.Station.TasteHints())
         if (candidates.isNotEmpty()) {
             playback.replaceUpcomingWithAiDjMix(candidates, taste)
             if (blendAfter && !playback.state.value.bitPerfect) {
-                kotlinx.coroutines.delay(450L)
+                kotlinx.coroutines.yield()
                 playback.mixNow()
             }
         }
