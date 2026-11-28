@@ -26,4 +26,4 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
 }
 
 /** How AURA names itself to the services it asks: plainly, and nothing about the listener. */
-const val UserAgent = "AURA/3.8 (Android music player)"
+const val UserAgent = "AURA/3.9 (Android music player)"

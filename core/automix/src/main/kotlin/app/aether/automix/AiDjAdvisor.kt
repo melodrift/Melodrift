@@ -16,7 +16,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/** Optional cloud AI provider usable alongside AURA's built-in BeatThis & UMX-HQ neural models. */
+/** Optional cloud or local AI provider usable alongside AURA's built-in BeatThis & UMX-HQ neural models. */
 enum class AiApiProvider(val key: String, val label: String) {
     AUTO("auto", "Auto"),
     GEMINI("gemini", "Gemini"),
@@ -28,6 +28,43 @@ enum class AiApiProvider(val key: String, val label: String) {
             entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: AUTO
     }
 }
+
+/** One-tap OpenAI-compatible API presets with default base URL and recommended fast model. */
+enum class OpenAiPreset(
+    val key: String,
+    val label: String,
+    val baseUrl: String,
+    val defaultModel: String,
+    val requiresKey: Boolean = true,
+) {
+    OPENAI("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+    GROQ("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+    OPENROUTER("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+    GEMINI_OAI("gemini_oai", "Gemini OAI", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
+    OLLAMA("ollama", "Ollama", "http://127.0.0.1:11434/v1", "llama3.2", requiresKey = false),
+    CUSTOM("custom", "Custom", "", "gpt-4o-mini", requiresKey = false),
+}
+
+/** Live health state for the configured AI API endpoint & credentials. */
+enum class AiApiCheckState {
+    IDLE,
+    CHECKING,
+    WORKING,
+    FAILED,
+}
+
+/** Diagnostic snapshot returned by live AI connection checks and real curation calls. */
+data class AiApiCheckResult(
+    val state: AiApiCheckState = AiApiCheckState.IDLE,
+    val providerLabel: String = "",
+    val model: String = "",
+    val endpoint: String = "",
+    val httpCode: Int? = null,
+    val latencyMs: Long? = null,
+    val message: String = "",
+    val replyPreview: String = "",
+    val checkedAtMs: Long = 0L,
+)
 
 /** Pro-DJ transition FX gesture selectable locally or hinted by the AI DJ curator. */
 enum class DjFxGesture(val key: String, val label: String) {
@@ -72,10 +109,37 @@ object AiDjAdvisorCodec {
         isLenient = true
     }
 
-    fun detectProvider(apiKey: String, selected: AiApiProvider): AiApiProvider = when (selected) {
+    fun detectProvider(apiKey: String, selected: AiApiProvider): AiApiProvider =
+        detectProvider(apiKey, selected, customEndpoint = "")
+
+    fun detectProvider(
+        apiKey: String,
+        selected: AiApiProvider,
+        customEndpoint: String,
+    ): AiApiProvider = when (selected) {
         AiApiProvider.GEMINI -> AiApiProvider.GEMINI
         AiApiProvider.OPENAI -> AiApiProvider.OPENAI
-        AiApiProvider.AUTO -> if (apiKey.trim().startsWith("AIza")) AiApiProvider.GEMINI else AiApiProvider.OPENAI
+        AiApiProvider.AUTO -> {
+            val url = customEndpoint.trim()
+            when {
+                url.isNotBlank() && url.contains("/openai", ignoreCase = true) -> AiApiProvider.OPENAI
+                url.isNotBlank() && url.contains(":generateContent", ignoreCase = true) -> AiApiProvider.GEMINI
+                url.isNotBlank() && !url.contains("generativelanguage.googleapis.com", ignoreCase = true) -> AiApiProvider.OPENAI
+                apiKey.trim().startsWith("AIza") -> AiApiProvider.GEMINI
+                else -> AiApiProvider.OPENAI
+            }
+        }
+    }
+
+    /** True when either an API key is saved or a custom OpenAI-compatible URL (e.g. Ollama) is set. */
+    fun isConfigured(
+        apiKey: String?,
+        selected: AiApiProvider,
+        customEndpoint: String,
+    ): Boolean {
+        if (!apiKey.isNullOrBlank()) return true
+        val url = customEndpoint.trim()
+        return url.isNotBlank() && detectProvider("", selected, url) == AiApiProvider.OPENAI
     }
 
     fun defaultModel(provider: AiApiProvider): String = when (provider) {
@@ -86,6 +150,67 @@ object AiDjAdvisorCodec {
     fun defaultEndpoint(provider: AiApiProvider, model: String): String = when (provider) {
         AiApiProvider.GEMINI -> "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
         AiApiProvider.OPENAI, AiApiProvider.AUTO -> "https://api.openai.com/v1/chat/completions"
+    }
+
+    /**
+     * Normalizes an OpenAI-compatible Base URL or full endpoint into a `/chat/completions` URL.
+     * Supports root hosts (`https://api.deepseek.com`), versioned bases (`https://api.groq.com/openai/v1`,
+     * `http://127.0.0.1:11434/v1`), and full `/chat/completions?...` URLs.
+     */
+    fun normalizeOpenAiEndpoint(rawEndpoint: String): String {
+        val trimmed = rawEndpoint.trim()
+        if (trimmed.isBlank()) return defaultEndpoint(AiApiProvider.OPENAI, defaultModel(AiApiProvider.OPENAI))
+
+        val qIdx = trimmed.indexOf('?')
+        val rawPathPart = (if (qIdx >= 0) trimmed.substring(0, qIdx) else trimmed).trimEnd('/')
+        val queryPart = if (qIdx >= 0) trimmed.substring(qIdx) else ""
+
+        val withScheme = if ("://" in rawPathPart) {
+            rawPathPart
+        } else {
+            val useHttp = isLocalHostPrefix(rawPathPart)
+            "${if (useHttp) "http" else "https"}://$rawPathPart"
+        }
+
+        val schemeEnd = withScheme.indexOf("://")
+        val afterScheme = withScheme.substring(schemeEnd + 3)
+        val firstSlash = afterScheme.indexOf('/')
+        val resolved = when {
+            withScheme.endsWith("/chat/completions", ignoreCase = true) -> withScheme
+            firstSlash < 0 || afterScheme.substring(firstSlash).isEmpty() -> "$withScheme/v1/chat/completions"
+            else -> "$withScheme/chat/completions"
+        }
+        return resolved + queryPart
+    }
+
+    fun normalizeGeminiEndpoint(rawEndpoint: String, model: String): String {
+        val trimmed = rawEndpoint.trim().trimEnd('/')
+        if (trimmed.isBlank()) return defaultEndpoint(AiApiProvider.GEMINI, model)
+        return if ("://" in trimmed) trimmed else "https://$trimmed"
+    }
+
+    fun resolvedEndpoint(provider: AiApiProvider, model: String, customEndpoint: String): String = when (provider) {
+        AiApiProvider.GEMINI -> normalizeGeminiEndpoint(customEndpoint, model)
+        AiApiProvider.OPENAI, AiApiProvider.AUTO -> normalizeOpenAiEndpoint(customEndpoint)
+    }
+
+    fun matchingPreset(customEndpoint: String): OpenAiPreset? {
+        val trimmed = customEndpoint.trim()
+        if (trimmed.isBlank()) return null
+        val normalized = normalizeOpenAiEndpoint(trimmed).removeSuffix("/chat/completions").trimEnd('/')
+        return OpenAiPreset.entries.firstOrNull { preset ->
+            preset.baseUrl.isNotBlank() && normalized.equals(preset.baseUrl.trimEnd('/'), ignoreCase = true)
+        } ?: OpenAiPreset.CUSTOM
+    }
+
+    private fun isLocalHostPrefix(hostAndPath: String): Boolean {
+        val host = hostAndPath.substringBefore('/').substringBefore(':').lowercase()
+        return host == "localhost" ||
+            host == "0.0.0.0" ||
+            host.startsWith("127.") ||
+            host.startsWith("10.") ||
+            host.startsWith("192.168.") ||
+            host.endsWith(".local")
     }
 
     fun buildPrompt(
@@ -112,7 +237,11 @@ object AiDjAdvisorCodec {
         return sb.toString()
     }
 
-    fun buildGeminiRequestBody(prompt: String): String = buildJsonObject {
+    fun buildGeminiRequestBody(
+        prompt: String,
+        maxTokens: Int = 280,
+        jsonMode: Boolean = true,
+    ): String = buildJsonObject {
         putJsonArray("contents") {
             add(
                 buildJsonObject {
@@ -123,21 +252,26 @@ object AiDjAdvisorCodec {
             )
         }
         putJsonObject("generationConfig") {
-            put("temperature", 0.25)
-            put("maxOutputTokens", 280)
-            put("responseMimeType", "application/json")
+            put("temperature", if (jsonMode) 0.25 else 0.0)
+            put("maxOutputTokens", maxTokens)
+            if (jsonMode) put("responseMimeType", "application/json")
         }
     }.toString()
 
-    fun buildOpenAiRequestBody(model: String, prompt: String): String = buildJsonObject {
+    fun buildOpenAiRequestBody(
+        model: String,
+        prompt: String,
+        maxTokens: Int = 280,
+        jsonMode: Boolean = true,
+    ): String = buildJsonObject {
         put("model", model)
-        put("temperature", 0.25)
-        put("max_tokens", 280)
+        put("temperature", if (jsonMode) 0.25 else 0.0)
+        put("max_tokens", maxTokens)
         putJsonArray("messages") {
             add(
                 buildJsonObject {
                     put("role", "system")
-                    put("content", "Respond only with valid JSON.")
+                    put("content", if (jsonMode) "Respond only with valid JSON." else "Reply concisely.")
                 },
             )
             add(
@@ -148,6 +282,8 @@ object AiDjAdvisorCodec {
             )
         }
     }.toString()
+
+    fun buildPingPrompt(): String = "Reply with only the single word OK."
 
     fun extractModelTextFromGemini(rawBody: String): String? = runCatching {
         val root = json.parseToJsonElement(rawBody).jsonObject
@@ -160,9 +296,76 @@ object AiDjAdvisorCodec {
     fun extractModelTextFromOpenAi(rawBody: String): String? = runCatching {
         val root = json.parseToJsonElement(rawBody).jsonObject
         val choices = root["choices"]?.jsonArray ?: return null
-        val message = choices.firstOrNull()?.jsonObject?.get("message")?.jsonObject ?: return null
-        message["content"]?.jsonPrimitive?.content?.ifBlank { null }
+        val first = choices.firstOrNull()?.jsonObject ?: return null
+        val message = first["message"]?.jsonObject
+        if (message != null) {
+            val contentEl = message["content"]
+            val text = when (contentEl) {
+                is JsonPrimitive -> contentEl.content
+                is JsonArray -> contentEl.mapNotNull { part ->
+                    (part as? JsonObject)?.get("text")?.let { (it as? JsonPrimitive)?.content }
+                }.joinToString("\n")
+                else -> null
+            }?.ifBlank { null }
+            if (text != null) return@runCatching text
+
+            val reasoning = (message["reasoning_content"] as? JsonPrimitive)?.content
+                ?: (message["reasoning"] as? JsonPrimitive)?.content
+            if (!reasoning.isNullOrBlank()) return@runCatching reasoning
+        }
+        (first["text"] as? JsonPrimitive)?.content?.ifBlank { null }
     }.getOrNull()
+
+    fun extractErrorMessage(rawBody: String): String? = runCatching {
+        if (rawBody.isBlank()) return@runCatching null
+        val parsed = json.parseToJsonElement(rawBody)
+        val root = when (parsed) {
+            is JsonObject -> parsed
+            is JsonArray -> parsed.firstOrNull() as? JsonObject
+            else -> null
+        } ?: return@runCatching null
+
+        val errEl = root["error"]
+        val raw = when (errEl) {
+            is JsonObject -> (errEl["message"] as? JsonPrimitive)?.content
+                ?: (errEl["status"] as? JsonPrimitive)?.content
+            is JsonPrimitive -> errEl.content
+            else -> null
+        } ?: (root["message"] as? JsonPrimitive)?.content
+            ?: (root["detail"] as? JsonPrimitive)?.content
+
+        raw?.replace('\n', ' ')?.trim()?.ifBlank { null }?.take(140)
+    }.getOrNull()
+
+    fun classifyFailure(
+        httpCode: Int?,
+        errorMessage: String?,
+        exceptionName: String? = null,
+        exceptionMessage: String? = null,
+    ): String {
+        val detail = errorMessage?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        if (httpCode != null) {
+            return when (httpCode) {
+                401 -> "Invalid or missing API key (HTTP 401)$detail"
+                403 -> "Access denied for this key or model (HTTP 403)$detail"
+                404 -> "Endpoint or model not found (HTTP 404)$detail"
+                405 -> "Method not allowed — check Base URL ends with /v1 or /chat/completions (HTTP 405)$detail"
+                429 -> "Rate limit or quota exceeded (HTTP 429)$detail"
+                in 500..599 -> "Server error (HTTP $httpCode)$detail"
+                else -> "Request failed (HTTP $httpCode)$detail"
+            }
+        }
+        val exc = "${exceptionName.orEmpty()} ${exceptionMessage.orEmpty()}".lowercase()
+        return when {
+            "cleartext" in exc -> "HTTP blocked — use HTTPS or localhost/127.0.0.1"
+            "timeout" in exc || "timed out" in exc -> "Timed out connecting to endpoint"
+            "unknownhost" in exc || "unable to resolve host" in exc -> "Host not found — check internet or Base URL"
+            "connect" in exc || "refused" in exc -> "Connection refused — check local server/port or URL"
+            "ssl" in exc || "handshake" in exc || "cert" in exc -> "TLS/SSL handshake failed"
+            !exceptionMessage.isNullOrBlank() -> exceptionMessage.take(120)
+            else -> "Connection failed"
+        }
+    }
 
     fun parseAdvice(
         rawText: String,

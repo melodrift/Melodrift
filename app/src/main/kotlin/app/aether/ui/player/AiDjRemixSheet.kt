@@ -1,5 +1,6 @@
 package app.aether.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,18 +32,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.aether.automix.AiApiCheckState
 import app.aether.automix.DjRemixStyle
 import app.aether.automix.DjTelemetry
 import app.aether.automix.MixDeck
 import app.aether.automix.MixTransitionView
 import app.aether.player.AutomixState
+import app.aether.ui.common.AiApiConfigDialogs
+import app.aether.ui.common.AiApiConfigSection
 import app.aether.ui.common.LocalContainer
-import app.aether.ui.common.NameDialog
+import app.aether.ui.common.rememberAiApiEditorState
 import app.aether.core.designsystem.component.GlassButton
 import app.aether.core.designsystem.component.GlassPill
 import app.aether.core.designsystem.component.GlassSegments
@@ -91,13 +97,15 @@ internal fun AiDjRemixSheet(
     val mixProgress by actions.playback.smartMixProgress.collectAsStateWithLifecycle()
     val aiApiConnected by AutomixState.aiApiConnected.collectAsStateWithLifecycle()
     val aiApiProvider by AutomixState.aiApiProvider.collectAsStateWithLifecycle()
+    val aiApiCheck by AutomixState.aiApiCheck.collectAsStateWithLifecycle()
     val aiDjNote by AutomixState.aiDjNote.collectAsStateWithLifecycle()
 
     val visualMix = liveMix ?: previewMix
     val currentTrack = state.current
     val nextTrack = state.upcoming.firstOrNull()
     var buildingMix by remember { mutableStateOf(false) }
-    var editingApiKey by remember { mutableStateOf(false) }
+    var showApiSetup by remember { mutableStateOf(false) }
+    val aiApiEditor = rememberAiApiEditorState()
 
     val subtitle = when {
         state.bitPerfect -> "Bit-perfect USB DAC bypass active"
@@ -108,10 +116,10 @@ internal fun AiDjRemixSheet(
         else -> "BeatThis Neural + UMX · Instant L-Cut"
     }
 
-    Box(Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Space.edge)
             .padding(top = 6.dp, bottom = 28.dp),
@@ -192,9 +200,15 @@ internal fun AiDjRemixSheet(
             if (telemetry.bassSwapActive) MetaChip("Bass Swap")
             if (telemetry.loopMixActive) MetaChip("Loop Mix", lit = true)
             if (telemetry.vocalProtectionActive) MetaChip("Vocal Shield")
+            val apiChipLabel = when (aiApiCheck.state) {
+                AiApiCheckState.WORKING -> "${aiApiCheck.providerLabel} · ${aiApiCheck.latencyMs ?: 0}ms"
+                AiApiCheckState.FAILED -> "API Failed"
+                AiApiCheckState.CHECKING -> "Testing API…"
+                AiApiCheckState.IDLE -> if (aiApiConnected) "${aiApiProvider.label} + ONNX" else "BeatThis + UMX AI"
+            }
             MetaChip(
-                if (aiApiConnected) "${aiApiProvider.label} + ONNX" else "BeatThis + UMX AI",
-                lit = aiApiConnected,
+                apiChipLabel,
+                lit = aiApiCheck.state == AiApiCheckState.WORKING || (aiApiCheck.state == AiApiCheckState.IDLE && aiApiConnected),
             )
             aiDjNote?.takeIf { it.isNotBlank() }?.let { MetaChip(it, lit = true) }
         }
@@ -224,10 +238,10 @@ internal fun AiDjRemixSheet(
         ) {
             Txt("Best-Match L-Cut", Type.Label, color = Ink.Grey, modifier = Modifier.weight(1f))
             GlassPill(
-                text = if (aiApiConnected) "API On" else "AI Key",
-                lit = aiApiConnected,
+                text = if (aiApiConnected) "OpenAI On" else "OpenAI API",
+                lit = showApiSetup || aiApiConnected,
                 small = true,
-                onClick = { editingApiKey = true },
+                onClick = { showApiSetup = !showApiSetup },
             )
             GlassPill(
                 text = if (lCutRemix) "L-Cut On" else "L-Cut Off",
@@ -308,26 +322,81 @@ internal fun AiDjRemixSheet(
                 },
             )
         }
-    }
-    if (editingApiKey) {
-        NameDialog(
-            "Gemini or OpenAI API key (blank clears)",
-            "",
-            onDone = { typed ->
-                editingApiKey = false
-                val raw = typed.trim()
-                if (raw.isEmpty()) {
-                    container.aiApiAccount.clear()
-                    actions.keep.note("Using built-in ONNX BeatThis & UMX AI")
-                } else if (container.aiApiAccount.save(raw)) {
-                    actions.keep.note("AI API key saved in Keystore · active for mixes")
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Ink.Black)
+                .border(1.dp, Ink.Hairline, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Txt(
+                    when (aiApiCheck.state) {
+                        AiApiCheckState.WORKING -> "${aiApiCheck.providerLabel} Working · ${aiApiCheck.latencyMs ?: 0}ms"
+                        AiApiCheckState.FAILED -> "API Check Failed"
+                        AiApiCheckState.CHECKING -> "Testing AI endpoint…"
+                        AiApiCheckState.IDLE -> if (aiApiConnected) "${aiApiProvider.label} Ready (Unchecked)" else "OpenAI-Compatible AI API"
+                    },
+                    Type.Label,
+                    color = if (aiApiCheck.state == AiApiCheckState.FAILED) Ink.Signal else Ink.White,
+                    upper = true,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(2.dp))
+                Txt(
+                    when (aiApiCheck.state) {
+                        AiApiCheckState.WORKING -> "${aiApiCheck.model}${if (aiApiCheck.replyPreview.isNotBlank()) " · \"${aiApiCheck.replyPreview}\"" else ""}"
+                        AiApiCheckState.FAILED -> aiApiCheck.message
+                        AiApiCheckState.CHECKING -> aiApiCheck.endpoint
+                        AiApiCheckState.IDLE -> if (aiApiConnected) "Tap Check API to verify live response" else "Tap OpenAI API above to configure URL & key"
+                    },
+                    Type.Meta,
+                    color = if (aiApiCheck.state == AiApiCheckState.FAILED) Color(0xFFFFB4B4) else Ink.Grey,
+                    maxLines = 2,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            GlassPill(
+                text = when (aiApiCheck.state) {
+                    AiApiCheckState.CHECKING -> "Testing…"
+                    AiApiCheckState.WORKING -> "API OK"
+                    AiApiCheckState.FAILED -> "Retry"
+                    AiApiCheckState.IDLE -> "Check API"
+                },
+                icon = when (aiApiCheck.state) {
+                    AiApiCheckState.CHECKING -> Glyph.Sync
+                    AiApiCheckState.WORKING -> Glyph.Check
+                    AiApiCheckState.FAILED -> Glyph.Close
+                    AiApiCheckState.IDLE -> Glyph.Discover
+                },
+                small = true,
+                lit = aiApiCheck.state == AiApiCheckState.WORKING,
+                onClick = if (aiApiCheck.state == AiApiCheckState.CHECKING) {
+                    null
                 } else {
-                    actions.keep.note("API key looks too short or invalid")
-                }
-            },
-            onDismiss = { editingApiKey = false },
-        )
+                    {
+                        if (!container.isAiApiConfigured()) {
+                            showApiSetup = true
+                            actions.keep.note("Configure a Base URL or API key to test")
+                        } else {
+                            aiApiEditor.runCheck(container, scope, actions.keep::note)
+                        }
+                    }
+                },
+            )
+        }
+
+        AnimatedVisibility(showApiSetup) {
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                AiApiConfigSection(aiApiEditor, compact = true, onNote = actions.keep::note)
+            }
+        }
     }
+    AiApiConfigDialogs(aiApiEditor, onNote = actions.keep::note)
     }
 }
 

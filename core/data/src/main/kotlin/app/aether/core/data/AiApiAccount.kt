@@ -29,7 +29,7 @@ class AiApiAccount(context: Context) {
     companion object {
         fun cleanKey(raw: String?): String? {
             val trimmed = raw?.trim().orEmpty()
-            return trimmed.takeIf { it.length >= 12 && !it.contains('\n') && !it.contains('\r') }
+            return trimmed.takeIf { it.isNotEmpty() && !it.contains('\n') && !it.contains('\r') }
         }
 
         fun mask(key: String?): String {

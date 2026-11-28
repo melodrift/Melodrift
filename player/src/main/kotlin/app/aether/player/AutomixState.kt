@@ -1,6 +1,7 @@
 package app.aether.player
 
 import app.aether.automix.AutomixPerformanceMode
+import app.aether.automix.AiApiCheckResult
 import app.aether.automix.AiApiProvider
 import app.aether.automix.DjFxGesture
 import app.aether.automix.DjRemixStyle
@@ -136,6 +137,7 @@ object AutomixState {
     /** Active optional AI API status / provider label for UI telemetry. */
     val aiApiProvider = MutableStateFlow(AiApiProvider.AUTO)
     val aiApiConnected = MutableStateFlow(false)
+    val aiApiCheck = MutableStateFlow(AiApiCheckResult())
     val aiDjNote = MutableStateFlow<String?>(null)
     val aiCueHint = MutableStateFlow<AiCueHint?>(null)
 
