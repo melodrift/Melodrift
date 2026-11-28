@@ -233,8 +233,9 @@ fun planImmediateDjTransition(
     // Anchor Mix Now start onto the first upcoming downbeat >= safeNow + leadSeconds,
     // or fallback to the nearest upcoming beat so Mix Now feels responsive within ~2s.
     val earliestStart = min(safeNow + max(0.5, leadSeconds), length - 1.2)
+    val allBeats = analysis.tailBeats?.beats?.ifEmpty { null } ?: analysis.headBeats?.beats.orEmpty()
     val anchorStart = analysis.downbeats.firstOrNull { it >= earliestStart && it <= safeNow + barSeconds + leadSeconds }
-        ?: analysis.beats.firstOrNull { it >= earliestStart && it <= safeNow + 3.0 }
+        ?: allBeats.firstOrNull { it >= earliestStart && it <= safeNow + 3.0 }
         ?: earliestStart
 
     val maxFitOverlap = (length - anchorStart - 0.25).coerceAtLeast(1.5)
@@ -262,7 +263,7 @@ fun planImmediateDjTransition(
 
     val nextLength = nextAnalysis.duration
     val cueBase = nextAnalysis.audibleStartTime ?: nextAnalysis.pickupTime ?: 0.0
-    val dropBase = nextAnalysis.mixInTime ?: cueBase
+    val dropBase = nextAnalysis.mixInTime.takeIf { it > 0.0 } ?: cueBase
     val incomingCue = when {
         style == DjRemixStyle.CLUB_LOOP && dropBase > actualOverlap * incomingRate && (nextLength <= 0.0 || dropBase + 4.0 < nextLength) ->
             (dropBase - actualOverlap * incomingRate).coerceAtLeast(cueBase)
