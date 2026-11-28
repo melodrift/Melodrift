@@ -17,6 +17,10 @@ internal fun listedSongs(mixed: List<MediaEntity>, alone: List<Track>): List<Tra
     return (first + alone.filter { it.kind == MediaKind.SONG }).distinctBy { it.id }
 }
 
+/** Query-scored song ranking: keeps studio masters above slowed/karaoke/cover derivatives unless queried. */
+internal fun listedSongs(query: String, mixed: List<MediaEntity>, alone: List<Track>): List<Track> =
+    SearchRanking.rankSongs(query, listedSongs(mixed, alone))
+
 /** This copy of a song with what [other], another copy of it, says and this one doesn't. */
 internal fun Track.filledFrom(other: Track): Track = copy(
     // The fuller credit: "PinkPantheress" from a card, "PinkPantheress & Ice Spice" from its own row.

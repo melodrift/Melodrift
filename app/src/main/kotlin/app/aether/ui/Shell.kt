@@ -187,6 +187,19 @@ class Actions(
     val openMenu: (Track) -> Unit,
 ) {
     val playback = container.playback
+    val automix get() = container.settings.automix
+    val djRemixStyle get() = container.settings.djRemixStyle
+    val aiDjMode get() = container.settings.aiDjMode
+
+    fun setAutomix(on: Boolean) = container.settings.setAutomix(on)
+    fun setDjRemixStyle(style: app.aether.automix.DjRemixStyle) = container.settings.setDjRemixStyle(style.key)
+    fun setAiDjMode(on: Boolean) = container.settings.setAiDjMode(on)
+
+    /** Triggers an immediate bar-locked AI DJ transition into the next track. */
+    fun mixNow() {
+        if (!container.settings.automix.value) container.settings.setAutomix(true)
+        playback.mixNow()
+    }
 
     /** Where things the shell moves between are on screen (the mini player and its cover), found again every frame. */
     val anchors = app.aether.core.designsystem.motion.Anchors()
@@ -247,6 +260,36 @@ class Actions(
      * song found by searching is followed by its radio, not by other songs with the same name.
      */
     fun playRadio(track: Track) = play(listOf(track.copy(context = null)))
+
+    /** Launches an AI DJ set anchored on [seed] with harmonic & BPM-matched tracks queued behind it. */
+    fun startAiDjRemix(seed: Track) {
+        if (!container.settings.automix.value) container.settings.setAutomix(true)
+        if (!container.settings.aiDjMode.value) container.settings.setAiDjMode(true)
+        val clean = seed.copy(context = null)
+        container.scope.launch { container.library.remember(listOf(clean)) }
+        playback.play(listOf(clean))
+        container.scope.launch {
+            val candidates = runCatching { container.fetchAiDjCandidates(clean) }.getOrDefault(emptyList())
+            val taste = runCatching { container.fetchTasteHints() }.getOrDefault(app.aether.player.Station.TasteHints())
+            if (candidates.isNotEmpty()) {
+                playback.replaceUpcomingWithAiDjMix(candidates, taste)
+            }
+        }
+        keep.note("AI DJ Remix started · building similar BPM set")
+    }
+
+    /** Rebuilds the upcoming queue behind the active [seed] using Up Next + Related + BPM/Camelot scoring. */
+    suspend fun rebuildAiDjMixFrom(seed: Track): Int {
+        if (!container.settings.automix.value) container.settings.setAutomix(true)
+        if (!container.settings.aiDjMode.value) container.settings.setAiDjMode(true)
+        val clean = seed.copy(context = null)
+        val candidates = runCatching { container.fetchAiDjCandidates(clean) }.getOrDefault(emptyList())
+        val taste = runCatching { container.fetchTasteHints() }.getOrDefault(app.aether.player.Station.TasteHints())
+        if (candidates.isNotEmpty()) {
+            playback.replaceUpcomingWithAiDjMix(candidates, taste)
+        }
+        return candidates.distinctBy { it.track.id }.size
+    }
 
     fun shuffle(tracks: List<Track>) {
         if (tracks.isEmpty()) return

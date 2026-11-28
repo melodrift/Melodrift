@@ -765,6 +765,7 @@ class AutomixController(
 
     fun start() {
         listenTo(active())
+        AutomixState.registerMixNowHandler { scope.launch { triggerMixNow() } }
         tickerJob?.cancel()
         tickerJob = scope.launch {
             while (isActive) {
@@ -785,6 +786,9 @@ class AutomixController(
     }
 
     fun release() {
+        AutomixState.registerMixNowHandler(null)
+        clearForcedMixPlan()
+        AutomixState.djTelemetry.value = DjTelemetry()
         tickerJob?.cancel()
         tickerJob = null
         loopBuildJob?.cancel()
@@ -1090,7 +1094,7 @@ class AutomixController(
         // The DJ planner is Automix now; there is no separate mode switch.
         val advanced = true
 
-        val plan = planTransition(
+        val plan = forcedPlanFor(currentItem.mediaId, nextItem.mediaId) ?: planTransition(
             analysis = currentAnalysis,
             nextAnalysis = nextAnalysis,
             currentTrack = currentItem.toTransitionInfo(duration),
@@ -1100,6 +1104,7 @@ class AutomixController(
             fadeSeconds = fallbackSeconds,
             mode = CrossfadeMode.SMART,
             advanced = advanced,
+            djStyle = AutomixState.djRemixStyle.value,
         )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
@@ -1237,7 +1242,7 @@ class AutomixController(
         val rampMs = if (beatMs > 0L) rampStepsFor(plan.outgoingPlaybackRate) * beatMs else 0L
         if (remaining > ARM_LEAD_MS + rampMs) return
 
-        begin(
+        val armed = begin(
             fade,
             endMs = (plan.transitionEnd * 1000).roundToLong(),
             smart = true,
@@ -1248,6 +1253,7 @@ class AutomixController(
             renderStyle = renderFor(plan, advanced),
             plan = plan,
         )
+        if (armed && plan === forcedMixPlan) clearForcedMixPlan()
     }
 
     private fun renderFor(plan: TransitionPlan, advanced: Boolean) = Render(
@@ -2876,6 +2882,51 @@ class AutomixController(
 
     private var lastSmartPlan: TransitionPlan? = null
     private var lastSmartPlanStartMs = 0L
+    private var forcedMixPair: Pair<String, String>? = null
+    private var forcedMixPlan: TransitionPlan? = null
+
+    private fun forcedPlanFor(currentId: String, nextId: String): TransitionPlan? {
+        val pair = forcedMixPair ?: return null
+        if (pair.first != currentId || pair.second != nextId) {
+            clearForcedMixPlan()
+            return null
+        }
+        return forcedMixPlan
+    }
+
+    private fun clearForcedMixPlan() {
+        forcedMixPair = null
+        forcedMixPlan = null
+    }
+
+    /**
+     * Triggers an immediate beat-matched DJ mix into the next queued song starting at the next
+     * bar/beat right ahead of the playhead.
+     */
+    fun triggerMixNow() {
+        val player = active()
+        if (isTransitioning() || bitPerfect() || !player.hasNextMediaItem() || nextIsItself(player)) return
+        val current = player.currentMediaItem ?: return
+        val nextIndex = player.nextMediaItemIndex
+        if (nextIndex == C.INDEX_UNSET) return
+        val next = player.getMediaItemAt(nextIndex)
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+            ?: queuedDurationMs(current).takeIf { it > 0L }
+            ?: (analysisFor(current).duration * 1000).roundToLong().takeIf { it > 0L }
+            ?: return
+        val plan = planImmediateDjTransition(
+            analysis = analysisFor(current),
+            nextAnalysis = analysisFor(next),
+            currentTime = player.currentPosition / 1000.0,
+            duration = duration / 1000.0,
+            style = AutomixState.djRemixStyle.value,
+        )
+        if (plan.blocked) return
+        forcedMixPair = current.mediaId to next.mediaId
+        forcedMixPlan = plan
+        if (!player.playWhenReady) player.play()
+        considerAutoTransition()
+    }
 
     /**
      * The detailed Automix line under the stream stats: both songs' analysis
@@ -2889,6 +2940,88 @@ class AutomixController(
             else -> describeAutomix(player, item)
         }
         if (AutomixState.automixDetail.value != text) AutomixState.automixDetail.value = text
+        publishDjTelemetry(player, item)
+    }
+
+    private fun publishDjTelemetry(player: ExoPlayer, current: MediaItem?) {
+        val style = AutomixState.djRemixStyle.value
+        val activeOn = AutomixState.smartFadeEnabled.value
+        if (current == null) {
+            if (AutomixState.djTelemetry.value.active || AutomixState.djTelemetry.value.deckABpm > 0.0) {
+                AutomixState.djTelemetry.value = DjTelemetry(active = activeOn, style = style)
+            }
+            return
+        }
+        val nextIndex = player.nextMediaItemIndex
+        val next = if (nextIndex == C.INDEX_UNSET) null else player.getMediaItemAt(nextIndex)
+        val a = analysisFor(current)
+        val b = next?.let(::analysisFor)
+        val plan = lastSmartPlan?.takeIf { !it.blocked }
+        val activeLoop = loopSession?.plan ?: loopPlanned
+
+        val aBpm = if (a.isUsable) a.tailBeats?.bpm ?: a.bpm else 0.0
+        val bBpm = if (b != null && b.isUsable) b.headBeats?.bpm ?: b.bpm else 0.0
+        val aKey = if (a.isUsable) a.key else ""
+        val bKey = if (b != null && b.isUsable) b.key else ""
+        val stretch = HarmonicWheel.stretchPercent(aBpm, bBpm)
+            ?: if (plan != null) (plan.incomingPlaybackRate - 1.0) * 100.0 else 0.0
+
+        val strategy = when {
+            activeLoop != null -> "Loop Mix · Beatmatch"
+            plan?.transitionStyle == TransitionStyle.DJ_BLEND ->
+                if (plan.bassSwap) "Beatmatch · Bass Swap" else "Beatmatch Blend"
+            plan?.transitionStyle == TransitionStyle.DJ_FILTER -> when (plan.filterVariant) {
+                FilterTransitionVariant.SWEEP -> "Filter Sweep"
+                FilterTransitionVariant.BASS_HANDOFF -> "EQ Bass Handoff"
+                FilterTransitionVariant.ECHO_RIDE -> "Echo Ride"
+            }
+            plan?.transitionStyle == TransitionStyle.GAPLESS -> "Gapless Album Flow"
+            plan != null -> "Smooth Crossfade"
+            a.isUsable && b?.isUsable == true -> "Ready to Mix"
+            a.isUsable -> "Analysing Deck B"
+            else -> "Measuring Tempo & Key"
+        }
+
+        val bars = when {
+            activeLoop != null -> activeLoop.rampBars.coerceAtLeast(activeLoop.out.bars)
+            plan != null && plan.beatSeconds > 0 -> (plan.fadeSeconds / (4.0 * plan.beatSeconds)).roundToInt()
+            else -> 0
+        }
+
+        val telemetry = DjTelemetry(
+            active = activeOn,
+            mixing = isTransitioning(),
+            deckABpm = aBpm,
+            deckACamelot = HarmonicWheel.toCamelot(aKey),
+            deckAKey = aKey,
+            deckAVocalPct = if (a.isUsable) (a.vocalProbability * 100).roundToInt().coerceIn(0, 100) else 0,
+            deckAEnergyPct = meanEnergyPct(a),
+            deckBBpm = bBpm,
+            deckBCamelot = HarmonicWheel.toCamelot(bKey),
+            deckBKey = bKey,
+            deckBVocalPct = if (b != null && b.isUsable) (b.vocalProbability * 100).roundToInt().coerceIn(0, 100) else 0,
+            deckBEnergyPct = if (b != null) meanEnergyPct(b) else 0,
+            harmonicRelation = HarmonicWheel.harmonicRelation(aKey, bKey),
+            harmonicScore = HarmonicWheel.compatibility(aKey, bKey),
+            stretchPercent = stretch,
+            strategyLabel = strategy,
+            style = style,
+            barCount = bars,
+            beatGridLocked = activeLoop != null || plan?.transitionStyle == TransitionStyle.DJ_BLEND,
+            bassSwapActive = plan?.bassSwap == true,
+            loopMixActive = activeLoop != null,
+            vocalProtectionActive = (plan?.vocalOverlap ?: 0.0) >= 0.18 ||
+                (a.isUsable && b?.isUsable == true && a.vocalProbability > 0.6 && b.vocalProbability > 0.6),
+        )
+        if (AutomixState.djTelemetry.value != telemetry) {
+            AutomixState.djTelemetry.value = telemetry
+        }
+    }
+
+    private fun meanEnergyPct(analysis: TrackAnalysis): Int {
+        if (!analysis.isUsable || analysis.energyCurve.isEmpty()) return 0
+        val avg = analysis.energyCurve.map { it.energy }.average()
+        return (avg * 100.0).roundToInt().coerceIn(10, 100)
     }
 
     private fun describeAutomix(player: ExoPlayer, item: MediaItem): String {
@@ -2962,6 +3095,7 @@ class AutomixController(
      * away gracefully.
      */
     private fun bail() {
+        clearForcedMixPlan()
         if (phase == Phase.IDLE || phase == Phase.BAILING) return
         if (phase == Phase.LOOP_ARMING || phase == Phase.LOOP_RUNNING) {
             loopBail("interrupted", settle = false)

@@ -211,6 +211,9 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     val queueSheet = rememberDragState()
     // Where the music plays: this phone, or a TV on its Wi-Fi (the cast key, beside the video's).
     val castSheet = rememberDragState()
+    val djSheet = rememberDragState()
+    val djTelemetry by container.playback.djTelemetry.collectAsStateWithLifecycle()
+    val automix by container.settings.automix.collectAsStateWithLifecycle()
     val cast by CastController.state.collectAsStateWithLifecycle()
     val lyricsPane = rememberDragState(give = Pull.Give, flick = Pull.Flick)
     val songVideo by container.settings.songVideo.collectAsStateWithLifecycle()
@@ -246,6 +249,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
             lyricsPane.dismiss()
             queueSheet.dismiss()
             castSheet.dismiss()
+            djSheet.dismiss()
         }
     }
     val insets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
@@ -270,7 +274,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
         val lyricsUp by remember { derivedStateOf { lyricsPane.value >= 0.999f } }
         // While it's being pulled too: the print's grain would have all its glass drawn again under the finger.
         val moving by remember { derivedStateOf { player.value < 0.999f } }
-        val still = queueSheet.visible || castSheet.visible || lyricsPane.visible || menu != null || scrubbing || moving
+        val still = queueSheet.visible || castSheet.visible || djSheet.visible || lyricsPane.visible || menu != null || scrubbing || moving
         val hidden = { lyricsPane.value >= 0.999f && !lyricsPane.holding }
         // Growing out of the mini player ([window]): the window opens and shows what's in it, everything
         // standing where it stands at rest ([Growth]). Read while drawing, so nothing is composed again.
@@ -344,7 +348,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     key(slot) {
                         MusicVideo(
                             slot,
-                            playing = state.isPlaying && !lyricsUp && !queueSheet.visible && shown,
+                            playing = state.isPlaying && !lyricsUp && !queueSheet.visible && !djSheet.visible && shown,
                             allowed = shown,
                             onGone = { videos.remove(slot) },
                             onFailed = { actions.keep.note("This video won't play here, so its cover stays") },
@@ -362,6 +366,25 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     val on = cast.connectedName
                     if (on != null) Txt("On $on", Type.Meta, color = Ink.Grey, maxLines = 1)
                     else if (state.queue.size > 1) Txt("${state.index + 1} of ${state.queue.size}", Type.Meta, color = Ink.Grey)
+                }
+                Box(Modifier.at(stage.djBadge).bloom(window, player), contentAlignment = Alignment.Center) {
+                    val djLabel = when {
+                        djTelemetry.mixing && djTelemetry.deckABpm > 0.0 && djTelemetry.deckBBpm > 0.0 ->
+                            "MIXING · ${djTelemetry.deckABpm.roundToInt()} → ${djTelemetry.deckBBpm.roundToInt()} BPM"
+                        djTelemetry.mixing -> "MIXING LIVE"
+                        !automix -> "AI DJ · OFF"
+                        djTelemetry.deckABpm > 0.0 && djTelemetry.deckACamelot.isNotBlank() ->
+                            "AI DJ · ${djTelemetry.deckABpm.roundToInt()} · ${djTelemetry.deckACamelot}"
+                        djTelemetry.deckABpm > 0.0 -> "AI DJ · ${djTelemetry.deckABpm.roundToInt()} BPM"
+                        else -> "AI DJ REMIX"
+                    }
+                    GlassPill(
+                        text = djLabel,
+                        icon = Glyph.Discover,
+                        lit = djTelemetry.mixing,
+                        small = true,
+                        onClick = { djSheet.show() },
+                    )
                 }
                 Print(
                     track = track,
@@ -499,6 +522,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                }
                 DragSheet(queueSheet) { QueueSheet(state) }
                 DragSheet(castSheet, height = 460.dp) { CastPicker(castSheet) }
+                DragSheet(djSheet, height = 650.dp) { AiDjRemixSheet(state = state, open = djSheet.visible, onDismiss = { djSheet.dismiss() }) }
                 menu?.invoke()
               }
                 // The words, full screen over everything; they follow the finger down to go.
@@ -536,6 +560,7 @@ private class Stage(w: Dp, h: Dp, top: Dp, bottom: Dp) {
 
     /** Centred between the keys either side: as far in on the left as the two keys reach on the right. */
     val heading = Spot(edge + 108.dp, top + 2.dp, w - (edge + 108.dp) * 2, 52.dp)
+    val djBadge = Spot(edge + 24.dp, close.y + close.h + 10.dp, w - (edge + 24.dp) * 2, 30.dp)
     val grabber = Spot(w / 2 - 36.dp, top + 2.dp, 72.dp, 16.dp)
     private val radius = minOf((w - edge * 2) / 2, h * 0.2f)
     val dial = Spot(w / 2 - radius - 14.dp, h - bottom - radius - 20.dp, (radius + 14.dp) * 2, radius + 20.dp)
@@ -573,7 +598,7 @@ private class Stage(w: Dp, h: Dp, top: Dp, bottom: Dp) {
     val cover: Spot
 
     init {
-        val areaTop = close.y + close.h + 16.dp
+        val areaTop = djBadge.y + djBadge.h + 10.dp
         val areaH = (song.y - 8.dp - areaTop).coerceAtLeast(120.dp)
         val pw = minOf(w - 60.dp, areaH * 0.8f)
         val ph = pw * 1.25f
@@ -1126,6 +1151,18 @@ private fun QueueSheet(state: PlaybackState) {
                 Txt("Up next", Type.Display)
                 Spacer(Modifier.height(6.dp))
                 Strapline(songCount(state.upcoming.size))
+            }
+            if (state.upcoming.size > 1) {
+                GlassPill(
+                    "Match BPM",
+                    icon = Glyph.Sort,
+                    onClick = {
+                        actions.playback.reorderQueueForDj()
+                        actions.keep.note("Upcoming queue matched by BPM & key")
+                    },
+                    small = true,
+                )
+                Spacer(Modifier.width(8.dp))
             }
             if (state.upcoming.isNotEmpty()) GlassPill("Clear", icon = Glyph.Trash, onClick = { actions.playback.clearUpcoming() }, small = true)
         }

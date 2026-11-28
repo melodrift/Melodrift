@@ -1421,8 +1421,18 @@ fun planTransition(
     advanced: Boolean = false,
     phraseBars: Int = 0,
     mixWindow: Boolean = false,
+    djStyle: DjRemixStyle = DjRemixStyle.ADAPTIVE,
 ): TransitionPlan {
-    val plan = planTransitionInner(
+    val resolvedPhraseBars = when {
+        phraseBars != 0 -> phraseBars
+        mode == CrossfadeMode.SMART && djStyle == DjRemixStyle.CLUB_LOOP && analysis.bpm > 0 && nextAnalysis.bpm > 0 ->
+            PHRASE_BARS_LONG
+        mode == CrossfadeMode.SMART && djStyle == DjRemixStyle.HARMONIC &&
+            HarmonicWheel.harmonicallyCompatible(analysis.key, nextAnalysis.key) ->
+            PHRASE_BARS_SHORT
+        else -> 0
+    }
+    var plan = planTransitionInner(
         analysis = analysis,
         nextAnalysis = nextAnalysis,
         currentTrack = currentTrack,
@@ -1434,8 +1444,11 @@ fun planTransition(
         mode = mode,
         albumSequential = albumSequential,
         advanced = advanced,
-        phraseBars = phraseBars,
+        phraseBars = resolvedPhraseBars,
     )
+    if (djStyle == DjRemixStyle.HARMONIC && plan.transitionStyle == TransitionStyle.DJ_FILTER && plan.filterSweep > 0.0) {
+        plan = plan.copy(filterSweep = (plan.filterSweep * 0.65).coerceAtLeast(0.35))
+    }
     if (!mixWindow) return plan
     return clampToMixWindow(
         plan,

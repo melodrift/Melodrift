@@ -58,6 +58,23 @@ class PlaybackConnection(private val context: Context, private val scope: Corout
     /** Any Automix transition in flight, and how far through: the cover's morph follows it. */
     val automixBlend: StateFlow<Blend?> get() = AutomixState.blend
 
+    /** Live dual-deck AI DJ telemetry (BPM, Camelot key, vocal %, stretch %, strategy). */
+    val djTelemetry: StateFlow<app.aether.automix.DjTelemetry> get() = AutomixState.djTelemetry
+
+    /** Active AI DJ mixing profile. */
+    val djRemixStyle: StateFlow<app.aether.automix.DjRemixStyle> get() = AutomixState.djRemixStyle
+
+    /** Live or upcoming 3-band waveform mix preview rendered when the AI DJ console is open. */
+    val smartMixView: StateFlow<app.aether.automix.MixTransitionView?> get() = AutomixState.smartMixView
+    val smartMixPreview: StateFlow<app.aether.automix.MixTransitionView?> get() = AutomixState.smartMixPreview
+    val smartMixProgress: StateFlow<Float> get() = AutomixState.smartMixProgress
+
+    /** Signals the controller whether to decode 3-band waveforms for the interactive DJ console. */
+    fun setMixViewOpen(open: Boolean) { AutomixState.mixViewOpen.value = open }
+
+    /** Reads cached on-device beat/key/vocal analysis for a queued song if already measured. */
+    fun cachedAnalysis(trackId: String): app.aether.automix.TrackAnalysis? = AutomixState.cachedAnalysis(trackId)
+
     /** Where the music is this instant, for what's drawn frame by frame ([position] moves four times a second). */
     fun positionNow(): Long = controller?.currentPosition?.coerceAtLeast(0) ?: _position.value
 
@@ -141,6 +158,81 @@ class PlaybackConnection(private val context: Context, private val scope: Corout
     fun remove(index: Int) = with { c -> if (index in 0 until c.mediaItemCount) c.removeMediaItem(index) }
     fun clearUpcoming() = with { c -> if (c.currentMediaItemIndex + 1 < c.mediaItemCount) c.removeMediaItems(c.currentMediaItemIndex + 1, c.mediaItemCount) }
     fun skipTo(index: Int) = with { c -> if (index in 0 until c.mediaItemCount) { c.seekTo(index, 0); c.play() } }
+
+    /** Triggers an immediate beat-locked AI DJ blend into the next song on the upcoming downbeat. */
+    fun mixNow() = AutomixState.requestMixNow()
+
+    /** Reorders upcoming queue tracks after the playing song (and any armed incoming deck) for smooth BPM & Camelot flow. */
+    fun reorderQueueForDj(preferHarmonic: Boolean = AutomixState.djRemixStyle.value == app.aether.automix.DjRemixStyle.HARMONIC) = with { c ->
+        val start = c.currentMediaItemIndex + 1
+        if (start >= c.mediaItemCount - 1) return@with
+        val current = c.currentMediaItem?.toTrack()
+        val upcoming = (start until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).toTrack() }
+        if (upcoming.size <= 1) return@with
+        val ordered = Station.reorderQueueForDj(
+            current = current,
+            upcoming = upcoming,
+            lockedFirstId = AutomixState.incoming.value,
+            analysisOf = AutomixState::cachedAnalysis,
+            preferHarmonic = preferHarmonic,
+        )
+        if (ordered.map { it.id } != upcoming.map { it.id }) {
+            c.replaceMediaItems(start, c.mediaItemCount, ordered.map { it.toMediaItem() })
+        }
+    }
+
+    /** Starts an AI DJ set seeded with [seed] followed by BPM/key-matched [candidates]. */
+    fun playAiDjRemix(
+        seed: Track,
+        candidates: List<Station.RecommendationCandidate>,
+        taste: Station.TasteHints = Station.TasteHints(),
+    ) {
+        val tail = Station.extendSmart(
+            existing = listOf(seed),
+            candidates = candidates,
+            limit = 18,
+            seed = seed,
+            preferVideos = seed.kind != app.aether.core.model.MediaKind.SONG,
+            taste = taste,
+            analysisOf = AutomixState::cachedAnalysis,
+            aiDjActive = true,
+            preferHarmonic = AutomixState.djRemixStyle.value == app.aether.automix.DjRemixStyle.HARMONIC,
+        )
+        play(listOf(seed) + tail)
+    }
+
+    /** Replaces upcoming tracks behind the active song with a fresh BPM & harmonically ordered AI DJ mix. */
+    fun replaceUpcomingWithAiDjMix(
+        candidates: List<Station.RecommendationCandidate>,
+        taste: Station.TasteHints = Station.TasteHints(),
+    ) = with { c ->
+        val current = c.currentMediaItem?.toTrack() ?: return@with
+        val start = c.currentMediaItemIndex + 1
+        val lockedId = AutomixState.incoming.value
+        val lockedItem = if (lockedId != null && start < c.mediaItemCount) {
+            (start until c.mediaItemCount).firstNotNullOfOrNull { idx ->
+                c.getMediaItemAt(idx).toTrack()?.takeIf { it.id.value == lockedId }
+            }
+        } else {
+            null
+        }
+        val existing = listOfNotNull(current, lockedItem)
+        val picked = Station.extendSmart(
+            existing = existing,
+            candidates = candidates,
+            limit = 18,
+            seed = lockedItem ?: current,
+            preferVideos = current.kind != app.aether.core.model.MediaKind.SONG,
+            taste = taste,
+            analysisOf = AutomixState::cachedAnalysis,
+            aiDjActive = true,
+            preferHarmonic = AutomixState.djRemixStyle.value == app.aether.automix.DjRemixStyle.HARMONIC,
+        )
+        val finalUpcoming = listOfNotNull(lockedItem) + picked
+        if (finalUpcoming.isNotEmpty()) {
+            c.replaceMediaItems(start, c.mediaItemCount, finalUpcoming.map { it.toMediaItem() })
+        }
+    }
 
     fun toggle() = with { c ->
         when {

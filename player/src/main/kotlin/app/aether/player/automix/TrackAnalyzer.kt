@@ -213,6 +213,13 @@ class TrackAnalyzer(
     fun analysisFor(trackId: String): TrackAnalysis = results[trackId] ?: TrackAnalysis(trackId = trackId)
 
     /**
+     * Reads cached on-disk or in-memory analysis synchronously without starting an analyzer pass.
+     * Used by queue AI and Dual-Deck UI to match BPM and Camelot keys for queued candidates.
+     */
+    fun cachedAnalysis(trackId: String): TrackAnalysis? =
+        results[trackId]?.takeIf { it.isUsable } ?: store.load(trackId)?.takeIf { it.isUsable }
+
+    /**
      * Looks [trackId] up on disk, once, off the playback thread.
      *
      * Deliberately not folded into [analysisFor], which is called several times

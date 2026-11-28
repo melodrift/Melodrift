@@ -1,9 +1,12 @@
 package app.aether.player
 
 import app.aether.automix.AutomixPerformanceMode
+import app.aether.automix.DjRemixStyle
+import app.aether.automix.DjTelemetry
 import app.aether.automix.MixBlend
 import app.aether.automix.MixTransitionView
 import app.aether.automix.SmartAnalysis
+import app.aether.automix.TrackAnalysis
 import app.aether.automix.TransitionWindow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,6 +120,35 @@ object AutomixState {
             delay(200)
             publish(null)
         }
+    }
+
+    /** Active AI DJ mixing profile ("Adaptive AI", "Club Loop", "Harmonic Flow"). */
+    val djRemixStyle = MutableStateFlow(DjRemixStyle.ADAPTIVE)
+
+    /** Whether BPM & harmonic queue optimization runs when stations extend. */
+    val aiDjMode = MutableStateFlow(true)
+
+    /** Live Deck A / Deck B telemetry (BPM, Camelot key, vocal %, stretch %, strategy). */
+    val djTelemetry = MutableStateFlow(DjTelemetry())
+
+    @Volatile
+    private var analysisLookup: ((String) -> TrackAnalysis?)? = null
+
+    @Volatile
+    private var mixNowHandler: (() -> Unit)? = null
+
+    fun registerAnalysisLookup(lookup: ((String) -> TrackAnalysis?)?) {
+        analysisLookup = lookup
+    }
+
+    fun cachedAnalysis(trackId: String): TrackAnalysis? = analysisLookup?.invoke(trackId)
+
+    fun registerMixNowHandler(handler: (() -> Unit)?) {
+        mixNowHandler = handler
+    }
+
+    fun requestMixNow() {
+        mixNowHandler?.invoke()
     }
 }
 

@@ -102,6 +102,12 @@ interface PlaybackEnvironment {
     /** Automix: songs measured and mixed into each other (BitChord's). */
     val automix: StateFlow<Boolean> get() = AutomixOff
 
+    /** AI DJ mixing profile ("adaptive", "club", "harmonic"). */
+    val djRemixStyle: StateFlow<app.aether.automix.DjRemixStyle> get() = DefaultDjRemixStyle
+
+    /** Whether BPM & harmonic queue optimization runs when continuous play extends the queue. */
+    val aiDjMode: StateFlow<Boolean> get() = AiDjOn
+
     /** ReplayGain (Gramophone's): 0 off, 1 by song, 2 by album. */
     val replayGain: StateFlow<Int> get() = ReplayGainOff
 
@@ -110,6 +116,15 @@ interface PlaybackEnvironment {
 
     /** What the song's own catalogue would play after [track] (its radio); empty when it has nothing. */
     suspend fun suggestionsAfter(track: Track): List<Track> = emptyList()
+
+    /** Multi-signal recommendations (Up Next + Related consensus) for [track]. */
+    suspend fun aiDjSuggestionsAfter(track: Track): List<Station.RecommendationCandidate> =
+        suggestionsAfter(track).mapIndexed { index, t ->
+            Station.RecommendationCandidate(track = t, fromUpNext = true, similarityRank = index)
+        }
+
+    /** Listener likes/recents hints for personalized station ranking. */
+    suspend fun tasteHints(): Station.TasteHints = Station.TasteHints()
 
     /** A song's id, each time a copy of it from one of the listener's sources turns up after it began. */
     val lateCopies: Flow<MediaId> get() = emptyFlow()
@@ -296,6 +311,8 @@ class PlaybackService : MediaLibraryService() {
                 crossfader.seconds = if (on) 0 else seconds
             }
         }
+        scope.launch { env.djRemixStyle.collect { AutomixState.djRemixStyle.value = it } }
+        scope.launch { env.aiDjMode.collect { AutomixState.aiDjMode.value = it } }
         scope.launch { env.lateCopies.collect(::carryOver) }
         scope.launch { restore() }
         scope.launch { countPlays() }
@@ -445,6 +462,7 @@ class PlaybackService : MediaLibraryService() {
             // Not while a TV plays: nothing is mixed there, and measuring would only spend the phone.
             wanted = { AutomixState.smartFadeEnabled.value && !cast.active },
         )
+        AutomixState.registerAnalysisLookup { id -> if (::analyzer.isInitialized) analyzer.cachedAnalysis(id) else null }
         automix = AutomixController(
             scope,
             active = { player },
@@ -651,14 +669,28 @@ class PlaybackService : MediaLibraryService() {
         if (suggestedAfter == current.id.value || suggestJob?.isActive == true) return
         suggestedAfter = current.id.value
         suggestJob = scope.launch {
-            val suggested = runCatching { env.suggestionsAfter(current) }.getOrDefault(emptyList())
+            val candidates = runCatching { env.aiDjSuggestionsAfter(current) }.getOrDefault(emptyList())
+            val taste = runCatching { env.tasteHints() }.getOrDefault(Station.TasteHints())
             val now = player
             // The song moved on meanwhile: the next one asks for itself.
             if (now.currentMediaItem?.mediaId != current.id.value || now.repeatMode != Player.REPEAT_MODE_OFF) return@launch
             val room = SuggestAhead - songsAhead(now)
             if (room <= 0) return@launch
             val queued = (0 until now.mediaItemCount).mapNotNull { now.getMediaItemAt(it).toTrack() }
-            val fresh = Station.extend(queued, suggested, room, seed = current, preferVideos = current.kind != app.aether.core.model.MediaKind.SONG)
+            val analysisOf: (String) -> app.aether.automix.TrackAnalysis? = { id ->
+                if (::analyzer.isInitialized) analyzer.cachedAnalysis(id) else null
+            }
+            val fresh = Station.extendSmart(
+                existing = queued,
+                candidates = candidates,
+                limit = room,
+                seed = current,
+                preferVideos = current.kind != app.aether.core.model.MediaKind.SONG,
+                taste = taste,
+                analysisOf = analysisOf,
+                aiDjActive = env.aiDjMode.value && env.automix.value,
+                preferHarmonic = env.djRemixStyle.value == app.aether.automix.DjRemixStyle.HARMONIC,
+            )
             if (fresh.isNotEmpty()) now.addMediaItems(fresh.map { it.toMediaItem() })
         }
     }
@@ -937,6 +969,11 @@ private const val SleepFadeStepMs = 50L
 
 /** Automix's setting for an environment that has none (and bit-perfect's). */
 private val AutomixOff: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+private val DefaultDjRemixStyle: StateFlow<app.aether.automix.DjRemixStyle> =
+    kotlinx.coroutines.flow.MutableStateFlow(app.aether.automix.DjRemixStyle.ADAPTIVE)
+
+private val AiDjOn: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true)
 
 /** ReplayGain's setting for an environment that has none. */
 private val ReplayGainOff: StateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(0)

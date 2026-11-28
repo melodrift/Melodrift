@@ -109,6 +109,8 @@ fun SettingsScreen() {
     val lyricsStyle by settings.lyricsStyle.collectAsStateWithLifecycle()
     val crossfade by settings.crossfade.collectAsStateWithLifecycle()
     val automix by settings.automix.collectAsStateWithLifecycle()
+    val djStyleKey by settings.djRemixStyle.collectAsStateWithLifecycle()
+    val aiDjMode by settings.aiDjMode.collectAsStateWithLifecycle()
     val replayGain by settings.replayGain.collectAsStateWithLifecycle()
     val bitPerfect by settings.bitPerfect.collectAsStateWithLifecycle()
     val fullScreen by settings.fullScreen.collectAsStateWithLifecycle()
@@ -278,6 +280,19 @@ fun SettingsScreen() {
                     "Each song is listened to first, on the phone: its tempo, beats and bars, its phrases, its key, where the voice is. Then one runs into the next as a DJ would: on the bar, the next song's tempo matched to this one's, the bass handed over, a filter or an echo where it suits, and long only between keys that sit together. A pair that can't be mixed crossfades instead, for the length above or six seconds when that's off. To be measured a song is fetched whole, the next one while this one plays, and then played from what was fetched. Never between an album's songs that run into each other, nor while a DAC plays bit-perfect.",
                     automix,
                 ) { settings.setAutomix(!automix) }
+                val styleEntries = app.aether.automix.DjRemixStyle.entries
+                Choice(
+                    title = "AI DJ style",
+                    detail = "How AURA blends one song into the next: Adaptive AI balances beatmatching, loop mixes and vocal-safe EQ swaps; Club Loop holds extended 16-bar beat blends; Harmonic Flow prioritizes matching Camelot keys and smooth melodic sweeps.",
+                    options = styleEntries.map { it.label },
+                    selected = styleEntries.indexOfFirst { it.key == djStyleKey }.coerceAtLeast(0),
+                    onSelect = { settings.setDjRemixStyle(styleEntries[it].key) },
+                )
+                Toggle(
+                    "AI DJ queue & recommendations",
+                    "Match continuous play recommendations to your taste, related discovery shelves, and compatible BPM and Camelot keys.",
+                    aiDjMode,
+                ) { settings.setAiDjMode(!aiDjMode) }
                 Choice(
                     title = "ReplayGain",
                     detail = "Every song brought to one loudness by the levels its file carries (ReplayGain, or Apple's Sound Check), never louder than its own peaks allow. By album, an album's quiet songs stay quiet. Songs without those levels play as they are.",

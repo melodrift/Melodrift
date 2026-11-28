@@ -35,7 +35,15 @@ import app.aether.core.data.EqualiserStore
 import app.aether.core.model.EqProfile
 import app.aether.core.data.PlaylistSnapshots
 import app.aether.player.PlaybackEnvironment
+import app.aether.automix.DjRemixStyle
+import app.aether.player.Station
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withTimeoutOrNull
 import app.aether.sources.youtube.YouTubeSource
 import app.aether.sources.youtube.YouTubeStreamResolver
 import app.aether.ui.common.Catalog
@@ -176,6 +184,39 @@ class Container(app: Application) {
 
     /** Whether a lossless-capable output is connected, for addons that ask for one (BitChord's test). */
     val losslessOutput = LosslessOutput.also { it.init(app) }
+
+    /** Collects YTM Up Next and Related tracks for continuous play and AI DJ set building. */
+    suspend fun fetchAiDjCandidates(track: Track): List<Station.RecommendationCandidate> = coroutineScope {
+        val source = sources.of(track.id) ?: return@coroutineScope emptyList()
+        val next = source.upNext(track.copy(context = null)) as? Outcome.Ok ?: return@coroutineScope emptyList()
+        val upNextTracks = next.value.tracks.filter { it.id != track.id }
+        val relatedDest = next.value.related
+        val relatedTracks = if (relatedDest != null) {
+            withTimeoutOrNull(2500L) {
+                (source.related(relatedDest) as? Outcome.Ok)?.value
+                    ?.flatMap { section -> section.items.filterIsInstance<Track>() }
+                    ?.filter { it.id != track.id }
+            }.orEmpty()
+        } else {
+            emptyList()
+        }
+        upNextTracks.mapIndexed { idx, t ->
+            Station.RecommendationCandidate(track = t, fromUpNext = true, similarityRank = idx)
+        } + relatedTracks.mapIndexed { idx, t ->
+            Station.RecommendationCandidate(track = t, fromUpNext = false, fromRelated = true, similarityRank = idx)
+        }
+    }
+
+    /** Captures listener affinity signals (likes and recent artists) for smarter recommendations. */
+    suspend fun fetchTasteHints(): Station.TasteHints {
+        val liked = runCatching { library.liked.first().take(40) }.getOrDefault(emptyList())
+        val recent = runCatching { library.recent(20).first() }.getOrDefault(emptyList())
+        return Station.TasteHints(
+            likedIds = liked.map { it.id }.toSet(),
+            likedArtists = liked.flatMap { t -> t.artists.map { it.name } }.toSet(),
+            recentArtists = recent.flatMap { t -> t.artists.map { it.name } }.toSet(),
+        )
+    }
 
     /** Connects [address] as one of the listener's sources: the addon, or why not. */
     suspend fun connectAddon(address: String) =
@@ -392,14 +433,22 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
     override val equaliser: StateFlow<EqProfile?> get() = container.equaliser.shaping
     override val crossfadeSeconds: StateFlow<Int> get() = container.settings.crossfade
     override val automix: StateFlow<Boolean> get() = container.settings.automix
+    override val djRemixStyle: StateFlow<DjRemixStyle> by lazy {
+        container.settings.djRemixStyle
+            .map(DjRemixStyle::fromKey)
+            .stateIn(container.scope, SharingStarted.Eagerly, DjRemixStyle.fromKey(container.settings.djRemixStyle.value))
+    }
+    override val aiDjMode: StateFlow<Boolean> get() = container.settings.aiDjMode
     override val replayGain: StateFlow<Int> get() = container.settings.replayGain
     override val bitPerfect: StateFlow<Boolean> get() = container.settings.bitPerfect
-    override suspend fun suggestionsAfter(track: Track): List<Track> {
-        val source = container.sources.of(track.id) ?: return emptyList()
-        // Its radio, whatever it was chosen from: what follows a song, not the rest of its list.
-        val next = source.upNext(track.copy(context = null)) as? Outcome.Ok ?: return emptyList()
-        return next.value.tracks.filter { it.id != track.id }
-    }
+    override suspend fun suggestionsAfter(track: Track): List<Track> =
+        aiDjSuggestionsAfter(track).map { it.track }.distinctBy { it.id }
+
+    override suspend fun aiDjSuggestionsAfter(track: Track): List<Station.RecommendationCandidate> =
+        container.fetchAiDjCandidates(track)
+
+    override suspend fun tasteHints(): Station.TasteHints =
+        container.fetchTasteHints()
     override val lateCopies: kotlinx.coroutines.flow.Flow<MediaId> get() = container.sources.lateCopies
     override fun lateCopy(id: MediaId): Stream? = container.sources.lateCopy(id)
     override fun hearingCopy(id: MediaId, hearing: Boolean) = if (hearing) container.sources.hearing(id) else container.sources.notHearing(id)

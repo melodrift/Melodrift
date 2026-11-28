@@ -514,7 +514,7 @@ private fun Results(query: String, filter: String?, onFilter: (String?) -> Unit)
                 val items = found.results.items
                 // The mixed results' songs are the catalogue's best guesses and lead; the songs asked
                 // for alone fill in after them, and fill in what the mixed results left out.
-                val listed = remember(found) { listedSongs(items, found.songs) }
+                val listed = remember(query, found) { listedSongs(query, items, found.songs) }
                 var opened by remember(found) { mutableStateOf(chosen != null) }
                 var further by remember(found) { mutableStateOf(emptyList<Track>()) }
                 var next by remember(found) { mutableStateOf(found.moreSongs) }
@@ -584,7 +584,10 @@ private fun FromSources(query: String) {
     val others = added.filter { it.id != container.sources.primary.id && it.id != "local" && app.aether.core.model.Capability.SEARCH in it.capabilities }
     if (others.isEmpty()) return
     val found by produceState(emptyList<Track>(), query, others) {
-        value = others.flatMap { s -> (s.search(query) as? app.aether.core.model.Outcome.Ok)?.value?.items?.filterIsInstance<Track>().orEmpty() }
+        value = SearchRanking.rankSongs(
+            query,
+            others.flatMap { s -> (s.search(query) as? app.aether.core.model.Outcome.Ok)?.value?.items?.filterIsInstance<Track>().orEmpty() },
+        )
     }
     if (found.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(top = 44.dp)) {

@@ -408,6 +408,16 @@ class Settings(context: Context) {
     val automix: StateFlow<Boolean> = _automix.asStateFlow()
     fun setAutomix(on: Boolean) = set(AUTOMIX, on, _automix)
 
+    private val _djRemixStyle = MutableStateFlow(prefs.getString(DJ_REMIX_STYLE, "adaptive") ?: "adaptive")
+    /** AI DJ transition profile ("adaptive", "club", "harmonic"). */
+    val djRemixStyle: StateFlow<String> = _djRemixStyle.asStateFlow()
+    fun setDjRemixStyle(style: String) { prefs.edit().putString(DJ_REMIX_STYLE, style).apply(); _djRemixStyle.value = style }
+
+    private val _aiDjMode = flag(AI_DJ_MODE, true)
+    /** Harmonic & BPM-aware queue recommendations and ordering when automix is on. */
+    val aiDjMode: StateFlow<Boolean> = _aiDjMode.asStateFlow()
+    fun setAiDjMode(on: Boolean) = set(AI_DJ_MODE, on, _aiDjMode)
+
     private val _replayGain = MutableStateFlow(prefs.getInt(REPLAY_GAIN, 1))
     /**
      * ReplayGain (Gramophone's): each song brought to one loudness by the levels its own file carries.
@@ -504,6 +514,8 @@ class Settings(context: Context) {
         const val CHARTS_COUNTRY = "charts_country"
         const val CROSSFADE = "crossfade"
         const val AUTOMIX = "automix"
+        const val DJ_REMIX_STYLE = "dj_remix_style"
+        const val AI_DJ_MODE = "ai_dj_mode"
         const val REPLAY_GAIN = "replay_gain"
         const val BIT_PERFECT = "bit_perfect"
         const val SPOTIFY_CANVAS = "spotify_canvas"

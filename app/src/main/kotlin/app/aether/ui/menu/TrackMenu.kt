@@ -124,6 +124,7 @@ fun TrackMenu(track: Track, close: () -> Unit, inPlayer: Boolean = false) {
             Entry(Glyph.Share, "Share song card") { actions.card.openSong(track); close() }
             Head("Go to")
             Entry(Glyph.Discover, "Start radio") { actions.play(listOf(track)); close() }
+            Entry(Glyph.Sort, "Start AI DJ Remix") { actions.startAiDjRemix(track); close() }
             track.album?.id?.let { album -> Entry(Glyph.Library, "Go to album") { actions.go(Route.Album(album)) } }
             track.artists.firstOrNull { it.id != null }?.let { a -> Entry(Glyph.Listen, "Go to ${a.name}") { actions.go(Route.Artist(a.id!!)) } }
             if (inPlayer) {

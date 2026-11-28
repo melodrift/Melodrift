@@ -2,9 +2,13 @@
 // github.com/kushagrasinghx/BitChord, Copyright (C) 2026 Kushagra Singh, GPL-3.0), over AETHER's tracks.
 package app.aether.player
 
+import app.aether.automix.HarmonicWheel
+import app.aether.automix.TrackAnalysis
+import app.aether.core.model.MediaId
 import app.aether.core.model.MediaKind
 import app.aether.core.model.Track
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Builds what plays on after the songs the listener chose: the songs a catalogue suggests after the
@@ -101,6 +105,212 @@ internal object Station {
         .map { it.replace(PUNCTUATION, " ").replace(SPACES, " ").trim() }
         .filter { it.isNotEmpty() }
         .toSet()
+
+    /** Candidate recommendation merged from YTM Up Next radio and/or YTM Related shelves. */
+    data class RecommendationCandidate(
+        val track: Track,
+        val fromRelated: Boolean = false,
+        val fromUpNext: Boolean = true,
+        val similarityRank: Int = 0,
+    )
+
+    /** Lightweight listener affinity signals used to personalize continuous play stations. */
+    data class TasteHints(
+        val likedIds: Set<MediaId> = emptySet(),
+        val likedArtists: Set<String> = emptySet(),
+        val recentArtists: Set<String> = emptySet(),
+    )
+
+    /**
+     * Multi-signal radio extension combining YTM Up Next + Related consensus, listener taste,
+     * studio quality filtering, and AI DJ BPM/Camelot matching (followed by DJ flow ordering
+     * when [aiDjActive] is true and analysis is available).
+     */
+    fun extendSmart(
+        existing: List<Track>,
+        candidates: List<RecommendationCandidate>,
+        limit: Int,
+        seed: Track? = existing.lastOrNull(),
+        preferVideos: Boolean = false,
+        taste: TasteHints = TasteHints(),
+        analysisOf: (String) -> TrackAnalysis? = { null },
+        aiDjActive: Boolean = true,
+        preferHarmonic: Boolean = false,
+    ): List<Track> {
+        if (limit <= 0 || candidates.isEmpty()) return emptyList()
+
+        // Merge duplicate candidates (preserving consensus when a song appears in both Up Next & Related).
+        val merged = linkedMapOf<MediaId, RecommendationCandidate>()
+        for (item in candidates) {
+            val prev = merged[item.track.id]
+            merged[item.track.id] = if (prev == null) {
+                item
+            } else {
+                prev.copy(
+                    fromRelated = prev.fromRelated || item.fromRelated,
+                    fromUpNext = prev.fromUpNext || item.fromUpNext,
+                    similarityRank = minOf(prev.similarityRank, item.similarityRank),
+                )
+            }
+        }
+
+        val available = merged.values.filter { it.track.available && existing.none { q -> sameRecording(q, it.track) } }
+        if (available.isEmpty()) return emptyList()
+
+        val videos = available.count { it.track.isVideoKind }
+        val nonVideos = available.size - videos
+        val pool = if (!preferVideos && nonVideos >= minOf(limit, MIN_VIDEO_STATION)) {
+            available.filterNot { it.track.isVideoKind }
+        } else {
+            available
+        }
+
+        val seedArtists = seed?.let(::artistSet).orEmpty()
+        val seedHasDerivative = seed?.title?.let { DERIVATIVE_NOISE.containsMatchIn(it) } == true
+        val seedAnalysis = seed?.let { analysisOf(it.id.value) }?.takeIf { it.isUsable }
+        val normLikedArtists = taste.likedArtists.flatMap { artistSet(it) }.toSet()
+        val normRecentArtists = taste.recentArtists.flatMap { artistSet(it) }.toSet()
+
+        fun scoreCandidate(cand: RecommendationCandidate): Double {
+            val t = cand.track
+            var s = 0.0
+            if (cand.fromUpNext && cand.fromRelated) s += 32.0
+            else if (cand.fromUpNext) s += 12.0
+            else if (cand.fromRelated) s += 10.0
+
+            s -= cand.similarityRank * 1.4
+            if (t.album != null) s += 6.0
+
+            if (!seedHasDerivative && DERIVATIVE_NOISE.containsMatchIn(t.title)) {
+                s -= 45.0
+            }
+
+            val candArtists = artistSet(t)
+            if (t.id in taste.likedIds) s += 8.0
+            if (candArtists.any { it in normLikedArtists }) s += 18.0
+            if (candArtists.any { it in normRecentArtists }) s += 10.0
+
+            val candAnalysis = if (aiDjActive) analysisOf(t.id.value)?.takeIf { it.isUsable } else null
+            if (aiDjActive && seedAnalysis != null) {
+                if (candAnalysis != null) {
+                    val bpmCompat = HarmonicWheel.bpmCompatibility(seedAnalysis.bpm, candAnalysis.bpm)
+                    val keyCompat = HarmonicWheel.compatibility(seedAnalysis.key, candAnalysis.key)
+                    val keyWeight = if (preferHarmonic) 40.0 else 28.0
+                    s += bpmCompat * 38.0 + keyCompat * keyWeight
+                    val vDiff = abs(seedAnalysis.vocalProbability - candAnalysis.vocalProbability)
+                    s += (1.0 - vDiff) * 8.0
+                } else {
+                    // Keep fresh unanalyzed discoveries competitive against poor cached clashes.
+                    s += 16.0
+                }
+            }
+            return s
+        }
+
+        val orderedCandidates = pool.sortedByDescending(::scoreCandidate)
+        val seen = existing.toMutableList()
+        val perArtist = mutableMapOf<String, Int>()
+        val selected = mutableListOf<Track>()
+
+        for (cand in orderedCandidates) {
+            if (selected.size >= limit) break
+            val t = cand.track
+            if (seen.any { sameRecording(it, t) }) continue
+            val artists = artistSet(t)
+            val capExceeded = artists.any { artist ->
+                val cap = if (artist in seedArtists) SEED_ARTIST_LIMIT else PER_ARTIST_LIMIT
+                (perArtist[artist] ?: 0) >= cap
+            }
+            if (capExceeded) continue
+            selected += t
+            seen += t
+            artists.forEach { artist -> perArtist[artist] = (perArtist[artist] ?: 0) + 1 }
+        }
+
+        return if (aiDjActive && seed != null && selected.size > 1) {
+            reorderQueueForDj(
+                current = seed,
+                upcoming = selected,
+                lockedFirstId = null,
+                analysisOf = analysisOf,
+                preferHarmonic = preferHarmonic,
+            )
+        } else {
+            selected
+        }
+    }
+
+    /**
+     * Greedily sequences [upcoming] from [current] to minimize BPM jumps and key clashes for smooth
+     * DJ blending. When [lockedFirstId] is non-null (for example an already-armed incoming deck), that
+     * track stays fixed at index 0.
+     */
+    fun reorderQueueForDj(
+        current: Track?,
+        upcoming: List<Track>,
+        lockedFirstId: String? = null,
+        analysisOf: (String) -> TrackAnalysis? = { null },
+        preferHarmonic: Boolean = false,
+    ): List<Track> {
+        if (upcoming.size <= 1) return upcoming
+
+        val remaining = upcoming.mapIndexed { idx, track -> idx to track }.toMutableList()
+        val result = mutableListOf<Track>()
+
+        var prev: Track? = current
+        if (lockedFirstId != null) {
+            val lockedIdx = remaining.indexOfFirst { it.second.id.value == lockedFirstId }
+            if (lockedIdx >= 0) {
+                val locked = remaining.removeAt(lockedIdx).second
+                result += locked
+                prev = locked
+            }
+        }
+
+        while (remaining.isNotEmpty()) {
+            val prevTrack = prev
+            val prevAnalysis = prevTrack?.let { analysisOf(it.id.value) }?.takeIf { it.isUsable }
+            val prevArtists = prevTrack?.let(::artistSet).orEmpty()
+
+            val bestIdx = if (prevAnalysis == null) {
+                0
+            } else {
+                var bestPos = 0
+                var bestScore = Double.NEGATIVE_INFINITY
+                for (i in remaining.indices) {
+                    val (origIndex, cand) = remaining[i]
+                    val candAnalysis = analysisOf(cand.id.value)?.takeIf { it.isUsable }
+                    val transitionScore = if (candAnalysis != null) {
+                        val bpmScore = HarmonicWheel.bpmCompatibility(prevAnalysis.bpm, candAnalysis.bpm) * 55.0
+                        val keyWeight = if (preferHarmonic) 55.0 else 38.0
+                        val keyScore = HarmonicWheel.compatibility(prevAnalysis.key, candAnalysis.key) * keyWeight
+                        val vocalSmooth = (1.0 - abs(prevAnalysis.vocalProbability - candAnalysis.vocalProbability)) * 10.0
+                        bpmScore + keyScore + vocalSmooth
+                    } else {
+                        22.0
+                    }
+                    val artistRepeatPenalty = if (artistSet(cand).any { it in prevArtists }) -14.0 else 0.0
+                    val stability = -origIndex * 0.25
+                    val total = transitionScore + artistRepeatPenalty + stability
+                    if (total > bestScore) {
+                        bestScore = total
+                        bestPos = i
+                    }
+                }
+                bestPos
+            }
+
+            val next = remaining.removeAt(bestIdx).second
+            result += next
+            prev = next
+        }
+        return result
+    }
+
+    private val DERIVATIVE_NOISE = Regex(
+        """\b(?:slowed|reverb|nightcore|sped\s*up|8d|karaoke|instrumental|1\s*hour|hour\s*loop|ringtone|tribute)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private val Track.isVideoKind: Boolean get() = kind == MediaKind.MUSIC_VIDEO || kind == MediaKind.VIDEO
 

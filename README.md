@@ -27,7 +27,8 @@ Requires Android 10 or later. Every release is signed consistently so new releas
 ## Highlights
 
 - **Pure `#000000` AMOLED Palette & Liquid Glass.** Zero-glow `#000000` canvas, surfaces, widget placeholders, and frosted liquid glass enabled out of the box with full-screen edge-to-edge layout.
-- **Automix DJ Mixing.** Enabled by default at Performance analysis precision: on-device beat, bar, phrase, key, and vocal detection for bar-locked tempo-matched DJ transitions, ReplayGain loudness normalisation, and Android 14+ USB DAC bit-perfect routing.
+- **Automix & AI DJ Remix Console.** On-device Beat This! & UMX-HQ neural audio analysis with a live Dual-Deck console on Now Playing: inspect Deck A & B BPM, Camelot wheel keys, vocal activity and 3-band waveforms, switch between **Adaptive AI**, **Club Loop**, and **Harmonic Flow** styles, trigger an instant bar-locked **Mix Now** blend, or sort and generate BPM/key-matched DJ sets from any track menu.
+- **Precision Search & Harmonic Recommendations.** Studio-master search ranking prioritizes official recordings cleanly over unintended slowed/nightcore/karaoke uploads unless queried, while continuous play merges Up Next radio, Related shelves, listener taste affinity, and Camelot/BPM flow.
 - **Spotify Account Sign-In & Library.** Dedicated in-app Spotify login page (`accounts.spotify.com` with Keystore AES-256-GCM sealed `sp_dc` session and optional manual cookie entry) so you can browse and play your Spotify **Liked Songs** and personal playlists directly or import them into your Library.
 - **Multi-Source Song Cover Videos.** Looping Canvas cover playback across **Apple Music Motion Artwork**, **Spotify Canvas** (with priority toggle when signed in), **Tidal 1280px looping covers**, and the community index.
 - **YouTube Music, Local Audio & Open Addons.** Stream YouTube Music, browse local FLAC/ALAC/WAV folders, sync playlists with zero duplicates, and connect custom media addons.
