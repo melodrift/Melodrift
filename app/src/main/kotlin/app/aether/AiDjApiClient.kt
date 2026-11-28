@@ -5,8 +5,10 @@ import app.aether.automix.AiApiCheckState
 import app.aether.automix.AiApiProvider
 import app.aether.automix.AiDjAdvice
 import app.aether.automix.AiDjAdvisorCodec
+import app.aether.automix.AiDjMergePlan
 import app.aether.automix.AiDjTrackBrief
 import app.aether.automix.DjRemixStyle
+import app.aether.automix.TrackAnalysis
 import app.aether.core.data.AiApiAccount
 import app.aether.core.data.Settings
 import app.aether.core.model.Track
@@ -55,6 +57,7 @@ class AiDjApiClient(
     )
 
     private class CachedAdvice(val advice: AiDjAdvice, val atMs: Long)
+    private class CachedMerge(val plan: AiDjMergePlan, val atMs: Long)
 
     private data class ResolvedConfig(
         val rawKey: String,
@@ -72,12 +75,13 @@ class AiDjApiClient(
     )
 
     private val cache = ConcurrentHashMap<String, CachedAdvice>()
+    private val mergeCache = ConcurrentHashMap<String, CachedMerge>()
 
     private val adviseClient: OkHttpClient by lazy {
         http.newBuilder()
-            .connectTimeout(2500L, TimeUnit.MILLISECONDS)
-            .readTimeout(4500L, TimeUnit.MILLISECONDS)
-            .writeTimeout(2500L, TimeUnit.MILLISECONDS)
+            .connectTimeout(3000L, TimeUnit.MILLISECONDS)
+            .readTimeout(5000L, TimeUnit.MILLISECONDS)
+            .writeTimeout(3000L, TimeUnit.MILLISECONDS)
             .build()
     }
 
@@ -89,7 +93,10 @@ class AiDjApiClient(
             .build()
     }
 
-    fun clearCache() = cache.clear()
+    fun clearCache() {
+        cache.clear()
+        mergeCache.clear()
+    }
 
     /** Verifies whether the configured OpenAI-compatible or Gemini endpoint is reachable and responding. */
     suspend fun checkConnection(): AiApiCheckResult {
@@ -186,28 +193,86 @@ class AiDjApiClient(
         }
 
         val prompt = AiDjAdvisorCodec.buildPrompt(currentBrief, briefList, style)
-        val bodyJson = if (resolved.provider == AiApiProvider.GEMINI) {
-            AiDjAdvisorCodec.buildGeminiRequestBody(prompt)
-        } else {
-            AiDjAdvisorCodec.buildOpenAiRequestBody(resolved.model, prompt)
-        }
-
-        val outcome = executeCompletion(resolved, bodyJson, useProbeClient = false)
-        val status = interpretCheckOutcome(resolved, outcome, expectJsonAdvice = true)
-        publishCheck(status)
-
-        val advice = if (outcome.error == null && (outcome.httpCode ?: 0) in 200..299) {
-            val text = extractReply(resolved.provider, outcome.rawBody) ?: return null
-            AiDjAdvisorCodec.parseAdvice(text, unique.size, resolved.providerLabel)
-        } else {
-            null
-        }
+        val text = runJsonPrompt(resolved, prompt, maxTokens = 280) ?: return null
+        val advice = AiDjAdvisorCodec.parseAdvice(text, unique.size, resolved.providerLabel)
 
         if (advice != null) {
             if (cache.size > 48) cache.clear()
             cache[cacheKey] = CachedAdvice(advice, System.currentTimeMillis())
         }
         return advice
+    }
+
+    /**
+     * Queries the configured OpenAI-compatible or Gemini API to pick an optimal mid-song or outro
+     * merge point (`outFrac`, `inFrac`, overlap `bars`, and transition `fx`) between [current] and [next].
+     */
+    suspend fun planDjMerge(
+        current: Track,
+        next: Track,
+        currentPosSec: Double,
+        outDurationSec: Double,
+        inDurationSec: Double,
+        currentAnalysis: TrackAnalysis,
+        nextAnalysis: TrackAnalysis,
+        style: DjRemixStyle,
+        forceRefresh: Boolean = false,
+    ): AiDjMergePlan? {
+        val rawConfig = configProvider()
+        if (!AiDjAdvisorCodec.isConfigured(rawConfig.apiKey, rawConfig.provider, rawConfig.endpointOverride)) return null
+
+        val resolved = resolveConfig(rawConfig)
+        val safeOutDur = outDurationSec.coerceAtLeast(1.0)
+        val minOutFrac = kotlin.math.max(0.22, ((currentPosSec / safeOutDur) + 0.04).coerceAtMost(0.90))
+        val posBucket = ((currentPosSec / safeOutDur) * 5).toInt()
+        val cacheKey = "${current.id.value}->${next.id.value}|${style.key}|${resolved.provider.key}|${resolved.model}|" +
+            "${resolved.endpoint}|${currentAnalysis.phraseBoundaries.size}|${nextAnalysis.phraseBoundaries.size}|$posBucket"
+
+        if (!forceRefresh) {
+            mergeCache[cacheKey]?.takeIf { System.currentTimeMillis() - it.atMs < CACHE_TTL_MS }?.let {
+                return it.plan
+            }
+        }
+
+        val prompt = AiDjAdvisorCodec.buildMergePrompt(
+            outgoing = currentAnalysis,
+            incoming = nextAnalysis,
+            outTitle = current.title,
+            outArtist = current.artists.joinToString(", ") { it.name },
+            outDurationSec = outDurationSec,
+            inTitle = next.title,
+            inArtist = next.artists.joinToString(", ") { it.name },
+            inDurationSec = inDurationSec,
+            currentPosSec = currentPosSec,
+            style = style,
+        )
+        val text = runJsonPrompt(resolved, prompt, maxTokens = 320) ?: return null
+        val plan = AiDjAdvisorCodec.parseMergePlan(
+            rawText = text,
+            sourceLabel = resolved.providerLabel,
+            minOutFraction = minOutFrac,
+        )
+        if (plan != null) {
+            if (mergeCache.size > 48) mergeCache.clear()
+            mergeCache[cacheKey] = CachedMerge(plan, System.currentTimeMillis())
+        }
+        return plan
+    }
+
+    private suspend fun runJsonPrompt(
+        resolved: ResolvedConfig,
+        prompt: String,
+        maxTokens: Int,
+    ): String? {
+        val bodyJson = if (resolved.provider == AiApiProvider.GEMINI) {
+            AiDjAdvisorCodec.buildGeminiRequestBody(prompt, maxTokens = maxTokens, jsonMode = true)
+        } else {
+            AiDjAdvisorCodec.buildOpenAiRequestBody(resolved.model, prompt, maxTokens = maxTokens, jsonMode = true)
+        }
+        val outcome = executeCompletion(resolved, bodyJson, useProbeClient = false)
+        publishCheck(interpretCheckOutcome(resolved, outcome, expectJsonAdvice = true))
+        if (outcome.error != null || (outcome.httpCode ?: 0) !in 200..299) return null
+        return extractReply(resolved.provider, outcome.rawBody)
     }
 
     private fun resolveConfig(rawConfig: AiApiRuntimeConfig): ResolvedConfig {

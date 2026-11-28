@@ -103,4 +103,53 @@ class AiDjAdvisorTest {
         assertEquals(DjFxGesture.CLUB_CUT, advice.fxGesture)
         assertTrue(advice.note.isNotBlank())
     }
+
+    @Test
+    fun `buildMergePrompt and parseMergePlan summarize acoustic metrics and snap bar counts`() {
+        val outAna = TrackAnalysis(
+            status = TrackAnalysis.STATUS_READY,
+            trackId = "a",
+            duration = 210.0,
+            bpm = 120.0,
+            key = "A minor",
+            vocalProbability = 0.55,
+            phraseBoundaries = listOf(42.0, 88.0, 134.0, 178.0),
+        )
+        val inAna = TrackAnalysis(
+            status = TrackAnalysis.STATUS_READY,
+            trackId = "b",
+            duration = 200.0,
+            bpm = 122.0,
+            key = "C major",
+            mixInTime = 36.0,
+            vocalProbability = 0.50,
+            phraseBoundaries = listOf(16.0, 64.0, 112.0),
+        )
+        val prompt = AiDjAdvisorCodec.buildMergePrompt(
+            outgoing = outAna,
+            incoming = inAna,
+            outTitle = "After Hours",
+            outArtist = "The Weeknd",
+            outDurationSec = 210.0,
+            inTitle = "Starboy",
+            inArtist = "The Weeknd",
+            inDurationSec = 200.0,
+            currentPosSec = 42.0,
+            style = DjRemixStyle.CLUB_LOOP,
+        )
+        assertTrue(prompt.contains("bpm=120") && prompt.contains("bpm=122"))
+        assertTrue(prompt.contains("A exits:") && prompt.contains("B entries:"))
+
+        val plan = AiDjAdvisorCodec.parseMergePlan(
+            """{"outFrac":0.53,"inFrac":0.31,"bars":11,"fx":"harmonic_glide","note":"Mid-Song 12B Glide"}""",
+            sourceLabel = "Groq",
+            minOutFraction = 0.25,
+        )
+        assertNotNull(plan)
+        assertEquals(0.53, plan.outFraction, 1e-6)
+        assertEquals(0.31, plan.inFraction, 1e-6)
+        assertEquals(12, plan.bars)
+        assertEquals(DjFxGesture.HARMONIC_GLIDE, plan.fxGesture)
+        assertEquals("Groq", plan.sourceLabel)
+    }
 }

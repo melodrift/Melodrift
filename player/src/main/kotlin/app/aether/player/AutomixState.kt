@@ -138,6 +138,7 @@ object AutomixState {
     val aiApiProvider = MutableStateFlow(AiApiProvider.AUTO)
     val aiApiConnected = MutableStateFlow(false)
     val aiApiCheck = MutableStateFlow(AiApiCheckResult())
+    val aiMergePlanning = MutableStateFlow(false)
     val aiDjNote = MutableStateFlow<String?>(null)
     val aiCueHint = MutableStateFlow<AiCueHint?>(null)
 
@@ -149,6 +150,9 @@ object AutomixState {
 
     @Volatile
     private var mixNowHandler: (() -> Unit)? = null
+
+    @Volatile
+    private var replanHandler: (() -> Unit)? = null
 
     fun registerAnalysisLookup(lookup: ((String) -> TrackAnalysis?)?) {
         analysisLookup = lookup
@@ -162,6 +166,14 @@ object AutomixState {
 
     fun requestMixNow() {
         mixNowHandler?.invoke()
+    }
+
+    fun registerReplanHandler(handler: (() -> Unit)?) {
+        replanHandler = handler
+    }
+
+    fun requestAiMergeReplan() {
+        replanHandler?.invoke()
     }
 }
 
@@ -226,6 +238,7 @@ data class AiCueHint(
     val inTrackId: String,
     val outFrac: Double? = null,
     val inFrac: Double? = null,
+    val overlapBars: Int? = null,
     val fxGesture: DjFxGesture = DjFxGesture.BASS_DROP,
     val note: String = "",
     val sourceLabel: String = "",

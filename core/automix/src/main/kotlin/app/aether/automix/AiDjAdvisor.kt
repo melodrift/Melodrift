@@ -15,6 +15,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Optional cloud or local AI provider usable alongside AURA's built-in BeatThis & UMX-HQ neural models. */
 enum class AiApiProvider(val key: String, val label: String) {
@@ -96,6 +101,16 @@ data class AiDjAdvice(
     val orderedIndices: List<Int>,
     val outCueFraction: Double? = null,
     val inCueFraction: Double? = null,
+    val fxGesture: DjFxGesture = DjFxGesture.BASS_DROP,
+    val note: String = "",
+    val sourceLabel: String = "",
+)
+
+/** API-planned two-track DJ merge decision choosing exact Song A exit, Song B entry, bars & FX. */
+data class AiDjMergePlan(
+    val outFraction: Double,
+    val inFraction: Double,
+    val bars: Int = 8,
     val fxGesture: DjFxGesture = DjFxGesture.BASS_DROP,
     val note: String = "",
     val sourceLabel: String = "",
@@ -237,6 +252,135 @@ object AiDjAdvisorCodec {
         return sb.toString()
     }
 
+    /**
+     * Builds a token-compact DJ remix planning prompt summarizing BPM, tempo-stretch, Camelot key,
+     * playback progress, and measured phrase/drop/vocal pockets on both Song A and Song B so the
+     * model can choose either a mid-song breakdown/drop merge or an outro blend.
+     */
+    fun buildMergePrompt(
+        outgoing: TrackAnalysis,
+        incoming: TrackAnalysis,
+        outTitle: String,
+        outArtist: String,
+        outDurationSec: Double,
+        inTitle: String,
+        inArtist: String,
+        inDurationSec: Double,
+        currentPosSec: Double,
+        style: DjRemixStyle,
+    ): String {
+        val outDur = max(outDurationSec, outgoing.duration).coerceAtLeast(1.0)
+        val inDur = max(inDurationSec, incoming.duration).coerceAtLeast(1.0)
+        val posFrac = (currentPosSec / outDur).coerceIn(0.0, 0.92)
+        val minOutFrac = max(0.24, (posFrac + 0.05).coerceAtMost(0.90))
+
+        val outCamelot = HarmonicWheel.toCamelot(outgoing.key).ifBlank { outgoing.key.ifBlank { "?" } }
+        val inCamelot = HarmonicWheel.toCamelot(incoming.key).ifBlank { incoming.key.ifBlank { "?" } }
+        val keyRel = HarmonicWheel.harmonicRelation(outgoing.key, incoming.key).ifBlank { "unknown" }
+        val alignedInBpm = if (outgoing.bpm > 0 && incoming.bpm > 0) HarmonicWheel.alignedBpm(outgoing.bpm, incoming.bpm) else incoming.bpm
+        val stretchPct = HarmonicWheel.stretchPercent(outgoing.bpm, incoming.bpm)
+
+        val sb = StringBuilder()
+        sb.appendLine("You are a pro club DJ & remix producer creating ONE seamless L-cut blend between Playing (A) and Next (B).")
+        sb.appendLine("Style: ${style.label}. Pick whether A->B merges best MID-SONG (a clean breakdown/chorus turn in between A) or near A's outro, into the best-matching groove/drop in B based on BPM, key, vocal gaps, and energy.")
+        sb.appendLine(
+            "Constraints: outFrac in [${"%.2f".format(Locale.ROOT, minOutFrac)}..0.95], inFrac in [0.00..0.70], " +
+                "bars in [4,8,12,16], fx in [bass_drop,filter_sweep,dub_echo,harmonic_glide]. Avoid overlapping heavy vocals on both tracks simultaneously.",
+        )
+        sb.appendLine("Return ONLY valid JSON: {\"outFrac\":0.52,\"inFrac\":0.32,\"bars\":8,\"fx\":\"bass_drop\",\"note\":\"short 3-5 word mix note\"}")
+        sb.append("A (now at ").append((posFrac * 100).roundToInt()).append("% / ").append(fmtTime(currentPosSec)).append("): ")
+            .append(outTitle).append(" - ").append(outArtist)
+            .append(" [bpm=").append(outgoing.bpm.roundToInt())
+            .append(", key=").append(outCamelot)
+            .append(", dur=").append(fmtTime(outDur))
+            .append(", vox=").append((outgoing.vocalProbability * 100).roundToInt()).appendLine("%]")
+        appendAnchorSummary(sb, "A exits", outgoing, outDur, minFrac = minOutFrac, maxFrac = 0.96, isOutgoing = true)
+
+        sb.append("B: ").append(inTitle).append(" - ").append(inArtist)
+            .append(" [bpm=").append(incoming.bpm.roundToInt())
+        if (alignedInBpm > 0 && abs(alignedInBpm - incoming.bpm) > 0.5) {
+            sb.append(" (folded ").append(alignedInBpm.roundToInt()).append(')')
+        }
+        if (stretchPct != null) {
+            sb.append(", stretch=").append(if (stretchPct >= 0) "+" else "").append("%.1f".format(Locale.ROOT, stretchPct)).append('%')
+        }
+        sb.append(", key=").append(inCamelot).append(" (").append(keyRel).append(')')
+            .append(", dur=").append(fmtTime(inDur))
+            .append(", vox=").append((incoming.vocalProbability * 100).roundToInt()).appendLine("%]")
+        appendAnchorSummary(sb, "B entries", incoming, inDur, minFrac = 0.0, maxFrac = 0.72, isOutgoing = false)
+        return sb.toString()
+    }
+
+    private fun appendAnchorSummary(
+        sb: StringBuilder,
+        label: String,
+        analysis: TrackAnalysis,
+        durationSec: Double,
+        minFrac: Double,
+        maxFrac: Double,
+        isOutgoing: Boolean,
+    ) {
+        val raw = mutableListOf<Pair<Double, String>>()
+        if (isOutgoing) {
+            for (c in analysis.mixOutCandidates) raw += c.time to c.type
+            if (analysis.mixOutTime > 0) raw += analysis.mixOutTime to "mix_out"
+            if (analysis.outroStartTime > 0) raw += analysis.outroStartTime to "outro"
+        } else {
+            val introAt = analysis.audibleStartTime ?: 0.0
+            raw += introAt to "intro"
+            for (c in analysis.mixInCandidates) raw += c.time to c.type
+            if (analysis.mixInTime > 0) raw += analysis.mixInTime to "drop"
+            if (analysis.introEndTime > 0) raw += analysis.introEndTime to "intro_end"
+        }
+        for (p in analysis.phraseBoundaries) raw += p to "phrase"
+        // Also seed a few evenly spaced checkpoints across middle sections when phrases are sparse.
+        if (raw.size < 4) {
+            for (f in listOf(0.15, 0.35, 0.50, 0.65, 0.85)) {
+                raw += (f * durationSec) to "section"
+            }
+        }
+        val filtered = raw
+            .filter { (t, _) -> (t / durationSec) in minFrac..maxFrac }
+            .sortedBy { it.first }
+        val deduped = mutableListOf<Pair<Double, String>>()
+        for (item in filtered) {
+            if (deduped.none { abs(it.first - item.first) < max(8.0, durationSec * 0.06) }) {
+                deduped += item
+            }
+        }
+        val meanEnergy = analysis.energyCurve.map { it.energy }.takeIf { it.isNotEmpty() }?.average()?.takeIf { it > 0 }
+        val picks = deduped.take(6)
+        sb.append(label).append(": ")
+        if (picks.isEmpty()) {
+            sb.appendLine("standard window")
+            return
+        }
+        sb.appendLine(
+            picks.joinToString("; ") { (t, tag) ->
+                val frac = (t / durationSec).coerceIn(0.0, 1.0)
+                val eStr = if (meanEnergy != null) {
+                    val nearestE = analysis.energyCurve.minByOrNull { abs(it.time - t) }?.energy
+                    if (nearestE != null) " e${((nearestE / meanEnergy) * 100).roundToInt()}%" else ""
+                } else {
+                    ""
+                }
+                val vStr = if (analysis.vocalActivityMask.size == analysis.energyCurve.size && analysis.energyCurve.isNotEmpty()) {
+                    val idx = analysis.energyCurve.indices.minByOrNull { abs(analysis.energyCurve[it].time - t) }
+                    val v = idx?.let { analysis.vocalActivityMask.getOrNull(it) }
+                    if (v != null) " v${(v * 100).roundToInt()}%" else ""
+                } else {
+                    ""
+                }
+                "$tag@${"%.2f".format(Locale.ROOT, frac)}(${fmtTime(t)}$eStr$vStr)"
+            },
+        )
+    }
+
+    private fun fmtTime(sec: Double): String {
+        val total = sec.roundToInt().coerceAtLeast(0)
+        return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+    }
+
     fun buildGeminiRequestBody(
         prompt: String,
         maxTokens: Int = 280,
@@ -373,9 +517,7 @@ object AiDjAdvisorCodec {
         sourceLabel: String,
     ): AiDjAdvice? {
         if (rawText.isBlank() || maxCandidates <= 0) return null
-        val cleaned = stripMarkdownFences(rawText)
-        val jsonSlice = sliceJsonObject(cleaned) ?: return null
-        val obj = runCatching { json.parseToJsonElement(jsonSlice) as? JsonObject }.getOrNull() ?: return null
+        val obj = parseJsonObject(rawText) ?: return null
 
         val order = (obj["order"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }
@@ -397,6 +539,41 @@ object AiDjAdvisorCodec {
             note = note,
             sourceLabel = sourceLabel,
         )
+    }
+
+    fun parseMergePlan(
+        rawText: String,
+        sourceLabel: String,
+        minOutFraction: Double = 0.20,
+    ): AiDjMergePlan? {
+        val obj = parseJsonObject(rawText) ?: return null
+        val rawOut = (obj["outFrac"] as? JsonPrimitive)?.doubleOrNull ?: return null
+        val rawIn = (obj["inFrac"] as? JsonPrimitive)?.doubleOrNull ?: return null
+        if (!rawOut.isFinite() || !rawIn.isFinite()) return null
+
+        val minOut = minOutFraction.coerceIn(0.15, 0.90)
+        val outFrac = rawOut.coerceIn(minOut, 0.96)
+        val inFrac = rawIn.coerceIn(0.0, 0.72)
+        val rawBars = (obj["bars"] as? JsonPrimitive)?.intOrNull ?: 8
+        val bars = listOf(4, 8, 12, 16).minByOrNull { abs(it - rawBars) } ?: 8
+        val fx = DjFxGesture.fromKey((obj["fx"] as? JsonPrimitive)?.content)
+        val note = (obj["note"] as? JsonPrimitive)?.content?.trim().orEmpty().take(48)
+
+        return AiDjMergePlan(
+            outFraction = outFrac,
+            inFraction = inFrac,
+            bars = bars,
+            fxGesture = fx,
+            note = note,
+            sourceLabel = sourceLabel,
+        )
+    }
+
+    private fun parseJsonObject(rawText: String): JsonObject? {
+        if (rawText.isBlank()) return null
+        val cleaned = stripMarkdownFences(rawText)
+        val jsonSlice = sliceJsonObject(cleaned) ?: return null
+        return runCatching { json.parseToJsonElement(jsonSlice) as? JsonObject }.getOrNull()
     }
 
     private fun stripMarkdownFences(raw: String): String {

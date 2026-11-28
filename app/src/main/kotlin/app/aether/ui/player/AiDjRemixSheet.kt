@@ -98,11 +98,17 @@ internal fun AiDjRemixSheet(
     val aiApiConnected by AutomixState.aiApiConnected.collectAsStateWithLifecycle()
     val aiApiProvider by AutomixState.aiApiProvider.collectAsStateWithLifecycle()
     val aiApiCheck by AutomixState.aiApiCheck.collectAsStateWithLifecycle()
+    val aiMergePlanning by AutomixState.aiMergePlanning.collectAsStateWithLifecycle()
+    val aiCueHint by AutomixState.aiCueHint.collectAsStateWithLifecycle()
     val aiDjNote by AutomixState.aiDjNote.collectAsStateWithLifecycle()
 
     val visualMix = liveMix ?: previewMix
     val currentTrack = state.current
     val nextTrack = state.upcoming.firstOrNull()
+    val activeCueHint = aiCueHint?.takeIf {
+        currentTrack != null && nextTrack != null &&
+            it.outTrackId == currentTrack.id.value && it.inTrackId == nextTrack.id.value
+    }
     var buildingMix by remember { mutableStateOf(false) }
     var showApiSetup by remember { mutableStateOf(false) }
     val aiApiEditor = rememberAiApiEditorState()
@@ -210,6 +216,15 @@ internal fun AiDjRemixSheet(
                 apiChipLabel,
                 lit = aiApiCheck.state == AiApiCheckState.WORKING || (aiApiCheck.state == AiApiCheckState.IDLE && aiApiConnected),
             )
+            if (activeCueHint?.outFrac != null && activeCueHint.inFrac != null && currentTrack != null && nextTrack != null) {
+                val outSec = ((currentTrack.durationMs ?: 0L) / 1000.0) * activeCueHint.outFrac!!
+                val inSec = ((nextTrack.durationMs ?: 0L) / 1000.0) * activeCueHint.inFrac!!
+                val barsPart = activeCueHint.overlapBars?.let { " · ${it}B" }.orEmpty()
+                MetaChip(
+                    "${activeCueHint.sourceLabel.ifBlank { "AI" }} Merge ${fmtCue(outSec)} -> ${fmtCue(inSec)}$barsPart",
+                    lit = true,
+                )
+            }
             aiDjNote?.takeIf { it.isNotBlank() }?.let { MetaChip(it, lit = true) }
         }
 
@@ -324,70 +339,100 @@ internal fun AiDjRemixSheet(
         }
 
         Spacer(Modifier.height(12.dp))
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(Ink.Black)
                 .border(1.dp, Ink.Hairline, RoundedCornerShape(14.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Txt(
-                    when (aiApiCheck.state) {
-                        AiApiCheckState.WORKING -> "${aiApiCheck.providerLabel} Working · ${aiApiCheck.latencyMs ?: 0}ms"
-                        AiApiCheckState.FAILED -> "API Check Failed"
-                        AiApiCheckState.CHECKING -> "Testing AI endpoint…"
-                        AiApiCheckState.IDLE -> if (aiApiConnected) "${aiApiProvider.label} Ready (Unchecked)" else "OpenAI-Compatible AI API"
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Txt(
+                        when {
+                            aiMergePlanning -> "Planning API DJ Merge…"
+                            aiApiCheck.state == AiApiCheckState.WORKING -> "${aiApiCheck.providerLabel} Working · ${aiApiCheck.latencyMs ?: 0}ms"
+                            aiApiCheck.state == AiApiCheckState.FAILED -> "API Check Failed"
+                            aiApiCheck.state == AiApiCheckState.CHECKING -> "Testing AI endpoint…"
+                            aiApiConnected -> "${aiApiProvider.label} Ready (Unchecked)"
+                            else -> "OpenAI-Compatible AI API"
+                        },
+                        Type.Label,
+                        color = if (aiApiCheck.state == AiApiCheckState.FAILED) Ink.Signal else Ink.White,
+                        upper = true,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Txt(
+                        when {
+                            aiMergePlanning -> "Matching BPM, keys & phrase pockets for Deck A -> B…"
+                            activeCueHint != null && activeCueHint.outFrac != null && activeCueHint.inFrac != null ->
+                                "Plan: ${(activeCueHint.outFrac!! * 100).roundToInt()}% -> ${(activeCueHint.inFrac!! * 100).roundToInt()}% · ${activeCueHint.overlapBars ?: 8} bars · ${activeCueHint.fxGesture.label}"
+                            aiApiCheck.state == AiApiCheckState.WORKING -> "${aiApiCheck.model}${if (aiApiCheck.replyPreview.isNotBlank()) " · \"${aiApiCheck.replyPreview}\"" else ""}"
+                            aiApiCheck.state == AiApiCheckState.FAILED -> aiApiCheck.message
+                            aiApiCheck.state == AiApiCheckState.CHECKING -> aiApiCheck.endpoint
+                            aiApiConnected -> "Tap API Merge to plan or Check API to test"
+                            else -> "Tap OpenAI API above to configure URL & key"
+                        },
+                        Type.Meta,
+                        color = if (aiApiCheck.state == AiApiCheckState.FAILED) Color(0xFFFFB4B4) else Ink.Grey,
+                        maxLines = 2,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                GlassPill(
+                    text = when (aiApiCheck.state) {
+                        AiApiCheckState.CHECKING -> "Testing…"
+                        AiApiCheckState.WORKING -> "API OK"
+                        AiApiCheckState.FAILED -> "Retry"
+                        AiApiCheckState.IDLE -> "Check API"
                     },
-                    Type.Label,
-                    color = if (aiApiCheck.state == AiApiCheckState.FAILED) Ink.Signal else Ink.White,
-                    upper = true,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(2.dp))
-                Txt(
-                    when (aiApiCheck.state) {
-                        AiApiCheckState.WORKING -> "${aiApiCheck.model}${if (aiApiCheck.replyPreview.isNotBlank()) " · \"${aiApiCheck.replyPreview}\"" else ""}"
-                        AiApiCheckState.FAILED -> aiApiCheck.message
-                        AiApiCheckState.CHECKING -> aiApiCheck.endpoint
-                        AiApiCheckState.IDLE -> if (aiApiConnected) "Tap Check API to verify live response" else "Tap OpenAI API above to configure URL & key"
+                    icon = when (aiApiCheck.state) {
+                        AiApiCheckState.CHECKING -> Glyph.Sync
+                        AiApiCheckState.WORKING -> Glyph.Check
+                        AiApiCheckState.FAILED -> Glyph.Close
+                        AiApiCheckState.IDLE -> Glyph.Discover
                     },
-                    Type.Meta,
-                    color = if (aiApiCheck.state == AiApiCheckState.FAILED) Color(0xFFFFB4B4) else Ink.Grey,
-                    maxLines = 2,
+                    small = true,
+                    lit = aiApiCheck.state == AiApiCheckState.WORKING,
+                    onClick = if (aiApiCheck.state == AiApiCheckState.CHECKING) {
+                        null
+                    } else {
+                        {
+                            if (!container.isAiApiConfigured()) {
+                                showApiSetup = true
+                                actions.keep.note("Configure a Base URL or API key to test")
+                            } else {
+                                aiApiEditor.runCheck(container, scope, actions.keep::note)
+                            }
+                        }
+                    },
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            GlassPill(
-                text = when (aiApiCheck.state) {
-                    AiApiCheckState.CHECKING -> "Testing…"
-                    AiApiCheckState.WORKING -> "API OK"
-                    AiApiCheckState.FAILED -> "Retry"
-                    AiApiCheckState.IDLE -> "Check API"
-                },
-                icon = when (aiApiCheck.state) {
-                    AiApiCheckState.CHECKING -> Glyph.Sync
-                    AiApiCheckState.WORKING -> Glyph.Check
-                    AiApiCheckState.FAILED -> Glyph.Close
-                    AiApiCheckState.IDLE -> Glyph.Discover
-                },
-                small = true,
-                lit = aiApiCheck.state == AiApiCheckState.WORKING,
-                onClick = if (aiApiCheck.state == AiApiCheckState.CHECKING) {
-                    null
-                } else {
-                    {
-                        if (!container.isAiApiConfigured()) {
-                            showApiSetup = true
-                            actions.keep.note("Configure a Base URL or API key to test")
+            if (aiApiConnected && nextTrack != null && currentTrack != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassPill(
+                        text = if (aiMergePlanning) "Planning…" else if (activeCueHint != null) "Re-Plan API Merge" else "API Merge Plan",
+                        icon = Glyph.Sync,
+                        small = true,
+                        lit = activeCueHint != null,
+                        onClick = if (aiMergePlanning || telemetry.mixing) {
+                            null
                         } else {
-                            aiApiEditor.runCheck(container, scope, actions.keep::note)
-                        }
-                    }
-                },
-            )
+                            {
+                                actions.playback.replanAiMerge()
+                                actions.keep.note("Asking API for best BPM & phrase merge…")
+                            }
+                        },
+                    )
+                }
+            }
         }
 
         AnimatedVisibility(showApiSetup) {

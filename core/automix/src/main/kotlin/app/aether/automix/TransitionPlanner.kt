@@ -1426,6 +1426,7 @@ fun planTransition(
     preferredOutFraction: Double? = null,
     preferredInFraction: Double? = null,
     fxGesture: DjFxGesture? = null,
+    preferredBars: Int? = null,
 ): TransitionPlan {
     val resolvedPhraseBars = when {
         phraseBars != 0 -> phraseBars
@@ -1454,6 +1455,7 @@ fun planTransition(
         preferredOutFraction = preferredOutFraction,
         preferredInFraction = preferredInFraction,
         fxGesture = fxGesture,
+        preferredBars = preferredBars,
     )
     if (djStyle == DjRemixStyle.HARMONIC && plan.transitionStyle == TransitionStyle.DJ_FILTER && plan.filterSweep > 0.0 && "l-cut-best-match" !in plan.policyReasons) {
         plan = plan.copy(filterSweep = (plan.filterSweep * 0.65).coerceAtLeast(0.35))
@@ -1510,6 +1512,7 @@ private fun planTransitionInner(
     preferredOutFraction: Double? = null,
     preferredInFraction: Double? = null,
     fxGesture: DjFxGesture? = null,
+    preferredBars: Int? = null,
 ): TransitionPlan {
     val length = max(duration.orZero(), trackDurationSeconds(currentTrack))
     val playbackTime = max(0.0, currentTime.orZero())
@@ -1595,6 +1598,24 @@ private fun planTransitionInner(
 
     val nextLength = max(nextAnalysis.duration.orZero(), trackDurationSeconds(nextTrack))
 
+    val allowAiOrFilterLCut = lCutAnywhere || preferredOutFraction != null || preferredInFraction != null || preferredBars != null
+    if (allowAiOrFilterLCut && mode == CrossfadeMode.SMART && nextLength > 0) {
+        planProDjLCutTransition(
+            analysis = analysis,
+            nextAnalysis = nextAnalysis,
+            currentTime = playbackTime,
+            duration = length,
+            nextDuration = nextLength,
+            style = djStyle,
+            advanced = advanced,
+            policyReasons = policy.reasons,
+            preferredOutFraction = preferredOutFraction,
+            preferredInFraction = preferredInFraction,
+            fxGesture = fxGesture,
+            preferredBars = preferredBars,
+        )?.let { return it }
+    }
+
     // A pair no speed-up can match that also clashes in key or sings on both
     // sides has nothing a DJ gesture can fix: every one of them put two loud,
     // unsynced songs on top of each other mid-arrangement. The listener's own
@@ -1626,22 +1647,6 @@ private fun planTransitionInner(
             policyReasons = policy.reasons + "unmixable-pair",
             reason = if (started) "smart-unmixable-crossfade" else "before-unmixable-crossfade",
         )
-    }
-
-    if (lCutAnywhere && mode == CrossfadeMode.SMART && nextLength > 0) {
-        planProDjLCutTransition(
-            analysis = analysis,
-            nextAnalysis = nextAnalysis,
-            currentTime = playbackTime,
-            duration = length,
-            nextDuration = nextLength,
-            style = djStyle,
-            advanced = advanced,
-            policyReasons = policy.reasons,
-            preferredOutFraction = preferredOutFraction,
-            preferredInFraction = preferredInFraction,
-            fxGesture = fxGesture,
-        )?.let { return it }
     }
 
     // Apple-style Automix: when the listener fixed the phrase length, a

@@ -162,6 +162,9 @@ class PlaybackConnection(private val context: Context, private val scope: Corout
     /** Triggers an immediate beat-locked AI DJ blend into the next song on the upcoming downbeat. */
     fun mixNow() = AutomixState.requestMixNow()
 
+    /** Re-queries the configured AI API for an optimal merge point between current & next song. */
+    fun replanAiMerge() = AutomixState.requestAiMergeReplan()
+
     /** Reorders upcoming queue tracks after the playing song (and any armed incoming deck) for smooth BPM & Camelot flow. */
     fun reorderQueueForDj(preferHarmonic: Boolean = AutomixState.djRemixStyle.value == app.aether.automix.DjRemixStyle.HARMONIC) = with { c ->
         val start = c.currentMediaItemIndex + 1

@@ -544,6 +544,31 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
             }
         }
     }
+
+    override suspend fun planDjMerge(
+        current: Track,
+        next: Track,
+        currentPosSec: Double,
+        outDurationSec: Double,
+        inDurationSec: Double,
+        currentAnalysis: app.aether.automix.TrackAnalysis,
+        nextAnalysis: app.aether.automix.TrackAnalysis,
+        style: DjRemixStyle,
+        forceRefresh: Boolean,
+    ): app.aether.automix.AiDjMergePlan? {
+        if (!container.isAiApiConfigured()) return null
+        return container.aiDjApiClient.planDjMerge(
+            current = current,
+            next = next,
+            currentPosSec = currentPosSec,
+            outDurationSec = outDurationSec,
+            inDurationSec = inDurationSec,
+            currentAnalysis = currentAnalysis,
+            nextAnalysis = nextAnalysis,
+            style = style,
+            forceRefresh = forceRefresh,
+        )
+    }
     override val lateCopies: kotlinx.coroutines.flow.Flow<MediaId> get() = container.sources.lateCopies
     override fun lateCopy(id: MediaId): Stream? = container.sources.lateCopy(id)
     override fun hearingCopy(id: MediaId, hearing: Boolean) = if (hearing) container.sources.hearing(id) else container.sources.notHearing(id)
