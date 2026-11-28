@@ -439,6 +439,7 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
             .stateIn(container.scope, SharingStarted.Eagerly, DjRemixStyle.fromKey(container.settings.djRemixStyle.value))
     }
     override val aiDjMode: StateFlow<Boolean> get() = container.settings.aiDjMode
+    override val lCutRemix: StateFlow<Boolean> get() = container.settings.lCutRemix
     override val replayGain: StateFlow<Int> get() = container.settings.replayGain
     override val bitPerfect: StateFlow<Boolean> get() = container.settings.bitPerfect
     override suspend fun suggestionsAfter(track: Track): List<Track> =

@@ -128,6 +128,9 @@ object AutomixState {
     /** Whether BPM & harmonic queue optimization runs when stations extend. */
     val aiDjMode = MutableStateFlow(true)
 
+    /** Whether whole-song best-match L-cut remixing is active. */
+    val lCutRemix = MutableStateFlow(true)
+
     /** Live Deck A / Deck B telemetry (BPM, Camelot key, vocal %, stretch %, strategy). */
     val djTelemetry = MutableStateFlow(DjTelemetry())
 

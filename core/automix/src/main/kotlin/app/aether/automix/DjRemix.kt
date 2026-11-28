@@ -1,9 +1,14 @@
 package app.aether.automix
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** AI DJ mixing profile selectable live from the Now Playing DJ console or Sound settings. */
 enum class DjRemixStyle(val key: String, val label: String) {
@@ -190,12 +195,536 @@ data class DjTelemetry(
     val bassSwapActive: Boolean = false,
     val loopMixActive: Boolean = false,
     val vocalProtectionActive: Boolean = false,
+    val lCutActive: Boolean = false,
+    val plannedOutSec: Double = 0.0,
+    val plannedInSec: Double = 0.0,
 )
 
+/** Best matched L-cut transition window found anywhere across both songs. */
+data class BestMatchPair(
+    val outStart: Double,
+    val outEnd: Double,
+    val inCue: Double,
+    val inDrop: Double,
+    val overlapSeconds: Double,
+    val overlapBeats: Int,
+    val bassSwapFraction: Double,
+    val vocalOverlap: Double,
+    val energyContinuity: Double,
+    val score: Double,
+    val outType: String,
+    val inType: String,
+)
+
+private const val LCUT_MIN_OUT_FRACTION = 0.32
+private const val LCUT_MIN_OUT_SECONDS = 22.0
+private const val LCUT_MAX_IN_FRACTION = 0.70
+private const val LCUT_MIN_IN_REMAINING_SECONDS = 20.0
+private const val LCUT_MIN_OVERLAP_SECONDS = 4.0
+private const val LCUT_MAX_OVERLAP_SECONDS = 28.0
+
+private data class AnchorCandidate(
+    val time: Double,
+    val type: String,
+    val bonus: Double,
+)
+
+private fun effectiveDownbeatsFor(analysis: TrackAnalysis, length: Double, beatSeconds: Double): List<Double> {
+    if (analysis.downbeats.isNotEmpty()) return analysis.downbeats
+    if (beatSeconds <= 0.0 || length <= 1.0) return emptyList()
+    val barSeconds = beatSeconds * 4.0
+    val anchor0 = analysis.firstBeat.takeIf { it.isFinite() && it >= 0.0 && it < length } ?: 0.25
+    return generateSequence(anchor0) { it + barSeconds }.takeWhile { it < length - 0.5 }.toList()
+}
+
+private fun addDedupedAnchor(
+    dest: MutableList<AnchorCandidate>,
+    candidate: AnchorCandidate,
+    minSpacing: Double,
+) {
+    if (!candidate.time.isFinite() || candidate.time < 0.0) return
+    val existingIdx = dest.indexOfFirst { abs(it.time - candidate.time) < minSpacing }
+    if (existingIdx < 0) {
+        dest += candidate
+    } else if (candidate.bonus > dest[existingIdx].bonus) {
+        dest[existingIdx] = candidate
+    }
+}
+
+private fun collectExitAnchors(
+    analysis: TrackAnalysis,
+    length: Double,
+    beatSeconds: Double,
+    minExit: Double,
+    contentEnd: Double,
+): List<AnchorCandidate> {
+    val barSeconds = beatSeconds * 4.0
+    val spacing = max(2.0, barSeconds)
+    val tol = max(0.6, beatSeconds * 2.0)
+    val downbeats = effectiveDownbeatsFor(analysis, length, beatSeconds)
+    val result = mutableListOf<AnchorCandidate>()
+
+    fun snapExit(raw: Double, isTail: Boolean = false): Double {
+        val clipped = raw.coerceIn(minExit, contentEnd)
+        return if (isTail && abs(clipped - contentEnd) < 0.75) {
+            clipped
+        } else {
+            onDownbeatBefore(analysis.copy(downbeats = downbeats), clipped, tol).coerceIn(minExit, contentEnd)
+        }
+    }
+
+    for (c in analysis.mixOutCandidates) {
+        if (c.time in minExit..contentEnd) {
+            addDedupedAnchor(
+                result,
+                AnchorCandidate(snapExit(c.time), c.type, 0.14 * c.score.coerceIn(0.2, 1.0)),
+                spacing,
+            )
+        }
+    }
+    for (p in analysis.phraseBoundaries) {
+        if (p in minExit..contentEnd) {
+            addDedupedAnchor(result, AnchorCandidate(snapExit(p), "phrase", 0.12), spacing)
+        }
+    }
+    if (analysis.outroStartTime in minExit..contentEnd) {
+        addDedupedAnchor(result, AnchorCandidate(snapExit(analysis.outroStartTime), "outro_start", 0.13), spacing)
+    }
+    if (analysis.mixOutTime in minExit..contentEnd) {
+        addDedupedAnchor(result, AnchorCandidate(snapExit(analysis.mixOutTime), "mix_out", 0.14), spacing)
+    }
+    if (contentEnd >= minExit) {
+        addDedupedAnchor(result, AnchorCandidate(snapExit(contentEnd, isTail = true), "content_end", 0.08), spacing)
+    }
+
+    val barStride = if (length < 90.0) 4 else 8
+    var barIndex = 0
+    for (db in downbeats) {
+        if (db in minExit..contentEnd) {
+            if (barIndex % barStride == 0) {
+                addDedupedAnchor(result, AnchorCandidate(db, "phrase_grid", 0.05), spacing)
+            }
+            barIndex++
+        }
+    }
+
+    return result.sortedBy { it.time }
+}
+
+private fun collectEntryAnchors(
+    nextAnalysis: TrackAnalysis,
+    inLength: Double,
+    inBeatSeconds: Double,
+): List<AnchorCandidate> {
+    val barSeconds = inBeatSeconds * 4.0
+    val spacing = max(2.0, barSeconds)
+    val tol = max(0.6, inBeatSeconds * 2.0)
+    val audibleStart = audibleStartOf(nextAnalysis)
+    val downbeats = effectiveDownbeatsFor(nextAnalysis, max(inLength, audibleStart + 45.0), inBeatSeconds)
+    val maxIn = if (inLength > 0.0) {
+        val tailReserve = max(LCUT_MIN_IN_REMAINING_SECONDS, inLength * 0.25)
+        max(audibleStart + 2.0, min(inLength * LCUT_MAX_IN_FRACTION, inLength - tailReserve))
+    } else {
+        audibleStart + 45.0
+    }
+
+    val result = mutableListOf<AnchorCandidate>()
+    fun snapEntry(raw: Double): Double {
+        if (raw <= audibleStart + 0.5) return raw.coerceAtLeast(audibleStart)
+        return (nearestValue(downbeats, raw, tol) ?: raw).coerceIn(audibleStart, maxIn)
+    }
+
+    for (ranked in rankMixInCandidates(nextAnalysis)) {
+        if (ranked.time in audibleStart..maxIn) {
+            addDedupedAnchor(
+                result,
+                AnchorCandidate(snapEntry(ranked.time), ranked.type, (ranked.rankScore * 0.14).coerceIn(0.0, 0.20)),
+                spacing,
+            )
+        }
+    }
+    if (nextAnalysis.mixInTime in audibleStart..maxIn) {
+        addDedupedAnchor(result, AnchorCandidate(snapEntry(nextAnalysis.mixInTime), "mix_in", 0.14), spacing)
+    }
+    for (p in nextAnalysis.phraseBoundaries) {
+        if (p in audibleStart..maxIn) {
+            addDedupedAnchor(result, AnchorCandidate(snapEntry(p), "phrase", 0.13), spacing)
+        }
+    }
+    addDedupedAnchor(result, AnchorCandidate(audibleStart, "intro", 0.04), spacing)
+
+    val barStride = if (inLength in 1.0..90.0) 4 else 8
+    var barIndex = 0
+    for (db in downbeats) {
+        if (db in audibleStart..maxIn) {
+            if (barIndex % barStride == 0) {
+                addDedupedAnchor(result, AnchorCandidate(db, "phrase_grid", 0.06), spacing)
+            }
+            barIndex++
+        }
+    }
+    return result.sortedBy { it.time }
+}
+
 /**
- * Plans an immediate bar-locked AI DJ transition ("Mix Now") starting cleanly on the next beat/downbeat
- * just ahead of [currentTime], bypassing end-of-track waiting while keeping full beatmatch, bass swap,
- * and vocal-safe EQ logic.
+ * Searches across compatible exit phrases of [analysis] (`32%..100%`, or immediate next downbeat
+ * when [allowEarlyExit] is true) and entry phrases anywhere in [nextAnalysis] (`0%..70%`) to pick
+ * the cleanest musical L-cut pair without mid-vocal collisions or dead gaps.
+ */
+fun findBestAnywhereMatch(
+    analysis: TrackAnalysis,
+    nextAnalysis: TrackAnalysis,
+    duration: Double,
+    nextDuration: Double,
+    style: DjRemixStyle = DjRemixStyle.ADAPTIVE,
+    currentTime: Double = 0.0,
+    allowEarlyExit: Boolean = false,
+    leadSeconds: Double = 1.1,
+    minExitOverride: Double? = null,
+): BestMatchPair? {
+    val outLength = max(duration, analysis.duration)
+    if (outLength <= 4.0) return null
+    val inLength = max(nextDuration, nextAnalysis.duration)
+
+    val outBpm = analysis.bpm
+    val inBpm = nextAnalysis.bpm
+    if (!allowEarlyExit && (outBpm !in 40.0..220.0 || inBpm !in 40.0..220.0)) return null
+    val outBeatSec = if (outBpm in 40.0..220.0) 60.0 / outBpm else 0.5
+    val barSec = outBeatSec * 4.0
+    val outDownbeats = effectiveDownbeatsFor(analysis, outLength, outBeatSec)
+
+    val tempoMatchable = outBpm in 40.0..220.0 && inBpm in 40.0..220.0 && stretchReachable(outBpm, inBpm)
+    val alignedInBpm = if (tempoMatchable) alignTempoOctave(outBpm, inBpm) else inBpm
+    val inBeatSec = if (alignedInBpm in 40.0..220.0) 60.0 / alignedInBpm else outBeatSec
+    val mediaRatio = if (tempoMatchable && alignedInBpm > 0.0) roundRate(outBpm / alignedInBpm) else 1.0
+    val inRate = when {
+        !tempoMatchable -> 1.0
+        allowEarlyExit -> mediaRatio.coerceIn(MIN_INCOMING_RATE, MAX_INCOMING_RATE)
+        else -> incomingRateFor(mediaRatio, advanced = true)
+    }
+    val outRate = if (tempoMatchable && !allowEarlyExit) outgoingRateFor(mediaRatio, advanced = true) else 1.0
+    val timelineScale = if (tempoMatchable) inRate / outRate else 1.0
+
+    val outMean = meanEnergy(analysis.energyCurve)
+    val inMean = meanEnergy(nextAnalysis.energyCurve)
+    val inLowRef = lowEnergyReference(nextAnalysis.lowEnergyCurve)
+    val audibleStart = audibleStartOf(nextAnalysis)
+
+    val desiredBars = when (style) {
+        DjRemixStyle.CLUB_LOOP -> 12
+        DjRemixStyle.HARMONIC -> if (harmonicallyCompatible(trustedKey(analysis), trustedKey(nextAnalysis))) 12 else 8
+        DjRemixStyle.ADAPTIVE -> 8
+    }
+
+    val safeNow = currentTime.coerceIn(0.0, max(0.0, outLength - 1.5))
+    val immediateStart = if (allowEarlyExit) {
+        val earliest = min(safeNow + max(0.5, leadSeconds), outLength - 1.5)
+        val beats = analysis.tailBeats?.beats?.ifEmpty { null } ?: analysis.headBeats?.beats.orEmpty()
+        outDownbeats.firstOrNull { it >= earliest && it <= safeNow + barSec + leadSeconds }
+            ?: beats.firstOrNull { it >= earliest && it <= safeNow + 3.0 }
+            ?: earliest
+    } else {
+        0.0
+    }
+
+    val contentEnd = analysis.contentEndTime.takeIf { it.isFinite() && it > 2.0 && it <= outLength } ?: outLength
+    val outAnchors: List<AnchorCandidate> = if (allowEarlyExit) {
+        val fitMax = (contentEnd - immediateStart).coerceAtLeast(1.5)
+        val barOptions = listOf(8, 4, desiredBars).distinct()
+        val list = barOptions.mapNotNull { bars ->
+            val len = bars * barSec
+            if (len in LCUT_MIN_OVERLAP_SECONDS..LCUT_MAX_OVERLAP_SECONDS && len <= fitMax) {
+                val end = immediateStart + len
+                AnchorCandidate(end, "immediate_${bars}bar", if (bars >= 8) 0.12 else 0.08)
+            } else {
+                null
+            }
+        }
+        list.ifEmpty {
+            listOf(AnchorCandidate(min(contentEnd, immediateStart + min(fitMax, 12.0)), "immediate_tail", 0.05))
+        }
+    } else {
+        val defaultMinExit = max(LCUT_MIN_OUT_SECONDS, outLength * LCUT_MIN_OUT_FRACTION)
+            .coerceAtMost(max(4.0, contentEnd - 2.0))
+        val minExit = (minExitOverride ?: defaultMinExit).coerceAtMost(contentEnd)
+        collectExitAnchors(analysis, outLength, outBeatSec, minExit, contentEnd)
+    }
+
+    val inAnchors = collectEntryAnchors(nextAnalysis, inLength, inBeatSec)
+    if (outAnchors.isEmpty() || inAnchors.isEmpty()) return null
+
+    var best: BestMatchPair? = null
+    for (outAnchor in outAnchors) {
+        val outEnd = outAnchor.time
+        val outStart: Double
+        val overlapSec: Double
+        val overlapBars: Int
+        if (allowEarlyExit) {
+            outStart = immediateStart
+            overlapSec = (outEnd - outStart).coerceAtLeast(1.5)
+            overlapBars = (overlapSec / barSec).roundToInt().coerceAtLeast(1)
+        } else {
+            val barChoices = listOf(desiredBars, (desiredBars - 4).coerceAtLeast(4), 4).distinct()
+            val chosenBars = barChoices.firstOrNull { bars ->
+                val sec = bars * barSec
+                sec in LCUT_MIN_OVERLAP_SECONDS..LCUT_MAX_OVERLAP_SECONDS && outEnd - sec >= 5.0
+            } ?: floor(min(outEnd - 5.0, LCUT_MAX_OVERLAP_SECONDS) / barSec).toInt().coerceAtLeast(1)
+            if (chosenBars <= 0) continue
+            val rawStart = (outEnd - chosenBars * barSec).coerceAtLeast(5.0)
+            outStart = onDownbeatBefore(analysis.copy(downbeats = outDownbeats), rawStart, outBeatSec * 2.0)
+                .coerceAtLeast(4.0)
+            overlapSec = (outEnd - outStart).coerceAtLeast(1.5)
+            if (overlapSec < LCUT_MIN_OVERLAP_SECONDS && outEnd > 6.0) continue
+            overlapBars = (overlapSec / barSec).roundToInt().coerceAtLeast(1)
+        }
+        val overlapBeats = (overlapBars * 4).coerceAtLeast(4)
+        val outMid = outStart + overlapSec * 0.50
+
+        for (inAnchor in inAnchors) {
+            val inDrop = inAnchor.time
+            val targetPreRoll = overlapSec * 0.50 * timelineScale
+            val inCue = if (inDrop - targetPreRoll >= audibleStart) {
+                inDrop - targetPreRoll
+            } else {
+                audibleStart
+            }
+            val inHandoff = inCue + overlapSec * timelineScale
+            if (inLength > 0.0 && inHandoff > inLength - 10.0) continue
+
+            val rawSwap = if (inDrop - inCue > 0.5 * barSec * timelineScale) {
+                ((inDrop - inCue) / (overlapSec * timelineScale)).coerceIn(0.36, 0.62)
+            } else {
+                bassSwapFractionFor(
+                    analysis = analysis,
+                    nextAnalysis = nextAnalysis,
+                    transitionStart = outStart,
+                    incomingCueTime = inCue,
+                    outgoingBeatSeconds = outBeatSec,
+                    incomingBeatSeconds = inBeatSec,
+                    overlapSeconds = overlapSec,
+                    overlapBeats = overlapBeats,
+                ).coerceIn(0.36, 0.64)
+            }
+
+            // Vocal collision analysis (asymmetric L-cut aware).
+            val simultaneous = simultaneousVocalFraction(
+                outgoing = analysis,
+                incoming = nextAnalysis,
+                outStart = outStart,
+                outEnd = outEnd,
+                inStart = inCue,
+                rate = timelineScale,
+            )
+            val preInVocal = vocalActivityBetween(nextAnalysis, inCue, min(inDrop + 0.25, inHandoff))
+            val postOutVocal = vocalActivityBetween(analysis, outMid, outEnd)
+            val preOutVocal = vocalActivityBetween(analysis, outStart, outMid)
+            val postInVocal = vocalActivityBetween(nextAnalysis, inCue + overlapSec * 0.5 * timelineScale, inHandoff)
+            val plannedClash = plannedVocalOverlap(analysis, nextAnalysis, outStart, outEnd, inCue, timelineScale)
+            val windowClash = max(
+                vocalOverlapAmount(preOutVocal, preInVocal),
+                vocalOverlapAmount(postOutVocal, postInVocal),
+            )
+            val vocalOverlap = max(plannedClash, windowClash)
+
+            val vocalScore = when {
+                simultaneous != null -> when {
+                    simultaneous <= 0.05 -> 0.44
+                    simultaneous <= 0.16 -> 0.44 - (simultaneous - 0.05) * 3.5
+                    else -> 0.05 - (simultaneous - 0.16) * 1.4
+                }
+                vocalOverlap <= 0.08 -> 0.24
+                else -> 0.12 - vocalOverlap * 0.5
+            }
+            val cleanRunwayBonus = if (
+                preInVocal != null && preInVocal < VOCAL_ACTIVE_THRESHOLD &&
+                (postOutVocal == null || postOutVocal < VOCAL_ACTIVE_THRESHOLD)
+            ) {
+                0.10
+            } else {
+                0.0
+            }
+
+            // Energy continuity & dead-air avoidance.
+            val outNorm = if (outMean > 0.0) {
+                averageEnergy(analysis.energyCurve, outStart, outMid)?.div(outMean)?.coerceIn(0.0, 2.5)
+            } else {
+                null
+            }
+            val inCheckEnd = if (inLength > 0.0) {
+                min(inLength, inDrop + max(4.0, overlapSec * 0.5) * timelineScale)
+            } else {
+                inDrop + max(4.0, overlapSec * 0.5) * timelineScale
+            }
+            val inNorm = if (inMean > 0.0) {
+                averageEnergy(nextAnalysis.energyCurve, inDrop, inCheckEnd)?.div(inMean)?.coerceIn(0.0, 2.5)
+            } else {
+                null
+            }
+            val preInNorm = if (inMean > 0.0 && inDrop - inCue > 1.0) {
+                averageEnergy(nextAnalysis.energyCurve, inCue, inDrop)?.div(inMean)?.coerceIn(0.0, 2.5)
+            } else {
+                inNorm
+            }
+
+            val energyContinuity = if (outNorm != null && inNorm != null) {
+                (1.0 - min(1.0, abs(outNorm - inNorm) / 0.85)).coerceIn(0.0, 1.0)
+            } else {
+                0.55
+            }
+            var energyScore = energyContinuity * 0.36
+            if (inNorm != null && inNorm < 0.28) energyScore -= 0.24
+            if (outNorm != null && outNorm < 0.22) energyScore -= 0.16
+            if (preInNorm != null && preInNorm < 0.12 && inDrop > audibleStart + 1.0) energyScore -= 0.14
+
+            // Low-end kick arrival at incoming drop.
+            val inKick = lowEnergyChange(nextAnalysis.lowEnergyCurve, inLowRef, inDrop, inBeatSec * 2.0)
+            val bassScore = if (inKick != null && inKick > 0.08) (inKick * 0.22).coerceAtMost(0.18) else 0.0
+
+            val tailProgressBonus = if (!allowEarlyExit) 0.05 * (outEnd / outLength).coerceIn(0.0, 1.0) else 0.0
+            val totalScore = vocalScore + cleanRunwayBonus + energyScore + bassScore + outAnchor.bonus + inAnchor.bonus + tailProgressBonus
+
+            if (best == null || totalScore > best.score) {
+                best = BestMatchPair(
+                    outStart = outStart,
+                    outEnd = outEnd,
+                    inCue = inCue,
+                    inDrop = inDrop,
+                    overlapSeconds = overlapSec,
+                    overlapBeats = overlapBeats,
+                    bassSwapFraction = rawSwap,
+                    vocalOverlap = vocalOverlap,
+                    energyContinuity = energyContinuity,
+                    score = totalScore,
+                    outType = outAnchor.type,
+                    inType = inAnchor.type,
+                )
+            }
+        }
+    }
+    return best
+}
+
+/**
+ * Plans a studio-smooth L-Cut best-match transition across both songs using [findBestAnywhereMatch].
+ * Returns `null` when evidence is missing so callers can fall back to standard automix rules.
+ */
+fun planProDjLCutTransition(
+    analysis: TrackAnalysis,
+    nextAnalysis: TrackAnalysis,
+    currentTime: Double = 0.0,
+    duration: Double = 0.0,
+    nextDuration: Double = 0.0,
+    style: DjRemixStyle = DjRemixStyle.ADAPTIVE,
+    advanced: Boolean = true,
+    allowEarlyExit: Boolean = false,
+    leadSeconds: Double = 1.1,
+    policyReasons: List<String> = emptyList(),
+): TransitionPlan? {
+    val outLength = max(duration, analysis.duration)
+    val inLength = max(nextDuration, nextAnalysis.duration)
+    if (outLength <= 4.0) return null
+
+    var match = findBestAnywhereMatch(
+        analysis = analysis,
+        nextAnalysis = nextAnalysis,
+        duration = outLength,
+        nextDuration = inLength,
+        style = style,
+        currentTime = currentTime,
+        allowEarlyExit = allowEarlyExit,
+        leadSeconds = leadSeconds,
+    ) ?: return null
+
+    // If user seeked past an earlier optimal phrase during natural playback, pick the best match ahead.
+    if (!allowEarlyExit && match.outEnd <= currentTime + 1.5) {
+        val ahead = findBestAnywhereMatch(
+            analysis = analysis,
+            nextAnalysis = nextAnalysis,
+            duration = outLength,
+            nextDuration = inLength,
+            style = style,
+            currentTime = currentTime,
+            allowEarlyExit = false,
+            minExitOverride = min(currentTime + 2.0, outLength),
+        )
+        if (ahead != null && ahead.outEnd > currentTime + 0.5) {
+            match = ahead
+        }
+    }
+
+    val outBpm = analysis.bpm
+    val inBpm = nextAnalysis.bpm
+    val tempoMatchable = outBpm in 40.0..220.0 && inBpm in 40.0..220.0 && stretchReachable(outBpm, inBpm)
+    val alignedInBpm = if (tempoMatchable) alignTempoOctave(outBpm, inBpm) else inBpm
+    val outBeatSec = if (outBpm in 40.0..220.0) 60.0 / outBpm else 0.5
+
+    // Leave truly extreme unmixable disasters (tempo mismatch + key clash + heavy collision) to caller safety fallback.
+    val outKey = trustedKey(analysis)
+    val inKey = trustedKey(nextAnalysis)
+    val keyClash = outKey.isNotBlank() && inKey.isNotBlank() && !harmonicallyCompatible(outKey, inKey)
+    if (!allowEarlyExit && !tempoMatchable && keyClash && match.vocalOverlap >= 0.40) {
+        return null
+    }
+
+    val mediaRatio = if (tempoMatchable && alignedInBpm > 0.0) roundRate(outBpm / alignedInBpm) else 1.0
+    val inRate = when {
+        !tempoMatchable -> 1.0
+        allowEarlyExit -> mediaRatio.coerceIn(MIN_INCOMING_RATE, MAX_INCOMING_RATE)
+        else -> incomingRateFor(mediaRatio, advanced)
+    }
+    val outRate = if (tempoMatchable && !allowEarlyExit) outgoingRateFor(mediaRatio, advanced) else 1.0
+    val ratioDelta = if (outBpm > 0.0 && alignedInBpm > 0.0) abs(1.0 - outBpm / alignedInBpm) else 1.0
+
+    val styleMode = if (tempoMatchable) TransitionStyle.DJ_BLEND else TransitionStyle.DJ_FILTER
+    val variant = when {
+        match.vocalOverlap >= 0.35 -> FilterTransitionVariant.SWEEP
+        style == DjRemixStyle.HARMONIC -> FilterTransitionVariant.SWEEP
+        tempoMatchable -> FilterTransitionVariant.BASS_HANDOFF
+        else -> fallbackVariantFor(analysis, nextAnalysis, match.outEnd, outBeatSec)
+    }
+    val phaseLock = tempoMatchable &&
+        analysis.beatConfidence >= MIN_DJ_CONFIDENCE &&
+        nextAnalysis.beatConfidence >= MIN_DJ_CONFIDENCE
+
+    val inHandoff = (match.inCue + match.overlapSeconds * (inRate / outRate)).let {
+        if (inLength > 0.0) min(it, inLength - 1.0) else it
+    }
+    val started = currentTime >= match.outStart
+    val reasonTag = if (allowEarlyExit) "mix-now-${style.key}" else if (started) "l-cut-${style.key}" else "before-l-cut-${style.key}"
+
+    return TransitionPlan(
+        shouldStart = started,
+        markerVisible = true,
+        transitionStart = match.outStart,
+        transitionEnd = match.outEnd,
+        fadeSeconds = match.overlapSeconds,
+        handoffStartSeconds = 0.0,
+        handoffDuration = match.overlapSeconds,
+        incomingCueTime = match.inCue,
+        incomingHandoffTime = inHandoff,
+        incomingPlaybackRate = inRate,
+        outgoingPlaybackRate = outRate,
+        pickupSeconds = audibleStartOf(nextAnalysis),
+        transitionBeats = match.overlapBeats,
+        bassSwap = tempoMatchable && (style != DjRemixStyle.HARMONIC || ratioDelta <= 0.12),
+        bassSwapFraction = match.bassSwapFraction,
+        transitionStyle = styleMode,
+        filterSweep = if (styleMode == TransitionStyle.DJ_FILTER) FILTER_SWEEP * 0.72 else 0.0,
+        filterVariant = variant,
+        vocalOverlap = match.vocalOverlap,
+        outgoingBpm = if (tempoMatchable) outBpm else 0.0,
+        incomingBpm = if (tempoMatchable) alignedInBpm else 0.0,
+        beatSeconds = if (outBpm in 40.0..220.0) outBeatSec else 0.0,
+        phaseLock = phaseLock,
+        echoSeconds = 0.0,
+        policyReasons = (policyReasons + "l-cut-best-match").distinct(),
+        reason = reasonTag,
+    )
+}
+
+/**
+ * Plans an immediate bar-locked L-cut AI DJ transition ("Mix Now") starting cleanly on the next
+ * beat/downbeat just ahead of [currentTime], matching anywhere into [nextAnalysis] where it blends best.
  */
 fun planImmediateDjTransition(
     analysis: TrackAnalysis,
@@ -269,6 +798,19 @@ fun planImmediateDjTransition(
         1.0
     }
 
+    // Search anywhere across Song B (0%..70%) for the cleanest phrase/drop L-cut match.
+    planProDjLCutTransition(
+        analysis = analysis,
+        nextAnalysis = nextAnalysis,
+        currentTime = safeNow,
+        duration = length,
+        nextDuration = nextAnalysis.duration,
+        style = style,
+        advanced = true,
+        allowEarlyExit = true,
+        leadSeconds = leadSeconds,
+    )?.let { return it }
+
     val nextLength = nextAnalysis.duration
     val cueBase = nextAnalysis.audibleStartTime ?: nextAnalysis.pickupTime ?: 0.0
     val dropBase = nextAnalysis.mixInTime.takeIf { it > 0.0 } ?: cueBase
@@ -315,4 +857,36 @@ fun planImmediateDjTransition(
         echoSeconds = 0.0,
         reason = "mix-now-${style.key}",
     )
+}
+
+private fun smoothStep(u: Float): Float {
+    val t = u.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * Uncatchable S-curve incoming L-cut fader gain (`0 -> 1`): zero-slope silent onset while Deck B
+ * creeps in underneath Deck A's groove behind a sweeping high-pass, cresting past the bass swap.
+ */
+fun lCutRiseGain(progress: Float, swapAt: Float = 0.5f, vocalClash: Float = 0f): Float {
+    val p = progress.coerceIn(0f, 1f)
+    val swap = swapAt.coerceIn(0.32f, 0.64f)
+    val entryEnd = (swap + 0.36f).coerceIn(0.68f, 0.92f)
+    val s = smoothStep(p / entryEnd)
+    val clashExp = 1f + vocalClash.coerceIn(0f, 1f) * 0.45f
+    val shaped = s.pow(1.28f * clashExp)
+    return sin(shaped.toDouble() * PI * 0.5).toFloat().coerceIn(0f, 1f)
+}
+
+/**
+ * Uncatchable S-curve outgoing L-cut fader gain (`1 -> 0`): holds Deck A undisturbed while Deck B
+ * establishes its bed underneath, then feathers softly off behind a closing low-pass with zero kink.
+ */
+fun lCutFallGain(progress: Float, swapAt: Float = 0.5f, vocalClash: Float = 0f): Float {
+    val p = progress.coerceIn(0f, 1f)
+    val swap = swapAt.coerceIn(0.32f, 0.64f)
+    val clash = vocalClash.coerceIn(0f, 1f)
+    val holdUntil = (minOf(swap * 0.64f, 0.26f) * (1f - 0.55f * clash)).coerceIn(0.05f, 0.26f)
+    val s = smoothStep((p - holdUntil) / (1f - holdUntil))
+    return cos(s.toDouble() * PI * 0.5).toFloat().coerceIn(0f, 1f)
 }

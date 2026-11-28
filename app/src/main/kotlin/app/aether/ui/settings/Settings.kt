@@ -111,6 +111,7 @@ fun SettingsScreen() {
     val automix by settings.automix.collectAsStateWithLifecycle()
     val djStyleKey by settings.djRemixStyle.collectAsStateWithLifecycle()
     val aiDjMode by settings.aiDjMode.collectAsStateWithLifecycle()
+    val lCutRemix by settings.lCutRemix.collectAsStateWithLifecycle()
     val replayGain by settings.replayGain.collectAsStateWithLifecycle()
     val bitPerfect by settings.bitPerfect.collectAsStateWithLifecycle()
     val fullScreen by settings.fullScreen.collectAsStateWithLifecycle()
@@ -293,6 +294,11 @@ fun SettingsScreen() {
                     "Match continuous play recommendations to your taste, related discovery shelves, and compatible BPM and Camelot keys.",
                     aiDjMode,
                 ) { settings.setAiDjMode(!aiDjMode) }
+                Toggle(
+                    "L-cut best-match blending",
+                    "Find the cleanest phrase match anywhere in both songs and glide between them using S-curve faders and filter sweeps instead of sudden cuts.",
+                    lCutRemix,
+                ) { settings.setLCutRemix(!lCutRemix) }
                 Choice(
                     title = "ReplayGain",
                     detail = "Every song brought to one loudness by the levels its file carries (ReplayGain, or Apple's Sound Check), never louder than its own peaks allow. By album, an album's quiet songs stay quiet. Songs without those levels play as they are.",

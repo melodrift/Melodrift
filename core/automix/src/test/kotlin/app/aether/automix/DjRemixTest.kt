@@ -145,6 +145,186 @@ class DjRemixTest {
         assertEquals(TransitionStyle.DJ_FILTER, plan.transitionStyle)
     }
 
+    @Test
+    fun `lCutAnywhere finds best matching interior phrase pair across both songs`() {
+        val deckA = contouredTrack(
+            id = "a",
+            bpm = 120.0,
+            key = "A minor",
+            calmWindow = 96.0..120.0, // quiet/clear pocket around 48%..60%
+            loudEverywhereElse = true,
+        )
+        val deckB = contouredTrack(
+            id = "b",
+            bpm = 122.0,
+            key = "C major", // 8A <-> 8B relative match
+            calmWindow = 80.0..104.0, // clean instrumental pre-drop around 40%..52% (past old 25% limit)
+            loudEverywhereElse = true,
+        )
+
+        val lCutPlan = planTransition(
+            analysis = deckA,
+            nextAnalysis = deckB,
+            currentTrack = TransitionTrackInfo("a", 200_000),
+            nextTrack = TransitionTrackInfo("b", 200_000),
+            currentTime = 12.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            djStyle = DjRemixStyle.ADAPTIVE,
+            lCutAnywhere = true,
+        )
+
+        val legacyTailPlan = planTransition(
+            analysis = deckA,
+            nextAnalysis = deckB,
+            currentTrack = TransitionTrackInfo("a", 200_000),
+            nextTrack = TransitionTrackInfo("b", 200_000),
+            currentTime = 12.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            djStyle = DjRemixStyle.ADAPTIVE,
+            lCutAnywhere = false,
+        )
+
+        assertTrue("l-cut-best-match" in lCutPlan.policyReasons)
+        assertEquals(TransitionStyle.DJ_BLEND, lCutPlan.transitionStyle)
+        assertTrue(lCutPlan.bassSwap)
+        // Outgoing exits near the interior pocket (~90s..130s) rather than waiting until the 190s outro.
+        assertTrue(lCutPlan.transitionEnd in 80.0..140.0)
+        // Incoming cues inside the interior pocket (> 50s, past old 25% cap of 50s).
+        assertTrue(lCutPlan.incomingCueTime >= 52.0)
+        // Legacy planner stays confined to the trailing window and opening intro.
+        assertTrue(legacyTailPlan.transitionEnd > 170.0)
+        assertTrue(legacyTailPlan.incomingCueTime <= 50.0)
+    }
+
+    @Test
+    fun `immediate mix now with L-cut cues into song B best matching interior drop without jolting deck A speed`() {
+        val deckA = contouredTrack(
+            id = "a",
+            bpm = 124.0,
+            key = "A minor",
+            calmWindow = 40.0..60.0,
+            loudEverywhereElse = true,
+        )
+        val deckB = contouredTrack(
+            id = "b",
+            bpm = 126.0,
+            key = "A minor",
+            calmWindow = 84.0..108.0, // clean interior groove around 42%..54%; opening 0..30s is heavy vocals
+            loudEverywhereElse = true,
+        )
+
+        val plan = planImmediateDjTransition(
+            analysis = deckA,
+            nextAnalysis = deckB,
+            currentTime = 42.0,
+            duration = 200.0,
+            style = DjRemixStyle.ADAPTIVE,
+        )
+
+        assertFalse(plan.blocked)
+        assertTrue("l-cut-best-match" in plan.policyReasons)
+        assertEquals(1.0, plan.outgoingPlaybackRate, 1e-6)
+        assertTrue(plan.incomingCueTime >= 60.0)
+        assertEquals(TransitionStyle.DJ_BLEND, plan.transitionStyle)
+    }
+
+    @Test
+    fun `seeking past first L-cut phrase seamlessly plans next best phrase ahead of playhead`() {
+        val deckA = contouredTrack(
+            id = "a",
+            bpm = 120.0,
+            key = "C major",
+            calmWindow = 88.0..108.0,
+            loudEverywhereElse = true,
+        )
+        val deckB = contouredTrack(
+            id = "b",
+            bpm = 120.0,
+            key = "C major",
+            calmWindow = 76.0..100.0,
+            loudEverywhereElse = true,
+        )
+
+        val seekedPlan = planTransition(
+            analysis = deckA,
+            nextAnalysis = deckB,
+            currentTrack = TransitionTrackInfo("a", 200_000),
+            nextTrack = TransitionTrackInfo("b", 200_000),
+            currentTime = 135.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            lCutAnywhere = true,
+        )
+
+        assertFalse(seekedPlan.blocked)
+        assertTrue(seekedPlan.transitionEnd > 135.0)
+    }
+
+    @Test
+    fun `lCut fader envelopes hold outgoing steady then feather smoothly without abrupt steps`() {
+        assertEquals(0f, lCutRiseGain(0f, swapAt = 0.5f, vocalClash = 0f), 1e-6f)
+        assertEquals(1f, lCutFallGain(0f, swapAt = 0.5f, vocalClash = 0f), 1e-6f)
+        // L-cut plateau keeps outgoing track undisturbed during the early bed entry.
+        assertEquals(1f, lCutFallGain(0.24f, swapAt = 0.5f, vocalClash = 0f), 1e-6f)
+        assertTrue(lCutRiseGain(0.05f, swapAt = 0.5f, vocalClash = 0f) < 0.01f)
+        assertEquals(1f, lCutRiseGain(1f, swapAt = 0.5f, vocalClash = 0f), 1e-6f)
+        assertEquals(0f, lCutFallGain(1f, swapAt = 0.5f, vocalClash = 0f), 1e-6f)
+
+        // Verify C1 smoothness across 100 steps (no sudden jump > 4%).
+        var prevRise = 0f
+        var prevFall = 1f
+        for (i in 1..100) {
+            val p = i / 100f
+            val r = lCutRiseGain(p, swapAt = 0.5f, vocalClash = 0f)
+            val f = lCutFallGain(p, swapAt = 0.5f, vocalClash = 0f)
+            assertTrue(r >= prevRise - 1e-6f)
+            assertTrue(f <= prevFall + 1e-6f)
+            assertTrue(kotlin.math.abs(r - prevRise) < 0.045f)
+            assertTrue(kotlin.math.abs(f - prevFall) < 0.045f)
+            prevRise = r
+            prevFall = f
+        }
+    }
+
+    private fun contouredTrack(
+        id: String,
+        bpm: Double,
+        key: String,
+        calmWindow: ClosedFloatingPointRange<Double>,
+        loudEverywhereElse: Boolean,
+    ): TrackAnalysis {
+        val base = track(id, bpm = bpm, key = key, vocal = if (loudEverywhereElse) 0.78 else 0.1)
+        val energy = (0 until 400).map { idx ->
+            val t = idx / 2.0
+            val inPocket = t in calmWindow
+            val e = when {
+                inPocket -> 0.88 // steady groovy pocket
+                loudEverywhereElse -> 0.85
+                else -> 0.55
+            }
+            EnergySample(t, e)
+        }
+        val low = (0 until 400).map { idx ->
+            val t = idx / 2.0
+            val kickDrop = t >= calmWindow.endInclusive - 2.0 && t <= calmWindow.endInclusive + 12.0
+            EnergySample(t, if (kickDrop) 1.35 else 0.65)
+        }
+        val vocalMask = (0 until 400).map { idx ->
+            val t = idx / 2.0
+            if (t in calmWindow) 0.04 else if (loudEverywhereElse) 0.82 else 0.1
+        }
+        return base.copy(
+            energyCurve = energy,
+            lowEnergyCurve = low,
+            vocalActivityMask = vocalMask,
+        )
+    }
+
     private fun track(id: String, bpm: Double, key: String, vocal: Double): TrackAnalysis {
         val beat = 60.0 / bpm
         val beats = generateSequence(0.5) { it + beat }.takeWhile { it < 199.0 }.toList()

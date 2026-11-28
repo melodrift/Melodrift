@@ -79,6 +79,7 @@ internal fun AiDjRemixSheet(
 
     val automix by actions.automix.collectAsStateWithLifecycle()
     val styleKey by actions.djRemixStyle.collectAsStateWithLifecycle()
+    val lCutRemix by actions.lCutRemix.collectAsStateWithLifecycle()
     val activeStyle = remember(styleKey) { DjRemixStyle.fromKey(styleKey) }
     val telemetry by actions.playback.djTelemetry.collectAsStateWithLifecycle()
     val liveMix by actions.playback.smartMixView.collectAsStateWithLifecycle()
@@ -173,6 +174,10 @@ internal fun AiDjRemixSheet(
                 )
             }
             if (telemetry.barCount > 0) MetaChip("${telemetry.barCount} bars")
+            if (telemetry.lCutActive) MetaChip("L-Cut Anywhere", lit = true)
+            if (telemetry.plannedOutSec > 0.0 || telemetry.plannedInSec > 0.0) {
+                MetaChip("Cue ${fmtCue(telemetry.plannedOutSec)} -> ${fmtCue(telemetry.plannedInSec)}", lit = telemetry.mixing)
+            }
             if (telemetry.beatGridLocked) MetaChip("Beat Lock", lit = true)
             if (telemetry.bassSwapActive) MetaChip("Bass Swap")
             if (telemetry.loopMixActive) MetaChip("Loop Mix", lit = true)
@@ -195,14 +200,35 @@ internal fun AiDjRemixSheet(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
 
-        // Immediate bar-locked DJ transition CTA.
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Txt("Blend From Best Match Anywhere", Type.Label, color = Ink.Grey, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            GlassPill(
+                text = if (lCutRemix) "L-Cut On" else "L-Cut Off",
+                lit = lCutRemix,
+                small = true,
+                onClick = {
+                    val next = !lCutRemix
+                    actions.setLCutRemix(next)
+                    if (next && !automix) actions.setAutomix(true)
+                },
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Immediate downbeat-locked L-cut transition CTA.
         GlassButton(
             text = when {
-                telemetry.mixing -> "Mixing Live Now"
+                telemetry.mixing -> "L-Cut Blending Live"
                 nextTrack == null -> "Queue Next Track to Mix"
-                else -> "Mix Now on Downbeat"
+                else -> "L-Cut Blend Now"
             },
             lit = !telemetry.mixing && nextTrack != null && !state.bitPerfect,
             modifier = Modifier.fillMaxWidth(),
@@ -212,8 +238,8 @@ internal fun AiDjRemixSheet(
                 } else if (nextTrack == null) {
                     actions.keep.note("Build or queue another song first")
                 } else {
-                    actions.mixNow()
-                    actions.keep.note("Arming beat-matched DJ transition…")
+                    actions.lCutBlendNow()
+                    actions.keep.note("Arming smooth L-cut blend…")
                 }
             },
         )
@@ -225,7 +251,7 @@ internal fun AiDjRemixSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             GlassPill(
-                text = if (buildingMix) "Matching…" else "Remix Similar BPM",
+                text = if (buildingMix) "Matching…" else "Remix & Blend",
                 icon = Glyph.Discover,
                 lit = true,
                 modifier = Modifier.weight(1f),
@@ -235,11 +261,15 @@ internal fun AiDjRemixSheet(
                     {
                         buildingMix = true
                         scope.launch {
-                            val count = actions.rebuildAiDjMixFrom(currentTrack)
+                            val blend = !telemetry.mixing
+                            val count = actions.rebuildAiDjMixFrom(currentTrack, blendAfter = blend)
                             buildingMix = false
                             actions.keep.note(
-                                if (count > 0) "Deck B & queue remixed with $count BPM-matched tracks"
-                                else "No additional recommendations found",
+                                when {
+                                    count > 0 && blend -> "Matched $count songs · L-cutting into Deck B…"
+                                    count > 0 -> "Deck B & queue remixed with $count BPM-matched tracks"
+                                    else -> "No additional recommendations found"
+                                },
                             )
                         }
                     }
@@ -444,4 +474,9 @@ private fun MetaChip(label: String, lit: Boolean = false) {
     ) {
         Txt(label, Type.Label, color = if (lit) Ink.White else Ink.Grey, upper = true, maxLines = 1)
     }
+}
+
+private fun fmtCue(sec: Double): String {
+    val s = sec.roundToInt().coerceAtLeast(0)
+    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }

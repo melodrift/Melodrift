@@ -415,6 +415,8 @@ class AutomixController(
         lockPhase: Boolean = false,
         /** The plan's echo time; 0 for no echo out. */
         echoSeconds: Double = 0.0,
+        /** Studio L-cut S-curve envelope: holds outgoing clean while incoming enters softly underneath. */
+        val lCut: Boolean = false,
     ) {
         private val grid = if (advanced && beats >= 2.0) beats else 0.0
         val clash = vocalOverlap.coerceIn(0.0, 1.0)
@@ -1105,6 +1107,7 @@ class AutomixController(
             mode = CrossfadeMode.SMART,
             advanced = advanced,
             djStyle = AutomixState.djRemixStyle.value,
+            lCutAnywhere = AutomixState.lCutRemix.value,
         )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
@@ -1127,11 +1130,20 @@ class AutomixController(
         lastSmartPlanStartMs = (plan.transitionStart * 1000).roundToLong()
         publishMixPreview(currentItem, nextItem, duration, nextDuration, currentAnalysis, nextAnalysis, analysisState, plan, advanced)
 
-        // The loop mix first: a pair it can do never reaches the blend below.
-        val loop = loopPlanFor(
-            player, currentItem, nextItem, currentAnalysis, nextAnalysis, duration, nextDuration, analysisState,
-        )
-        if (loop != null && nextStreamReady(nextItem)) {
+        // The loop mix first — unless a forced Mix Now plan or an earlier interior L-cut best match owns it.
+        val loop = if (forcedPlanFor(currentItem.mediaId, nextItem.mediaId) != null) {
+            null
+        } else {
+            loopPlanFor(
+                player, currentItem, nextItem, currentAnalysis, nextAnalysis, duration, nextDuration, analysisState,
+            )
+        }
+        val lCutAheadOfLoop = AutomixState.lCutRemix.value &&
+            !plan.blocked &&
+            "l-cut-best-match" in plan.policyReasons &&
+            loop != null &&
+            plan.transitionStart < loop.out.loopStart - 8.0
+        if (loop != null && !lCutAheadOfLoop && nextStreamReady(nextItem)) {
             val loopStartMs = (loop.out.loopStart * 1000).roundToLong()
             AutomixState.smartTransitionWindow.value = TransitionWindow(
                 start = (loopStartMs.toFloat() / duration).coerceIn(0f, 1f),
@@ -1267,6 +1279,9 @@ class AutomixController(
         beats = if (plan.beatSeconds > 0) plan.fadeSeconds / plan.beatSeconds else 0.0,
         lockPhase = plan.phaseLock,
         echoSeconds = plan.echoSeconds,
+        lCut = AutomixState.lCutRemix.value ||
+            "l-cut-best-match" in plan.policyReasons ||
+            plan.reason.startsWith("mix-now"),
     )
 
     /**
@@ -2983,20 +2998,41 @@ class AutomixController(
         val stretch = HarmonicWheel.stretchPercent(aBpm, bBpm)
             ?: if (plan != null) (plan.incomingPlaybackRate - 1.0) * 100.0 else 0.0
 
+        val lCutActive = activeLoop == null && (
+            AutomixState.lCutRemix.value ||
+                plan?.policyReasons?.contains("l-cut-best-match") == true ||
+                plan?.reason?.startsWith("mix-now") == true
+            )
         val strategy = when {
             activeLoop != null -> "Loop Mix · Beatmatch"
-            plan?.transitionStyle == TransitionStyle.DJ_BLEND ->
-                if (plan.bassSwap) "Beatmatch · Bass Swap" else "Beatmatch Blend"
-            plan?.transitionStyle == TransitionStyle.DJ_FILTER -> when (plan.filterVariant) {
-                FilterTransitionVariant.SWEEP -> "Filter Sweep"
-                FilterTransitionVariant.BASS_HANDOFF -> "EQ Bass Handoff"
-                FilterTransitionVariant.ECHO_RIDE -> "Echo Ride"
+            plan?.transitionStyle == TransitionStyle.DJ_BLEND -> when {
+                lCutActive && plan.bassSwap -> "L-Cut · Beatmatch · Bass Swap"
+                lCutActive -> "L-Cut · Beatmatch Blend"
+                plan.bassSwap -> "Beatmatch · Bass Swap"
+                else -> "Beatmatch Blend"
+            }
+            plan?.transitionStyle == TransitionStyle.DJ_FILTER -> when {
+                lCutActive -> when (plan.filterVariant) {
+                    FilterTransitionVariant.SWEEP -> "L-Cut · Filter Glide"
+                    FilterTransitionVariant.BASS_HANDOFF -> "L-Cut · EQ Bass Handoff"
+                    FilterTransitionVariant.ECHO_RIDE -> "L-Cut · Echo Glide"
+                }
+                else -> when (plan.filterVariant) {
+                    FilterTransitionVariant.SWEEP -> "Filter Sweep"
+                    FilterTransitionVariant.BASS_HANDOFF -> "EQ Bass Handoff"
+                    FilterTransitionVariant.ECHO_RIDE -> "Echo Ride"
+                }
             }
             plan?.transitionStyle == TransitionStyle.GAPLESS -> "Gapless Album Flow"
             a.isUsable && b?.isUsable == true -> {
                 val alignedB = HarmonicWheel.alignedBpm(aBpm, bBpm)
                 val delta = if (aBpm > 0.0) abs(1.0 - aBpm / alignedB) else 1.0
-                if (delta <= 0.14) "Beatmatch · Bass Swap Ready" else "Filter Handoff Ready"
+                when {
+                    lCutActive && delta <= 0.14 -> "L-Cut · Beatmatch Ready"
+                    lCutActive -> "L-Cut · Filter Ready"
+                    delta <= 0.14 -> "Beatmatch · Bass Swap Ready"
+                    else -> "Filter Handoff Ready"
+                }
             }
             a.isUsable -> "Deck A ${aBpm.roundToInt()} BPM · Syncing B"
             else -> "Syncing Beat Grid…"
@@ -3032,6 +3068,9 @@ class AutomixController(
             loopMixActive = activeLoop != null,
             vocalProtectionActive = (plan?.vocalOverlap ?: 0.0) >= 0.18 ||
                 (a.isUsable && b?.isUsable == true && a.vocalProbability > 0.6 && b.vocalProbability > 0.6),
+            lCutActive = lCutActive,
+            plannedOutSec = if (activeLoop != null) activeLoop.out.loopStart else plan?.transitionStart?.coerceAtLeast(0.0) ?: 0.0,
+            plannedInSec = if (activeLoop != null) activeLoop.inn.loopStart else plan?.incomingCueTime?.coerceAtLeast(0.0) ?: 0.0,
         )
         if (AutomixState.djTelemetry.value != telemetry) {
             AutomixState.djTelemetry.value = telemetry
@@ -3683,8 +3722,14 @@ class AutomixController(
      *
      * [headroomFor] keeps two faders at full from summing past full scale.
      */
+    private fun lCutSwapAt(): Float =
+        if (render.style == TransitionStyle.DJ_BLEND && render.bassSwap) render.swapAtF else render.filterSwapAtF
+
     private fun mixRise(progress: Float): Float {
         if (!render.advanced) return riseGain(progress)
+        if (render.lCut && (render.style == TransitionStyle.DJ_BLEND || render.style == TransitionStyle.DJ_FILTER)) {
+            return lCutRiseGain(progress, swapAt = lCutSwapAt(), vocalClash = render.clash.toFloat())
+        }
         val styled = when (render.style) {
             TransitionStyle.DJ_BLEND ->
                 if (render.bassSwap) held(riseGain(progress), riseGain(progress / render.swapAtF)) else riseGain(progress)
@@ -3709,6 +3754,9 @@ class AutomixController(
         // The fader carries the repeats too, so an echo out leaves it up and
         // fades the dry signal in the chain instead — see [rideEchoOut].
         if (render.echo) return 1f
+        if (render.lCut && (render.style == TransitionStyle.DJ_BLEND || render.style == TransitionStyle.DJ_FILTER)) {
+            return lCutFallGain(progress, swapAt = lCutSwapAt(), vocalClash = render.clash.toFloat())
+        }
         val styled = when (render.style) {
             TransitionStyle.DJ_BLEND -> {
                 if (!render.bassSwap) {

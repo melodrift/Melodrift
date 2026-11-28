@@ -108,6 +108,9 @@ interface PlaybackEnvironment {
     /** Whether BPM & harmonic queue optimization runs when continuous play extends the queue. */
     val aiDjMode: StateFlow<Boolean> get() = AiDjOn
 
+    /** Whether whole-song best-match L-cut blending is enabled. */
+    val lCutRemix: StateFlow<Boolean> get() = AiDjOn
+
     /** ReplayGain (Gramophone's): 0 off, 1 by song, 2 by album. */
     val replayGain: StateFlow<Int> get() = ReplayGainOff
 
@@ -313,6 +316,7 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch { env.djRemixStyle.collect { AutomixState.djRemixStyle.value = it } }
         scope.launch { env.aiDjMode.collect { AutomixState.aiDjMode.value = it } }
+        scope.launch { env.lCutRemix.collect { AutomixState.lCutRemix.value = it } }
         scope.launch { env.lateCopies.collect(::carryOver) }
         scope.launch { restore() }
         scope.launch { countPlays() }

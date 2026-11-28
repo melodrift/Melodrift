@@ -418,6 +418,11 @@ class Settings(context: Context) {
     val aiDjMode: StateFlow<Boolean> = _aiDjMode.asStateFlow()
     fun setAiDjMode(on: Boolean) = set(AI_DJ_MODE, on, _aiDjMode)
 
+    private val _lCutRemix = flag(L_CUT_REMIX, true)
+    /** Whole-song best-match phrase finding and silky L-cut fader/filter blending. */
+    val lCutRemix: StateFlow<Boolean> = _lCutRemix.asStateFlow()
+    fun setLCutRemix(on: Boolean) = set(L_CUT_REMIX, on, _lCutRemix)
+
     private val _replayGain = MutableStateFlow(prefs.getInt(REPLAY_GAIN, 1))
     /**
      * ReplayGain (Gramophone's): each song brought to one loudness by the levels its own file carries.
@@ -516,6 +521,7 @@ class Settings(context: Context) {
         const val AUTOMIX = "automix"
         const val DJ_REMIX_STYLE = "dj_remix_style"
         const val AI_DJ_MODE = "ai_dj_mode"
+        const val L_CUT_REMIX = "l_cut_remix"
         const val REPLAY_GAIN = "replay_gain"
         const val BIT_PERFECT = "bit_perfect"
         const val SPOTIFY_CANVAS = "spotify_canvas"

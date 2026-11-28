@@ -298,7 +298,7 @@ private const val KICK_PRESENT = 0.5
  * [FilterTransitionVariant.ECHO_RIDE] is never chosen: a beat echo at the
  * outgoing tempo flams over an incoming track at another one.
  */
-private fun fallbackVariantFor(
+internal fun fallbackVariantFor(
     analysis: TrackAnalysis,
     nextAnalysis: TrackAnalysis,
     exitAt: Double,
@@ -331,7 +331,7 @@ private fun sameAlbum(left: TransitionTrackInfo?, right: TransitionTrackInfo?): 
 }
 
 /** Folds [nextBpm] into the same octave as [currentBpm] and returns the ratio between them. */
-private fun normalizedTempoRatio(currentBpm: Double, nextBpm: Double): Double {
+internal fun normalizedTempoRatio(currentBpm: Double, nextBpm: Double): Double {
     if (currentBpm <= 0 || nextBpm <= 0) return 1.0
     var ratio = nextBpm / currentBpm
     while (ratio > 1.5) ratio /= 2
@@ -352,7 +352,7 @@ private fun keyDistance(left: String, right: String): Int? {
     return pitchDistance + if (leftMode != null && rightMode != null && leftMode != rightMode) 1 else 0
 }
 
-private fun harmonicallyCompatible(left: String, right: String): Boolean {
+internal fun harmonicallyCompatible(left: String, right: String): Boolean {
     val (leftIndex, leftMode) = splitKey(left)
     val (rightIndex, rightMode) = splitKey(right)
     if (leftIndex == null || rightIndex == null) return false
@@ -363,7 +363,7 @@ private fun harmonicallyCompatible(left: String, right: String): Boolean {
 }
 
 /** A key the analyzer was not confident about is no key at all. */
-private fun trustedKey(analysis: TrackAnalysis): String =
+internal fun trustedKey(analysis: TrackAnalysis): String =
     if (analysis.key.isBlank() || analysis.keyConfidence < 0.25) "" else analysis.key
 
 private fun nearestTimedValue(
@@ -705,7 +705,7 @@ const val FILTER_SWEEP = 1.0
 /** The outgoing track must have this much audio before the overlap and the incoming this much after it. */
 private const val MIN_CLEARANCE_SECONDS = 5.0
 
-private fun averageEnergy(curve: List<EnergySample>, from: Double, until: Double): Double? {
+internal fun averageEnergy(curve: List<EnergySample>, from: Double, until: Double): Double? {
     if (until <= from) return null
     var index = curve.binarySearchBy(from) { it.time }.let { if (it >= 0) it else -it - 1 }
     var sum = 0.0
@@ -720,7 +720,7 @@ private fun averageEnergy(curve: List<EnergySample>, from: Double, until: Double
     return if (count > 0) sum / count else null
 }
 
-private fun lowEnergyReference(curve: List<EnergySample>): Double? {
+internal fun lowEnergyReference(curve: List<EnergySample>): Double? {
     val energies = curve.map { it.energy }.filter { it.isFinite() && it >= 0 }.sorted()
     if (energies.isEmpty()) return null
     val upperDecile = energies[(energies.lastIndex * 0.9).toInt()]
@@ -736,7 +736,7 @@ private fun lowEnergyResolution(curve: List<EnergySample>): Double {
 }
 
 /** Change in low-band energy across one beat either side of [at], normalized per track. */
-private fun lowEnergyChange(
+internal fun lowEnergyChange(
     curve: List<EnergySample>,
     reference: Double?,
     at: Double,
@@ -750,7 +750,7 @@ private fun lowEnergyChange(
 }
 
 /** Chooses one shared-grid beat for the low-end handoff. */
-private fun bassSwapFractionFor(
+internal fun bassSwapFractionFor(
     analysis: TrackAnalysis,
     nextAnalysis: TrackAnalysis,
     transitionStart: Double,
@@ -831,7 +831,7 @@ private fun bassSwapFractionFor(
  * Answers zero for a degenerate span and for any track without a mask, so every
  * caller can set this unconditionally.
  */
-private fun plannedVocalOverlap(
+internal fun plannedVocalOverlap(
     analysis: TrackAnalysis,
     nextAnalysis: TrackAnalysis,
     transitionStart: Double,
@@ -1148,14 +1148,14 @@ private data class Overlap(
  * discontinuities on some Android routes, so only the incoming one moves.
  */
 @Suppress("UNUSED_PARAMETER")
-private fun incomingRateFor(mediaRatio: Double, advanced: Boolean): Double =
+internal fun incomingRateFor(mediaRatio: Double, advanced: Boolean): Double =
     roundRate(clamp(mediaRatio, MIN_INCOMING_RATE, MAX_INCOMING_RATE))
 
 /** The audible outgoing deck is never tempo-shifted. */
-private fun outgoingRateFor(mediaRatio: Double, advanced: Boolean): Double =
+internal fun outgoingRateFor(mediaRatio: Double, advanced: Boolean): Double =
     1.0
 
-private fun roundRate(rate: Double): Double = (rate * 10000).roundToInt() / 10000.0
+internal fun roundRate(rate: Double): Double = (rate * 10000).roundToInt() / 10000.0
 
 /** Whole-track vocal likelihood above which both songs are taken to be sung through. */
 private const val VOCAL_CONFLICT_PROBABILITY = 0.62
@@ -1219,7 +1219,7 @@ private class PairTraits(analysis: TrackAnalysis, nextAnalysis: TrackAnalysis) {
     val incomingMeanEnergy = meanEnergy(nextAnalysis.energyCurve)
 }
 
-private fun meanEnergy(curve: List<EnergySample>): Double {
+internal fun meanEnergy(curve: List<EnergySample>): Double {
     var sum = 0.0
     var count = 0
     for (point in curve) {
@@ -1267,7 +1267,7 @@ private fun wholeBars(seconds: Double, beatSeconds: Double, maximum: Double): Do
 }
 
 /** The outgoing downbeat at or up to [tolerance] before [time], so an exit lands on the one. */
-private fun onDownbeatBefore(analysis: TrackAnalysis, time: Double, tolerance: Double): Double =
+internal fun onDownbeatBefore(analysis: TrackAnalysis, time: Double, tolerance: Double): Double =
     timedValueNearOrBefore(analysis.downbeats, time, tolerance) ?: time
 
 /**
@@ -1422,6 +1422,7 @@ fun planTransition(
     phraseBars: Int = 0,
     mixWindow: Boolean = false,
     djStyle: DjRemixStyle = DjRemixStyle.ADAPTIVE,
+    lCutAnywhere: Boolean = false,
 ): TransitionPlan {
     val resolvedPhraseBars = when {
         phraseBars != 0 -> phraseBars
@@ -1446,11 +1447,12 @@ fun planTransition(
         advanced = advanced,
         phraseBars = resolvedPhraseBars,
         djStyle = djStyle,
+        lCutAnywhere = lCutAnywhere,
     )
-    if (djStyle == DjRemixStyle.HARMONIC && plan.transitionStyle == TransitionStyle.DJ_FILTER && plan.filterSweep > 0.0) {
+    if (djStyle == DjRemixStyle.HARMONIC && plan.transitionStyle == TransitionStyle.DJ_FILTER && plan.filterSweep > 0.0 && "l-cut-best-match" !in plan.policyReasons) {
         plan = plan.copy(filterSweep = (plan.filterSweep * 0.65).coerceAtLeast(0.35))
     }
-    if (!mixWindow) return plan
+    if (!mixWindow || (lCutAnywhere && "l-cut-best-match" in plan.policyReasons)) return plan
     return clampToMixWindow(
         plan,
         length = max(duration.orZero(), trackDurationSeconds(currentTrack)),
@@ -1498,6 +1500,7 @@ private fun planTransitionInner(
     advanced: Boolean = false,
     phraseBars: Int = 0,
     djStyle: DjRemixStyle = DjRemixStyle.ADAPTIVE,
+    lCutAnywhere: Boolean = false,
 ): TransitionPlan {
     val length = max(duration.orZero(), trackDurationSeconds(currentTrack))
     val playbackTime = max(0.0, currentTime.orZero())
@@ -1614,6 +1617,19 @@ private fun planTransitionInner(
             policyReasons = policy.reasons + "unmixable-pair",
             reason = if (started) "smart-unmixable-crossfade" else "before-unmixable-crossfade",
         )
+    }
+
+    if (lCutAnywhere && mode == CrossfadeMode.SMART && nextLength > 0) {
+        planProDjLCutTransition(
+            analysis = analysis,
+            nextAnalysis = nextAnalysis,
+            currentTime = playbackTime,
+            duration = length,
+            nextDuration = nextLength,
+            style = djStyle,
+            advanced = advanced,
+            policyReasons = policy.reasons,
+        )?.let { return it }
     }
 
     // Apple-style Automix: when the listener fixed the phrase length, a

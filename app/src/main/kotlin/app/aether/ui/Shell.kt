@@ -190,10 +190,19 @@ class Actions(
     val automix get() = container.settings.automix
     val djRemixStyle get() = container.settings.djRemixStyle
     val aiDjMode get() = container.settings.aiDjMode
+    val lCutRemix get() = container.settings.lCutRemix
 
     fun setAutomix(on: Boolean) = container.settings.setAutomix(on)
     fun setDjRemixStyle(style: app.aether.automix.DjRemixStyle) = container.settings.setDjRemixStyle(style.key)
     fun setAiDjMode(on: Boolean) = container.settings.setAiDjMode(on)
+    fun setLCutRemix(on: Boolean) = container.settings.setLCutRemix(on)
+
+    /** Triggers an immediate downbeat-locked L-cut transition into the next track. */
+    fun lCutBlendNow() {
+        if (!container.settings.automix.value) container.settings.setAutomix(true)
+        if (!container.settings.lCutRemix.value) container.settings.setLCutRemix(true)
+        playback.mixNow()
+    }
 
     /** Triggers an immediate bar-locked AI DJ transition into the next track. */
     fun mixNow() {
@@ -265,6 +274,7 @@ class Actions(
     fun startAiDjRemix(seed: Track) {
         if (!container.settings.automix.value) container.settings.setAutomix(true)
         if (!container.settings.aiDjMode.value) container.settings.setAiDjMode(true)
+        if (!container.settings.lCutRemix.value) container.settings.setLCutRemix(true)
         val clean = seed.copy(context = null)
         container.scope.launch { container.library.remember(listOf(clean)) }
         playback.play(listOf(clean))
@@ -278,15 +288,20 @@ class Actions(
         keep.note("AI DJ Remix started · building similar BPM set")
     }
 
-    /** Rebuilds the upcoming queue behind the active [seed] using Up Next + Related + BPM/Camelot scoring. */
-    suspend fun rebuildAiDjMixFrom(seed: Track): Int {
+    /** Rebuilds the upcoming queue behind [seed] with BPM/Camelot matches and optionally L-cuts right into it. */
+    suspend fun rebuildAiDjMixFrom(seed: Track, blendAfter: Boolean = false): Int {
         if (!container.settings.automix.value) container.settings.setAutomix(true)
         if (!container.settings.aiDjMode.value) container.settings.setAiDjMode(true)
+        if (!container.settings.lCutRemix.value) container.settings.setLCutRemix(true)
         val clean = seed.copy(context = null)
         val candidates = runCatching { container.fetchAiDjCandidates(clean) }.getOrDefault(emptyList())
         val taste = runCatching { container.fetchTasteHints() }.getOrDefault(app.aether.player.Station.TasteHints())
         if (candidates.isNotEmpty()) {
             playback.replaceUpcomingWithAiDjMix(candidates, taste)
+            if (blendAfter && !playback.state.value.bitPerfect) {
+                kotlinx.coroutines.delay(450L)
+                playback.mixNow()
+            }
         }
         return candidates.distinctBy { it.track.id }.size
     }
