@@ -88,7 +88,7 @@ class SpotifyLibrary(
     /** Fetches every track in [playlistId] page by page, reporting partial progress to [onPage]. */
     suspend fun tracks(
         playlistId: String,
-        onPage: (List<SpotifyTrack>) -> Unit = {},
+        onPage: suspend (List<SpotifyTrack>) -> Unit = {},
     ): List<SpotifyTrack> = withContext(Dispatchers.IO) {
         val collected = mutableListOf<SpotifyTrack>()
         var offset = 0

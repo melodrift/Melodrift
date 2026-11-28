@@ -52,6 +52,7 @@ import app.aether.ui.common.rememberPageListState
 import app.aether.ui.detail.BackLine
 import app.aether.ui.detail.SleeveHead
 import app.aether.ui.folderPreview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,6 +92,7 @@ fun SpotifyPlaylistScreen(
                 }
             }
         }.onFailure { err ->
+            if (err is CancellationException) throw err
             error = err.message ?: "Couldn't load this Spotify playlist."
         }
         loading = false
