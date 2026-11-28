@@ -228,21 +228,7 @@ class AutomixController(
     private val sleepAfterTrack: () -> Boolean = { false },
     /** …and is told when the song it faded out has. */
     private val onSleptAfterTrack: () -> Unit = {},
-    /**
-     * Optional AI API pair-merge planner: evaluates Playing -> Next once analysed and returns
-     * an optimal in-between or outro merge point, bar count & transition FX.
-     */
-    private val requestAiMerge: suspend (
-        current: MediaItem,
-        next: MediaItem,
-        currentPosSec: Double,
-        outDurationSec: Double,
-        inDurationSec: Double,
-        currentAnalysis: TrackAnalysis,
-        nextAnalysis: TrackAnalysis,
-        style: DjRemixStyle,
-        forceRefresh: Boolean,
-    ) -> AiDjMergePlan? = { _, _, _, _, _, _, _, _, _ -> null },
+
 ) {
 
     private enum class Phase {
@@ -406,8 +392,6 @@ class AutomixController(
     private var mixViewJob: Job? = null
 
     /** Pair-merge API curation request tracking (`outId->inId|style|phase`). */
-    private var aiMergeRequestedKey: String = ""
-    private var aiMergeJob: Job? = null
 
     /**
      * The style fields of a [app.aether.automix.TransitionPlan],
@@ -787,7 +771,6 @@ class AutomixController(
     fun start() {
         listenTo(active())
         AutomixState.registerMixNowHandler { scope.launch { triggerMixNow() } }
-        AutomixState.registerReplanHandler { scope.launch { triggerAiMergeReplan() } }
         tickerJob?.cancel()
         tickerJob = scope.launch {
             while (isActive) {
@@ -809,10 +792,6 @@ class AutomixController(
 
     fun release() {
         AutomixState.registerMixNowHandler(null)
-        AutomixState.registerReplanHandler(null)
-        aiMergeJob?.cancel()
-        aiMergeJob = null
-        AutomixState.aiMergePlanning.value = false
         clearForcedMixPlan()
         AutomixState.djTelemetry.value = DjTelemetry()
         tickerJob?.cancel()
@@ -1123,17 +1102,6 @@ class AutomixController(
         val currentPosSec = player.currentPosition.coerceAtLeast(0L) / 1000.0
         val outDurationSec = duration / 1000.0
         val inDurationSec = (nextDuration.takeIf { it > 0L } ?: ((nextAnalysis.duration * 1000).roundToLong())).coerceAtLeast(0L) / 1000.0
-        maybeRequestAiMergePlan(
-            currentItem = currentItem,
-            nextItem = nextItem,
-            currentPosSec = currentPosSec,
-            outDurationSec = outDurationSec,
-            inDurationSec = inDurationSec,
-            currentAnalysis = currentAnalysis,
-            nextAnalysis = nextAnalysis,
-            analysisState = analysisState,
-        )
-
         val hint = AutomixState.aiCueHint.value?.takeIf {
             it.outTrackId == currentItem.mediaId && it.inTrackId == nextItem.mediaId
         }
@@ -3035,135 +3003,6 @@ class AutomixController(
         forcedMixPlan = plan
         if (!player.playWhenReady) player.play()
         considerAutoTransition()
-    }
-
-    /**
-     * Queries the configured OpenAI/Gemini API for the active `(current -> next)` pair so the model
-     * can choose an interior breakdown/drop or outro merge point, bar count, and transition FX.
-     */
-    private fun maybeRequestAiMergePlan(
-        currentItem: MediaItem,
-        nextItem: MediaItem,
-        currentPosSec: Double,
-        outDurationSec: Double,
-        inDurationSec: Double,
-        currentAnalysis: TrackAnalysis,
-        nextAnalysis: TrackAnalysis,
-        analysisState: SmartAnalysis,
-    ) {
-        if (phase != Phase.IDLE || !AutomixState.lCutRemix.value || !AutomixState.aiApiConnected.value) return
-        if (!currentAnalysis.isUsable || !nextAnalysis.isUsable) return
-        val fullReady = analysisState.current == TrackAnalysisState.ANALYSED &&
-            analysisState.next == TrackAnalysisState.ANALYSED
-        val nearFallbackWindow = outDurationSec > 0.0 && (outDurationSec - currentPosSec) <= 35.0
-        if (!fullReady && !nearFallbackWindow) return
-
-        val style = AutomixState.djRemixStyle.value
-        val tier = if (fullReady) "full" else "head"
-        val pairPrefix = "${currentItem.mediaId}->${nextItem.mediaId}|${style.key}"
-        val key = "$pairPrefix|$tier"
-        // If we already got a full-track plan for this pair+style, never downgrade or repeat.
-        if (aiMergeRequestedKey == "$pairPrefix|full" || aiMergeRequestedKey == key) return
-        launchAiMergeJob(
-            key = key,
-            currentItem = currentItem,
-            nextItem = nextItem,
-            currentPosSec = currentPosSec,
-            outDurationSec = outDurationSec,
-            inDurationSec = inDurationSec,
-            currentAnalysis = currentAnalysis,
-            nextAnalysis = nextAnalysis,
-            style = style,
-            forceRefresh = false,
-        )
-    }
-
-    /** On-demand AI API re-planning from the AI DJ Remix console for the active track pair. */
-    fun triggerAiMergeReplan() {
-        val player = active()
-        if (isTransitioning() || bitPerfect() || !player.hasNextMediaItem() || nextIsItself(player)) return
-        val current = player.currentMediaItem ?: return
-        val nextIndex = player.nextMediaItemIndex
-        if (nextIndex == C.INDEX_UNSET) return
-        val next = player.getMediaItemAt(nextIndex)
-        if (current.isVideoOrigin || next.isVideoOrigin) return
-
-        val outAnalysis = analysisFor(current)
-        val inAnalysis = analysisFor(next)
-        val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
-            ?: queuedDurationMs(current).takeIf { it > 0L }
-            ?: (outAnalysis.duration * 1000).roundToLong().coerceAtLeast(180_000L)
-        val nextDurationMs = nextItemDurationMs(nextIndex, next).takeIf { it > 0L }
-            ?: (inAnalysis.duration * 1000).roundToLong().coerceAtLeast(180_000L)
-        val style = AutomixState.djRemixStyle.value
-        val key = "${current.mediaId}->${next.mediaId}|${style.key}|manual"
-        launchAiMergeJob(
-            key = key,
-            currentItem = current,
-            nextItem = next,
-            currentPosSec = player.currentPosition.coerceAtLeast(0L) / 1000.0,
-            outDurationSec = durationMs / 1000.0,
-            inDurationSec = nextDurationMs / 1000.0,
-            currentAnalysis = outAnalysis,
-            nextAnalysis = inAnalysis,
-            style = style,
-            forceRefresh = true,
-        )
-    }
-
-    private fun launchAiMergeJob(
-        key: String,
-        currentItem: MediaItem,
-        nextItem: MediaItem,
-        currentPosSec: Double,
-        outDurationSec: Double,
-        inDurationSec: Double,
-        currentAnalysis: TrackAnalysis,
-        nextAnalysis: TrackAnalysis,
-        style: DjRemixStyle,
-        forceRefresh: Boolean,
-    ) {
-        aiMergeRequestedKey = key
-        aiMergeJob?.cancel()
-        val outId = currentItem.mediaId
-        val inId = nextItem.mediaId
-        aiMergeJob = scope.launch {
-            AutomixState.aiMergePlanning.value = true
-            try {
-                val merge = requestAiMerge(
-                    currentItem,
-                    nextItem,
-                    currentPosSec,
-                    outDurationSec,
-                    inDurationSec,
-                    currentAnalysis,
-                    nextAnalysis,
-                    style,
-                    forceRefresh,
-                ) ?: return@launch
-                val nowPlayer = active()
-                val nowNextIdx = nowPlayer.nextMediaItemIndex
-                val nowNextId = if (nowNextIdx != C.INDEX_UNSET) nowPlayer.getMediaItemAt(nowNextIdx).mediaId else null
-                if (nowPlayer.currentMediaItem?.mediaId == outId && nowNextId == inId) {
-                    AutomixState.aiCueHint.value = AiCueHint(
-                        outTrackId = outId,
-                        inTrackId = inId,
-                        outFrac = merge.outFraction,
-                        inFrac = merge.inFraction,
-                        overlapBars = merge.bars,
-                        fxGesture = merge.fxGesture,
-                        note = merge.note,
-                        sourceLabel = merge.sourceLabel,
-                    )
-                    AutomixState.aiDjNote.value = merge.note.ifBlank {
-                        "${merge.sourceLabel} · ${merge.bars}B ${merge.fxGesture.label}"
-                    }
-                    lastPlanVerdict = ""
-                }
-            } finally {
-                AutomixState.aiMergePlanning.value = false
-            }
-        }
     }
 
     /**

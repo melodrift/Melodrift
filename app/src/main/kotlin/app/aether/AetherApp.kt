@@ -35,22 +35,12 @@ import app.aether.core.data.EqualiserStore
 import app.aether.core.model.EqProfile
 import app.aether.core.data.PlaylistSnapshots
 import app.aether.player.PlaybackEnvironment
-import app.aether.automix.AiApiCheckResult
-import app.aether.automix.AiApiProvider
-import app.aether.automix.AiDjAdvisorCodec
-import app.aether.automix.DjRemixStyle
-import app.aether.core.data.AiApiAccount
-import app.aether.player.AiCueHint
-import app.aether.player.AutomixState
 import app.aether.player.Station
 import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withTimeoutOrNull
 import app.aether.sources.youtube.YouTubeSource
 import app.aether.sources.youtube.YouTubeStreamResolver
@@ -126,10 +116,6 @@ class Container(app: Application) {
         onUnauthorized = spotifyToken::invalidate,
     )
 
-    /** Optional external AI API key (Gemini / OpenAI) sealed in Keystore for AI DJ track curation. */
-    val aiApiAccount = AiApiAccount(app)
-    val aiDjApiClient = AiDjApiClient(http, aiApiAccount, settings)
-
     private val language = { Locale.getDefault().language.ifBlank { "en" } }
     private val region = { Locale.getDefault().country.takeIf { it.length == 2 } ?: "US" }
     val youtube = YouTubeSource(
@@ -198,12 +184,12 @@ class Container(app: Application) {
     val losslessOutput = LosslessOutput.also { it.init(app) }
 
     private class CachedCandidates(val items: List<Station.RecommendationCandidate>, val atMs: Long)
-    private val aiDjCandidateCache = ConcurrentHashMap<String, CachedCandidates>()
+    private val stationCandidateCache = ConcurrentHashMap<String, CachedCandidates>()
 
-    /** Collects YTM Up Next and Related tracks with session caching and fast timeouts for instant AI remixing. */
-    suspend fun fetchAiDjCandidates(track: Track): List<Station.RecommendationCandidate> {
+    /** Collects YTM Up Next and Related tracks with session caching and fast timeouts for station playback. */
+    suspend fun stationCandidates(track: Track): List<Station.RecommendationCandidate> {
         val cacheKey = track.id.value
-        aiDjCandidateCache[cacheKey]?.takeIf { System.currentTimeMillis() - it.atMs < 10 * 60_000L }?.let {
+        stationCandidateCache[cacheKey]?.takeIf { System.currentTimeMillis() - it.atMs < 10 * 60_000L }?.let {
             return it.items
         }
         val source = sources.of(track.id) ?: return emptyList()
@@ -225,52 +211,12 @@ class Container(app: Application) {
             Station.RecommendationCandidate(track = t, fromUpNext = false, fromRelated = true, similarityRank = idx)
         }
         if (combined.isNotEmpty()) {
-            if (aiDjCandidateCache.size > 64) aiDjCandidateCache.clear()
-            aiDjCandidateCache[cacheKey] = CachedCandidates(combined, System.currentTimeMillis())
+            if (stationCandidateCache.size > 64) stationCandidateCache.clear()
+            stationCandidateCache[cacheKey] = CachedCandidates(combined, System.currentTimeMillis())
         }
         return combined
     }
 
-    fun isAiApiConfigured(): Boolean = AiDjAdvisorCodec.isConfigured(
-        apiKey = aiApiAccount.apiKey.value,
-        selected = AiApiProvider.fromKey(settings.aiApiProvider.value),
-        customEndpoint = settings.aiApiEndpoint.value,
-    )
-
-    /** Optionally refines candidate ordering & L-cut phrase hints using the configured Gemini or OpenAI-compatible API. */
-    suspend fun curatedAiDjOrder(
-        current: Track,
-        candidates: List<Station.RecommendationCandidate>,
-        style: DjRemixStyle = DjRemixStyle.fromKey(settings.djRemixStyle.value),
-    ): List<Station.RecommendationCandidate> {
-        if (!isAiApiConfigured() || candidates.isEmpty()) {
-            AutomixState.aiDjNote.value = null
-            return candidates
-        }
-        val unique = candidates.distinctBy { it.track.id }
-        val advice = aiDjApiClient.advise(current, unique, style) ?: return candidates
-        val firstPick = advice.orderedIndices.firstOrNull()?.let { unique.getOrNull(it) }
-        if (firstPick != null) {
-            AutomixState.aiDjNote.value = advice.note.ifBlank { "${advice.sourceLabel} · ${advice.fxGesture.label}" }
-            AutomixState.aiCueHint.value = AiCueHint(
-                outTrackId = current.id.value,
-                inTrackId = firstPick.track.id.value,
-                outFrac = advice.outCueFraction,
-                inFrac = advice.inCueFraction,
-                fxGesture = advice.fxGesture,
-                note = advice.note,
-                sourceLabel = advice.sourceLabel,
-            )
-        }
-        val chosenSet = advice.orderedIndices.toHashSet()
-        val prioritized = advice.orderedIndices.mapNotNull { unique.getOrNull(it) }
-        val rest = unique.filterIndexed { idx, _ -> idx !in chosenSet }
-        return (prioritized + rest).mapIndexed { rank, item ->
-            item.copy(similarityRank = rank, fromUpNext = item.fromUpNext || rank < prioritized.size)
-        }
-    }
-
-    /** Captures listener affinity signals (likes and recent artists) for smarter recommendations. */
     suspend fun fetchTasteHints(): Station.TasteHints {
         val liked = runCatching { library.liked.first().take(40) }.getOrDefault(emptyList())
         val recent = runCatching { library.recent(20).first() }.getOrDefault(emptyList())
@@ -306,28 +252,6 @@ class Container(app: Application) {
     }
 
     init {
-        scope.launch {
-            combine(
-                aiApiAccount.apiKey,
-                settings.aiApiProvider,
-                settings.aiApiModel,
-                settings.aiApiEndpoint,
-            ) { key, rawProvider, _, endpoint ->
-                val selected = AiApiProvider.fromKey(rawProvider)
-                val configured = AiDjAdvisorCodec.isConfigured(key, selected, endpoint)
-                val effective = if (configured) {
-                    AiDjAdvisorCodec.detectProvider(key.orEmpty(), selected, endpoint)
-                } else {
-                    selected
-                }
-                configured to effective
-            }.collect { (configured, effective) ->
-                AutomixState.aiApiConnected.value = configured
-                AutomixState.aiApiProvider.value = effective
-                AutomixState.aiApiCheck.value = AiApiCheckResult()
-                aiDjApiClient.clearCache()
-            }
-        }
         // The listener's own sources, reconnected by their addresses, and again until each answers.
         reconnectAddons()
         scope.launch { online.now.collect { up -> if (up) reconnectAddons() } }
@@ -517,58 +441,17 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
     override val http: OkHttpClient get() = container.http
     override val equaliser: StateFlow<EqProfile?> get() = container.equaliser.shaping
     override val crossfadeSeconds: StateFlow<Int> get() = container.settings.crossfade
-    override val automix: StateFlow<Boolean> get() = container.settings.automix
-    override val djRemixStyle: StateFlow<DjRemixStyle> by lazy {
-        container.settings.djRemixStyle
-            .map(DjRemixStyle::fromKey)
-            .stateIn(container.scope, SharingStarted.Eagerly, DjRemixStyle.fromKey(container.settings.djRemixStyle.value))
-    }
-    override val aiDjMode: StateFlow<Boolean> get() = container.settings.aiDjMode
-    override val lCutRemix: StateFlow<Boolean> get() = container.settings.lCutRemix
     override val replayGain: StateFlow<Int> get() = container.settings.replayGain
     override val bitPerfect: StateFlow<Boolean> get() = container.settings.bitPerfect
     override suspend fun suggestionsAfter(track: Track): List<Track> =
         aiDjSuggestionsAfter(track).map { it.track }.distinctBy { it.id }
 
     override suspend fun aiDjSuggestionsAfter(track: Track): List<Station.RecommendationCandidate> =
-        container.fetchAiDjCandidates(track)
+        container.stationCandidates(track)
 
     override suspend fun tasteHints(): Station.TasteHints =
         container.fetchTasteHints()
 
-    override fun prewarmRecommendations(track: Track) {
-        container.scope.launch {
-            val candidates = runCatching { container.fetchAiDjCandidates(track) }.getOrDefault(emptyList())
-            if (candidates.isNotEmpty() && container.isAiApiConfigured()) {
-                runCatching { container.curatedAiDjOrder(track, candidates) }
-            }
-        }
-    }
-
-    override suspend fun planDjMerge(
-        current: Track,
-        next: Track,
-        currentPosSec: Double,
-        outDurationSec: Double,
-        inDurationSec: Double,
-        currentAnalysis: app.aether.automix.TrackAnalysis,
-        nextAnalysis: app.aether.automix.TrackAnalysis,
-        style: DjRemixStyle,
-        forceRefresh: Boolean,
-    ): app.aether.automix.AiDjMergePlan? {
-        if (!container.isAiApiConfigured()) return null
-        return container.aiDjApiClient.planDjMerge(
-            current = current,
-            next = next,
-            currentPosSec = currentPosSec,
-            outDurationSec = outDurationSec,
-            inDurationSec = inDurationSec,
-            currentAnalysis = currentAnalysis,
-            nextAnalysis = nextAnalysis,
-            style = style,
-            forceRefresh = forceRefresh,
-        )
-    }
     override val lateCopies: kotlinx.coroutines.flow.Flow<MediaId> get() = container.sources.lateCopies
     override fun lateCopy(id: MediaId): Stream? = container.sources.lateCopy(id)
     override fun hearingCopy(id: MediaId, hearing: Boolean) = if (hearing) container.sources.hearing(id) else container.sources.notHearing(id)

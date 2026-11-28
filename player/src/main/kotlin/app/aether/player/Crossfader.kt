@@ -152,9 +152,9 @@ internal class Crossfader(
 
     /** Look, while music plays, for the moment to start. */
     private fun watch() {
-        if ((seconds <= 0 && !carrying) || watcher?.isActive == true) return
+        if ((seconds <= 0 && manualSeconds == 0 && !carrying) || watcher?.isActive == true) return
         watcher = scope.launch {
-            while (isActive && (seconds > 0 || carrying)) {
+            while (isActive && (seconds > 0 || manualSeconds > 0 || carrying)) {
                 tick()
                 delay(if (phase == Phase.IDLE || phase == Phase.LEVEL || phase == Phase.CARRYING) TICK_MS else FAST_TICK_MS)
             }
@@ -182,6 +182,8 @@ internal class Crossfader(
                 if (blocked() || h.playerError != null) return stop()
                 val remaining = remainingMs() ?: return stop()
                 if (main.currentMediaItemIndex != levellingIndex) return stop()
+                if (manualSeconds > 0 && (SystemClock.elapsedRealtime() > manualDeadline ||
+                    levellingIndex + 1 >= main.mediaItemCount || main.getMediaItemAt(levellingIndex + 1) != manualTarget)) return stop()
                 if (h.isPlaying) {
                     val drift = h.currentPosition - main.currentPosition
                     if (abs(drift) <= CrossfadeRules.IN_STEP_MS) {
@@ -193,6 +195,7 @@ internal class Crossfader(
                     }
                 }
                 when {
+                    phase == Phase.LEVEL && manualSeconds > 0 -> beginFade(minOf(remaining, manualSeconds * 1_000L))
                     phase == Phase.LEVEL && remaining <= seconds * 1_000L -> beginFade(remaining)
                     // Couldn't get level in time: the songs just follow each other.
                     remaining < MIN_FADE_MS -> stop()
@@ -230,6 +233,22 @@ internal class Crossfader(
         return CrossfadeRules.applies(seconds, current, songAt(next), repeatOne = main.repeatMode == Player.REPEAT_MODE_ONE)
     }
 
+    private var manualSeconds = 0
+    private var manualTarget: androidx.media3.common.MediaItem? = null
+    private var manualDeadline = 0L
+
+    fun blendNext(duration: Int): Boolean {
+        val next = main.currentMediaItemIndex + 1
+        if (duration !in 1..30 || busy || blocked() || !main.isPlaying || next !in 0 until main.mediaItemCount) return false
+        if ((remainingMs() ?: 0L) < MIN_FADE_MS) return false
+        manualSeconds = duration
+        manualTarget = main.getMediaItemAt(next)
+        manualDeadline = SystemClock.elapsedRealtime() + 8_000
+        startLevelling()
+        watch()
+        return true
+    }
+
     private fun startLevelling() {
         val item = main.currentMediaItem ?: return
         val h = helper ?: newHelper().also { helper = it }
@@ -254,13 +273,15 @@ internal class Crossfader(
         phase = Phase.FADING
         movingOn = true
         try {
-            main.seekToNextMediaItem()
+            if (manualSeconds > 0) main.seekTo(levellingIndex + 1, 0L) else main.seekToNextMediaItem()
         } finally {
             movingOn = false
         }
     }
 
     private fun finish() {
+        manualSeconds = 0
+        manualTarget = null
         helper?.let {
             it.playWhenReady = false
             it.stop()

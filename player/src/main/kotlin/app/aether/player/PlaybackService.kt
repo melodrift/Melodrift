@@ -106,10 +106,10 @@ interface PlaybackEnvironment {
     val djRemixStyle: StateFlow<app.aether.automix.DjRemixStyle> get() = DefaultDjRemixStyle
 
     /** Whether BPM & harmonic queue optimization runs when continuous play extends the queue. */
-    val aiDjMode: StateFlow<Boolean> get() = AiDjOn
+    val aiDjMode: StateFlow<Boolean> get() = AutomixOff
 
     /** Whether whole-song best-match L-cut blending is enabled. */
-    val lCutRemix: StateFlow<Boolean> get() = AiDjOn
+    val lCutRemix: StateFlow<Boolean> get() = AutomixOff
 
     /** ReplayGain (Gramophone's): 0 off, 1 by song, 2 by album. */
     val replayGain: StateFlow<Int> get() = ReplayGainOff
@@ -131,22 +131,6 @@ interface PlaybackEnvironment {
 
     /** Pre-warms AI DJ recommendations / analysis caches right when [track] begins playing. */
     fun prewarmRecommendations(track: Track) {}
-
-    /**
-     * Asks the configured OpenAI/Gemini API to plan where & how [current] merges into [next]
-     * based on both tracks' BPM, key, vocal gaps, and phrase anchors.
-     */
-    suspend fun planDjMerge(
-        current: Track,
-        next: Track,
-        currentPosSec: Double,
-        outDurationSec: Double,
-        inDurationSec: Double,
-        currentAnalysis: app.aether.automix.TrackAnalysis,
-        nextAnalysis: app.aether.automix.TrackAnalysis,
-        style: app.aether.automix.DjRemixStyle,
-        forceRefresh: Boolean = false,
-    ): app.aether.automix.AiDjMergePlan? = null
 
     /** A song's id, each time a copy of it from one of the listener's sources turns up after it began. */
     val lateCopies: Flow<MediaId> get() = emptyFlow()
@@ -287,6 +271,7 @@ class PlaybackService : MediaLibraryService() {
             onCarryEnded = ::onCarryEnded,
             soundAlignment = { SoundAlignment(active.meter, helperMeter) },
         )
+        ManualBlend.start = crossfader::blendNext
         startAutomix()
         watchSleepTimer()
         // The player's notification wears AETHER's mark in the status bar, not Media3's play symbol.
@@ -437,6 +422,7 @@ class PlaybackService : MediaLibraryService() {
         cast.release()
         automix.release()
         analyzer.release()
+        ManualBlend.start = null
         crossfader.release()
         session?.release()
         session = null
@@ -531,31 +517,6 @@ class PlaybackService : MediaLibraryService() {
             // The sleep timer due at this song's end: Automix fades it out instead of mixing (BitChord's).
             sleepAfterTrack = { SleepTimer.afterTrack.value },
             onSleptAfterTrack = { SleepTimer.cancel() },
-            requestAiMerge = { outItem, inItem, posSec, outDur, inDur, outAna, inAna, style, force ->
-                val outTrack = outItem.toTrack() ?: Track(
-                    id = MediaId(outItem.mediaId),
-                    title = outItem.mediaMetadata.title?.toString().orEmpty(),
-                    artists = listOf(app.aether.core.model.ArtistRef(outItem.mediaMetadata.artist?.toString().orEmpty())),
-                    durationMs = (outDur * 1000).toLong(),
-                )
-                val inTrack = inItem.toTrack() ?: Track(
-                    id = MediaId(inItem.mediaId),
-                    title = inItem.mediaMetadata.title?.toString().orEmpty(),
-                    artists = listOf(app.aether.core.model.ArtistRef(inItem.mediaMetadata.artist?.toString().orEmpty())),
-                    durationMs = (inDur * 1000).toLong(),
-                )
-                env.planDjMerge(
-                    current = outTrack,
-                    next = inTrack,
-                    currentPosSec = posSec,
-                    outDurationSec = outDur,
-                    inDurationSec = inDur,
-                    currentAnalysis = outAna,
-                    nextAnalysis = inAna,
-                    style = style,
-                    forceRefresh = force,
-                )
-            },
         )
         automix.start()
     }

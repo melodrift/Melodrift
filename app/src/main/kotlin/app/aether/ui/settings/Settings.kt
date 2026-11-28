@@ -71,10 +71,7 @@ import app.aether.core.data.SpotifyAccount
 import app.aether.core.model.Outcome
 import app.aether.core.model.SourceError
 import app.aether.sources.addon.AddonSource
-import app.aether.ui.common.AiApiConfigDialogs
-import app.aether.ui.common.AiApiConfigSection
 import app.aether.ui.common.NameDialog
-import app.aether.ui.common.rememberAiApiEditorState
 
 /**
  * Settings, set like the back pages of a magazine rather than a form: numbered heads in spaced
@@ -111,10 +108,6 @@ fun SettingsScreen() {
     val artistArt by settings.artistArt.collectAsStateWithLifecycle()
     val lyricsStyle by settings.lyricsStyle.collectAsStateWithLifecycle()
     val crossfade by settings.crossfade.collectAsStateWithLifecycle()
-    val automix by settings.automix.collectAsStateWithLifecycle()
-    val djStyleKey by settings.djRemixStyle.collectAsStateWithLifecycle()
-    val aiDjMode by settings.aiDjMode.collectAsStateWithLifecycle()
-    val lCutRemix by settings.lCutRemix.collectAsStateWithLifecycle()
     val replayGain by settings.replayGain.collectAsStateWithLifecycle()
     val bitPerfect by settings.bitPerfect.collectAsStateWithLifecycle()
     val fullScreen by settings.fullScreen.collectAsStateWithLifecycle()
@@ -136,7 +129,6 @@ fun SettingsScreen() {
     val session by container.account.cookies.collectAsStateWithLifecycle()
     val spotifySession by container.spotifyAccount.cookies.collectAsStateWithLifecycle()
     var pastingSpotifyCookie by remember { mutableStateOf(false) }
-    val aiApiEditor = rememberAiApiEditorState()
     val sources by container.sources.added.collectAsStateWithLifecycle()
     val addresses by container.settings.addons.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
@@ -280,30 +272,6 @@ fun SettingsScreen() {
                     selected = CrossfadeRules.Choices.indexOf(crossfade).coerceAtLeast(0),
                     onSelect = { settings.setCrossfade(CrossfadeRules.Choices[it]) },
                 )
-                Toggle(
-                    "Automix",
-                    "Each song is listened to first, on the phone: its tempo, beats and bars, its phrases, its key, where the voice is. Then one runs into the next as a DJ would: on the bar, the next song's tempo matched to this one's, the bass handed over, a filter or an echo where it suits, and long only between keys that sit together. A pair that can't be mixed crossfades instead, for the length above or six seconds when that's off. To be measured a song is fetched whole, the next one while this one plays, and then played from what was fetched. Never between an album's songs that run into each other, nor while a DAC plays bit-perfect.",
-                    automix,
-                ) { settings.setAutomix(!automix) }
-                val styleEntries = app.aether.automix.DjRemixStyle.entries
-                Choice(
-                    title = "AI DJ style",
-                    detail = "How AURA blends one song into the next: Adaptive AI balances beatmatching, loop mixes and vocal-safe EQ swaps; Club Loop holds extended 16-bar beat blends; Harmonic Flow prioritizes matching Camelot keys and smooth melodic sweeps.",
-                    options = styleEntries.map { it.label },
-                    selected = styleEntries.indexOfFirst { it.key == djStyleKey }.coerceAtLeast(0),
-                    onSelect = { settings.setDjRemixStyle(styleEntries[it].key) },
-                )
-                Toggle(
-                    "AI DJ queue & recommendations",
-                    "Match continuous play recommendations to your taste, related discovery shelves, and compatible BPM and Camelot keys.",
-                    aiDjMode,
-                ) { settings.setAiDjMode(!aiDjMode) }
-                Toggle(
-                    "L-cut best-match blending",
-                    "Find the cleanest phrase match anywhere in both songs and glide between them using S-curve faders and filter sweeps instead of sudden cuts.",
-                    lCutRemix,
-                ) { settings.setLCutRemix(!lCutRemix) }
-                AiApiConfigSection(aiApiEditor, compact = false, onNote = notes::note)
                 Choice(
                     title = "ReplayGain",
                     detail = "Every song brought to one loudness by the levels its file carries (ReplayGain, or Apple's Sound Check), never louder than its own peaks allow. By album, an album's quiet songs stay quiet. Songs without those levels play as they are.",
@@ -529,7 +497,6 @@ fun SettingsScreen() {
         },
         onDismiss = { pastingSpotifyCookie = false },
     )
-    AiApiConfigDialogs(aiApiEditor, onNote = notes::note)
     if (adding) NameDialog("Source address", "https://", onDone = { typed ->
         adding = false
         val address = typed.trim()

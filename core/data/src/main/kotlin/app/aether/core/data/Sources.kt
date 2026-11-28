@@ -400,55 +400,6 @@ class Settings(context: Context) {
     val crossfade: StateFlow<Int> = _crossfade.asStateFlow()
     fun setCrossfade(seconds: Int) { prefs.edit().putInt(CROSSFADE, seconds).apply(); _crossfade.value = seconds }
 
-    private val _automix = flag(AUTOMIX, true)
-    /**
-     * Automix (BitChord's): each song measured (tempo, beats, phrases, key, voices) and run into the
-     * next as a DJ would, in time and in key where they allow, a crossfade where they don't.
-     */
-    val automix: StateFlow<Boolean> = _automix.asStateFlow()
-    fun setAutomix(on: Boolean) = set(AUTOMIX, on, _automix)
-
-    private val _djRemixStyle = MutableStateFlow(prefs.getString(DJ_REMIX_STYLE, "adaptive") ?: "adaptive")
-    /** AI DJ transition profile ("adaptive", "club", "harmonic"). */
-    val djRemixStyle: StateFlow<String> = _djRemixStyle.asStateFlow()
-    fun setDjRemixStyle(style: String) { prefs.edit().putString(DJ_REMIX_STYLE, style).apply(); _djRemixStyle.value = style }
-
-    private val _aiDjMode = flag(AI_DJ_MODE, true)
-    /** Harmonic & BPM-aware queue recommendations and ordering when automix is on. */
-    val aiDjMode: StateFlow<Boolean> = _aiDjMode.asStateFlow()
-    fun setAiDjMode(on: Boolean) = set(AI_DJ_MODE, on, _aiDjMode)
-
-    private val _lCutRemix = flag(L_CUT_REMIX, true)
-    /** Whole-song best-match phrase finding and silky L-cut fader/filter blending. */
-    val lCutRemix: StateFlow<Boolean> = _lCutRemix.asStateFlow()
-    fun setLCutRemix(on: Boolean) = set(L_CUT_REMIX, on, _lCutRemix)
-
-    private val _aiApiProvider = MutableStateFlow(prefs.getString(AI_API_PROVIDER, "auto") ?: "auto")
-    /** External AI curator provider (`auto`, `gemini`, `openai`). */
-    val aiApiProvider: StateFlow<String> = _aiApiProvider.asStateFlow()
-    fun setAiApiProvider(value: String) {
-        prefs.edit().putString(AI_API_PROVIDER, value).apply()
-        _aiApiProvider.value = value
-    }
-
-    private val _aiApiModel = MutableStateFlow(prefs.getString(AI_API_MODEL, "") ?: "")
-    /** Optional model override (`gemini-2.5-flash`, `gpt-4o-mini`, etc.). Blank uses provider default. */
-    val aiApiModel: StateFlow<String> = _aiApiModel.asStateFlow()
-    fun setAiApiModel(value: String) {
-        val clean = value.trim()
-        prefs.edit().putString(AI_API_MODEL, clean).apply()
-        _aiApiModel.value = clean
-    }
-
-    private val _aiApiEndpoint = MutableStateFlow(prefs.getString(AI_API_ENDPOINT, "") ?: "")
-    /** Optional custom OpenAI-compatible chat completions URL (Groq, OpenRouter, local). */
-    val aiApiEndpoint: StateFlow<String> = _aiApiEndpoint.asStateFlow()
-    fun setAiApiEndpoint(value: String) {
-        val clean = value.trim()
-        prefs.edit().putString(AI_API_ENDPOINT, clean).apply()
-        _aiApiEndpoint.value = clean
-    }
-
     private val _replayGain = MutableStateFlow(prefs.getInt(REPLAY_GAIN, 1))
     /**
      * ReplayGain (Gramophone's): each song brought to one loudness by the levels its own file carries.

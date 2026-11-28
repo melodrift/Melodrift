@@ -1,8 +1,6 @@
 package app.aether.player
 
 import app.aether.automix.AutomixPerformanceMode
-import app.aether.automix.AiApiCheckResult
-import app.aether.automix.AiApiProvider
 import app.aether.automix.DjFxGesture
 import app.aether.automix.DjRemixStyle
 import app.aether.automix.DjTelemetry
@@ -134,11 +132,6 @@ object AutomixState {
     /** Whether whole-song best-match L-cut remixing is active. */
     val lCutRemix = MutableStateFlow(true)
 
-    /** Active optional AI API status / provider label for UI telemetry. */
-    val aiApiProvider = MutableStateFlow(AiApiProvider.AUTO)
-    val aiApiConnected = MutableStateFlow(false)
-    val aiApiCheck = MutableStateFlow(AiApiCheckResult())
-    val aiMergePlanning = MutableStateFlow(false)
     val aiDjNote = MutableStateFlow<String?>(null)
     val aiCueHint = MutableStateFlow<AiCueHint?>(null)
 
@@ -150,9 +143,6 @@ object AutomixState {
 
     @Volatile
     private var mixNowHandler: (() -> Unit)? = null
-
-    @Volatile
-    private var replanHandler: (() -> Unit)? = null
 
     fun registerAnalysisLookup(lookup: ((String) -> TrackAnalysis?)?) {
         analysisLookup = lookup
@@ -168,13 +158,7 @@ object AutomixState {
         mixNowHandler?.invoke()
     }
 
-    fun registerReplanHandler(handler: (() -> Unit)?) {
-        replanHandler = handler
-    }
 
-    fun requestAiMergeReplan() {
-        replanHandler?.invoke()
-    }
 }
 
 /**
