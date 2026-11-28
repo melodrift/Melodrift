@@ -58,9 +58,9 @@ jobs:
             :core:transfer:test \
             :core:automix:test \
             :ytmusic:test \
-            :core:designsystem:testReleaseUnitTest \
-            :player:testReleaseUnitTest \
-            :app:testReleaseUnitTest \
+            :core:designsystem:testDebugUnitTest \
+            :player:testDebugUnitTest \
+            :app:testDebugUnitTest \
             --no-daemon --stacktrace
 
       - name: Assemble unsigned release APK
