@@ -1,0 +1,27 @@
+# Secrets & local signing keys (NEVER commit)
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+.kspass
+.keypass
+
+# Local workspace, decoded resources, and APK artifacts
+input/
+decoded/
+build/
+outputs/
+framework/
+tools/
+*.apk
+*.apks
+*.apkm
+*.xapk
+*.idsig
+
+# Python & OS artifacts
+__pycache__/
+*.py[cod]
+.DS_Store
