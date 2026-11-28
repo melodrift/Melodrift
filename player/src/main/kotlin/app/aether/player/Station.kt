@@ -23,7 +23,7 @@ import kotlin.math.abs
  *  - A radio leans hard on the seed's own artist. Capping how many songs any one artist contributes
  *    keeps a station from turning into a single artist's discography.
  */
-internal object Station {
+object Station {
 
     /** No more than this many songs by one artist in a single batch. */
     const val PER_ARTIST_LIMIT = 2

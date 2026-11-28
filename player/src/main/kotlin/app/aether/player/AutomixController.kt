@@ -2955,7 +2955,7 @@ class AutomixController(
         val nextIndex = player.nextMediaItemIndex
         val next = if (nextIndex == C.INDEX_UNSET) null else player.getMediaItemAt(nextIndex)
         val a = analysisFor(current)
-        val b = next?.let(::analysisFor)
+        val b = next?.let { analysisFor(it) }
         val plan = lastSmartPlan?.takeIf { !it.blocked }
         val activeLoop = loopSession?.plan ?: loopPlanned
 
