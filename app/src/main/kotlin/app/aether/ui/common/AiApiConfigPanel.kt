@@ -29,7 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.aether.AetherContainer
+import app.aether.Container
 import app.aether.automix.AiApiCheckResult
 import app.aether.automix.AiApiCheckState
 import app.aether.automix.AiApiProvider
@@ -57,7 +57,7 @@ internal class AiApiEditorState {
     var editingField by mutableStateOf<AiApiDialogField?>(null)
 
     fun runCheck(
-        container: AetherContainer,
+        container: Container,
         scope: CoroutineScope,
         onNote: (String) -> Unit,
     ) {
@@ -75,7 +75,7 @@ internal class AiApiEditorState {
     }
 
     fun applyPreset(
-        container: AetherContainer,
+        container: Container,
         preset: OpenAiPreset,
         onNote: (String) -> Unit,
     ) {
