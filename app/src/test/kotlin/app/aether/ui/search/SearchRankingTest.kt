@@ -5,7 +5,7 @@ import app.aether.core.model.ArtistRef
 import app.aether.core.model.MediaId
 import app.aether.core.model.MediaKind
 import app.aether.core.model.Track
-import kotlin.test.Test
+import org.junit.Test
 import kotlin.test.assertEquals
 
 class SearchRankingTest {
