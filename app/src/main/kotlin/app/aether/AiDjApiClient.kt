@@ -67,7 +67,7 @@ class AiDjApiClient(
             artist = current.artists.joinToString(", ") { it.name },
             bpm = currentAnalysis?.bpm?.takeIf { it > 0.0 },
             key = currentAnalysis?.key.orEmpty(),
-            durationSec = (current.durationMs / 1000L).toInt().coerceAtLeast(0),
+            durationSec = ((current.durationMs ?: 0L) / 1000L).toInt().coerceAtLeast(0),
         )
         val briefList = unique.mapIndexed { idx, c ->
             val a = AutomixState.cachedAnalysis(c.track.id.value)
@@ -78,7 +78,7 @@ class AiDjApiClient(
                 artist = c.track.artists.joinToString(", ") { it.name },
                 bpm = a?.bpm?.takeIf { it > 0.0 },
                 key = a?.key.orEmpty(),
-                durationSec = (c.track.durationMs / 1000L).toInt().coerceAtLeast(0),
+                durationSec = ((c.track.durationMs ?: 0L) / 1000L).toInt().coerceAtLeast(0),
             )
         }
 

@@ -331,7 +331,8 @@ fun SettingsScreen() {
                         if (aiApiKey != null) "Edit" else "Set Key",
                         small = true,
                         lit = aiApiKey != null,
-                    ) { editingAiApiKey = true }
+                        onClick = { editingAiApiKey = true },
+                    )
                 }
                 Rule()
                 if (aiApiKey != null) {
@@ -342,7 +343,7 @@ fun SettingsScreen() {
                             Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(16.dp))
-                        GlassPill("Model", small = true) { editingAiModel = true }
+                        GlassPill("Model", small = true, onClick = { editingAiModel = true })
                     }
                     Rule()
                     Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -352,7 +353,7 @@ fun SettingsScreen() {
                             Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(16.dp))
-                        GlassPill("URL", small = true) { editingAiEndpoint = true }
+                        GlassPill("URL", small = true, onClick = { editingAiEndpoint = true })
                     }
                     Rule()
                 }
