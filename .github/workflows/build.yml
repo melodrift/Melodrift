@@ -20,17 +20,29 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Android 37 platform, NDK 28.2, and CMake 3.22.1
+      - name: Inspect and install Android SDK packages
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" \
+          echo "=== Available Android 36/37, NDK 28, CMake packages ==="
+          "$SDKMANAGER" --list --channel=3 | grep -E "platforms;android-3[67]|platforms;android-[A-Z]|build-tools;3[67]|ndk;28|cmake;3\.22" || true
+          PLAT=$("$SDKMANAGER" --list --channel=3 | awk -F'|' '/platforms;android-37/{gsub(/ /,"",$1); print $1}' | tail -n 1)
+          if [ -z "$PLAT" ]; then
+            PLAT=$("$SDKMANAGER" --list --channel=3 | awk -F'|' '/platforms;android-/{gsub(/ /,"",$1); print $1}' | grep -v 'ext' | sort -V | tail -n 1)
+          fi
+          BT=$("$SDKMANAGER" --list --channel=3 | awk -F'|' '/build-tools;37\./{gsub(/ /,"",$1); print $1}' | sort -V | tail -n 1)
+          if [ -z "$BT" ]; then
+            BT=$("$SDKMANAGER" --list --channel=3 | awk -F'|' '/build-tools;/{gsub(/ /,"",$1); print $1}' | sort -V | tail -n 1)
+          fi
+          echo "Selected platform=$PLAT build-tools=$BT"
+          yes | "$SDKMANAGER" --licenses --channel=3 > /dev/null || true
+          "$SDKMANAGER" --channel=3 \
             "platform-tools" \
-            "platforms;android-37" \
-            "build-tools;37.0.0" \
+            "$PLAT" \
+            "$BT" \
             "ndk;28.2.13676358" \
             "cmake;3.22.1"
 
