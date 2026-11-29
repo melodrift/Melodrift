@@ -98,17 +98,15 @@ data class TrackAnalysis(
     val vocalProbability: Double = 0.0,
 
     /**
-     * Beat This!'s grid over the opening (what the track is mixed *in* on) and
-     * over its last minute (what it is mixed *out* on), kept apart. One grid
-     * cannot fit both: a breakdown that comes back half a beat off breaks any
-     * single fit. Null where the model found too few beats there.
+     * Beat grid over the opening (what the track is mixed *in* on) and
+     * over its last minute (what it is mixed *out* on), derived from the
+     * deterministic C++ DSP tempo & beat-grid analysis.
      */
     val headBeats: BeatSide? = null,
     val tailBeats: BeatSide? = null,
     /**
-     * The open-unmix model's own output over each window it ran on, unresampled.
-     * Unlike [vocalActivityMask] this says where nothing was measured, which is
-     * what a loop must not be cut from. See [LoopMix.maskStats].
+     * Vocal activity curve over measured windows on the [VOCAL_ACTIVE_THRESHOLD] scale,
+     * derived from the C++ DSP spectral vocal heuristic. See [LoopMix.maskStats].
      */
     val vocalWindows: List<CurveWindow> = emptyList(),
     /**

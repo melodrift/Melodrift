@@ -109,10 +109,8 @@ struct AnalysisResult {
   std::vector<EnergyPoint> low_energy_curve;
   std::vector<EnergyPoint> mid_energy_curve;
   std::vector<EnergyPoint> high_energy_curve;
-  // A DSP heuristic (spectral band ratios + flatness, see AnalyzeKeyAndTimbre
-  // in audio_analysis.cpp), not a trained classifier's output. Good enough to
-  // gate vocal-clash avoidance in the transition planner; a future ML pass
-  // (open-unmix) can replace it without changing what reads it.
+  // Deterministic DSP heuristic (spectral band ratios + flatness, see AnalyzeKeyAndTimbre
+  // in audio_analysis.cpp) used by the transition policy to avoid vocal clashes.
   std::vector<double> vocal_activity_mask;
   std::vector<MixCuePoint> mix_in_candidates;
   std::vector<MixCuePoint> mix_out_candidates;

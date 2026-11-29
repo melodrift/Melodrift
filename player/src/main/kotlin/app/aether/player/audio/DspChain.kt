@@ -12,15 +12,16 @@ import app.aether.player.EqualiserProcessor
 import app.aether.player.automix.AudioBlock
 import app.aether.player.automix.FloatAudioProcessor
 import app.aether.player.automix.TransitionFilterProcessor
+import app.aether.player.dj.DjIsolatorProcessor
 
 /**
  * AETHER's processors in their sequence, on [PrecisionAudioSink]'s float blocks:
  *
- * AudioBlock(Float32) -> equaliser -> Automix's filters, echo and blend trim -> ReplayGain -> meter
+ * AudioBlock(Float32) -> equaliser -> DJ 3-band isolator -> Automix/DJ filters, echo and blend trim -> ReplayGain -> meter
  *
- * BitChord's order: the listener's equaliser before the transition, which belongs to one handoff and
- * has the last word on it; levelling after both, per sink on purpose, so each side of a blend is
- * levelled for its own song. The meter last, so it hears what's heard.
+ * BitChord's order: the listener's equaliser before deck isolator & transition, which belongs to one
+ * handoff and has the last word on it; levelling after, per sink on purpose, so each side of a blend
+ * is levelled for its own song. The meter last, so it hears what's heard.
  *
  * ## Staying out of the way
  *
@@ -34,6 +35,7 @@ internal class DspChain(
     val transition: TransitionFilterProcessor,
     val replayGain: ReplayGainProcessor,
     val meter: AudioMeter,
+    val isolator: DjIsolatorProcessor = DjIsolatorProcessor(),
 ) : FloatAudioProcessor {
 
     /** The song about to play, as the decoder hands it over: what ReplayGain reads its tags from. */
@@ -41,6 +43,7 @@ internal class DspChain(
 
     override fun configure(sampleRate: Int, channelCount: Int) {
         equaliser.configure(sampleRate, channelCount)
+        isolator.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
         replayGain.configure(sampleRate, channelCount)
         meter.configure(sampleRate, channelCount)
@@ -58,6 +61,7 @@ internal class DspChain(
     override fun process(block: AudioBlock) {
         if (block.frameCount == 0) return
         equaliser.process(block)
+        isolator.process(block)
         transition.process(block)
         transition.trim(block)
         replayGain.process(block)
@@ -67,6 +71,7 @@ internal class DspChain(
     @Suppress("DEPRECATION")
     override fun flush() {
         equaliser.flush()
+        isolator.flush()
         transition.flush()
         replayGain.flush()
         meter.flush()
@@ -74,6 +79,7 @@ internal class DspChain(
 
     override fun reset() {
         equaliser.reset()
+        isolator.reset()
         transition.reset()
         replayGain.reset()
         meter.reset()

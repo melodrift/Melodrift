@@ -181,6 +181,7 @@ class Actions(
     val nav: Navigator,
     val player: DragState,
     private val menu: DragState,
+    val djDesk: DragState,
     val flight: FolderFlight,
     val keep: KeepFlight,
     val card: CardExport,
@@ -205,6 +206,15 @@ class Actions(
         openFolderPage(nav, flight, preview, route, pose, slot, slotWidth) { go(it) }
 
     fun openNowPlaying() = player.show()
+
+    /** Opens the full-screen Dual-Deck Manual DJ Booth over Now Playing cleanly. */
+    fun openDjDesk() {
+        choices.close()
+        if (menu.visible) menu.hide()
+        if (playback.state.value.current != null && !player.visible) player.show()
+        playback.dj.open()
+        djDesk.show()
+    }
 
     /**
      * Goes to [route] from anywhere. Asked from Now Playing or a menu, they step aside first: the
@@ -280,6 +290,7 @@ fun Shell() {
     // Now Playing grows out of the mini player on Apple's spring: a slight cushion opening, none closing.
     val player = rememberDragState(give = Pull.Give, flick = Pull.Flick, open = PlayerOpens, close = PlayerCloses)
     val menu = rememberDragState()
+    val djDesk = rememberDragState(give = Pull.Give, flick = Pull.Flick)
     val keeps = rememberDragState()
     var keepsInPlayer by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Track?>(null) }
@@ -298,7 +309,7 @@ fun Shell() {
         keepsInPlayer = player.value > 0.5f
         keeps.show()
     }
-    val actions = remember { Actions(container, nav, player, menu, FolderFlight(), keep, card) { t -> menuFor = t; menuInPlayer = player.value > 0.5f; menu.show() } }
+    val actions = remember { Actions(container, nav, player, menu, djDesk, FolderFlight(), keep, card) { t -> menuFor = t; menuInPlayer = player.value > 0.5f; menu.show() } }
     val playback by container.playback.state.collectAsStateWithLifecycle()
     val reduce = LocalReduceMotion.current
     val density = LocalDensity.current
@@ -357,11 +368,15 @@ fun Shell() {
     // Every new page starts with the dock open.
     LaunchedEffect(nav.current) { dock.unfold() }
 
-    BackHandler(enabled = update.visible || keeps.visible || menu.visible || player.visible || nav.canGoBack) {
+    BackHandler(enabled = update.visible || keeps.visible || menu.visible || djDesk.visible || player.visible || nav.canGoBack) {
         when {
             update.visible -> update.hide()
             keeps.visible -> keeps.hide()
             menu.visible -> menu.hide()
+            djDesk.visible -> {
+                playback.dj.close()
+                djDesk.hide()
+            }
             player.visible -> player.hide()
             else -> nav.back()
         }

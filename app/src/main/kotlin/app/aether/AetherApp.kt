@@ -441,12 +441,16 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
     override val http: OkHttpClient get() = container.http
     override val equaliser: StateFlow<EqProfile?> get() = container.equaliser.shaping
     override val crossfadeSeconds: StateFlow<Int> get() = container.settings.crossfade
+    override val djCrossfaderCurve: StateFlow<Int> get() = container.settings.djCrossfaderCurve
+    override val djAutoCue: StateFlow<Boolean> get() = container.settings.djAutoCue
+    override val djHeadroomTrim: StateFlow<Boolean> get() = container.settings.djHeadroomTrim
+    override val djBlendBars: StateFlow<Int> get() = container.settings.djBlendBars
     override val replayGain: StateFlow<Int> get() = container.settings.replayGain
     override val bitPerfect: StateFlow<Boolean> get() = container.settings.bitPerfect
     override suspend fun suggestionsAfter(track: Track): List<Track> =
-        aiDjSuggestionsAfter(track).map { it.track }.distinctBy { it.id }
+        recommendationCandidatesAfter(track).map { it.track }.distinctBy { it.id }
 
-    override suspend fun aiDjSuggestionsAfter(track: Track): List<Station.RecommendationCandidate> =
+    override suspend fun recommendationCandidatesAfter(track: Track): List<Station.RecommendationCandidate> =
         container.stationCandidates(track)
 
     override suspend fun tasteHints(): Station.TasteHints =

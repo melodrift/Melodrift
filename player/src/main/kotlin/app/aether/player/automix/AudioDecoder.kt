@@ -125,12 +125,8 @@ object AudioDecoder {
     }
 
     /**
-     * As [decodeRegion], but keeping the two channels apart.
-     *
-     * Only the vocal front end needs this: open-unmix was trained on stereo,
-     * and handing it a duplicated mono mix throws away the very stereo
-     * information it uses to tell a centred vocal from the instruments
-     * around it.
+     * As [decodeRegion], keeping left and right stereo channels separate (used by the loop mix
+     * deck renderer).
      */
     fun decodeRegionStereo(
         source: MediaDataSource,

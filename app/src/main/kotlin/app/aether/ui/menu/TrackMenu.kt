@@ -107,6 +107,12 @@ fun TrackMenu(track: Track, close: () -> Unit, inPlayer: Boolean = false) {
             Head("This song")
             Entry(Glyph.Next, "Play next") { container.playback.playNext(listOf(track)); close() }
             Entry(Glyph.Queue, "Add to queue") { container.playback.addToQueue(listOf(track)); close() }
+            Entry(Glyph.Discover, "Load to DJ Deck B") {
+                container.playback.dj.open()
+                container.playback.dj.loadTrack(app.aether.player.dj.DeckId.B, track)
+                actions.openDjDesk()
+                close()
+            }
             Entry(Glyph.Plus, "Add to playlist") { choosing = true }
             Entry(if (liked) Glyph.HeartFilled else Glyph.Heart, if (liked) "Remove from liked songs" else "Like") {
                 scope.launch { container.library.setLiked(track, !liked) }

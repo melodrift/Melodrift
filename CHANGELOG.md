@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.12.0] - 2026-11-29
+
+### Added
+- Full-screen **Pro Manual DJ Booth (`DJ Desk`)** opened from Now Playing, Settings → Sound, or `"Load to DJ Deck B"` across tracks, running two independent `ExoPlayer` decks in lockstep with per-deck C++ DSP analysis.
+- Stacked 60–120 fps scrolling 3-band waveforms (`Bass`, `Mid`, `High`), beat grids & downbeats, full-track overview scrub bars, hot-cue/loop markers, and real-time sub-beat Phase Alignment meter.
+- Per-deck hardware controls: interactive spinning vinyl jog platters (scratch scrub), `-16%..+16%` pitch faders with octave-aware tempo Sync & momentary pitch-bend nudge (`±3.5%`), CDJ hold-to-preview `CUE`, 4 hot cues, quantized `1/4–16` beat loops (`÷2`, `×2`, `Exit`), and beat jumps (`±1`, `±4`).
+- Real Linkwitz-Riley 4th-order (24 dB/oct) 3-band **Isolator EQ + Kill switches** (`DjIsolatorProcessor`), bipolar `LPF`/`HPF` filter sweep, BPM-synced echo, channel `TRIM` & faders, 12-segment live stereo Peak/RMS VU meters, selectable crossfader contours (`Smooth`, `Blend`, `Cut`), and manual `4/8/16`-bar timed Auto-Blend assist.
+- In-console **DJ Track Picker** with `Queue`, `Liked`, `On Phone`, `Playlists`, and live `Search` tabs displaying cached BPM and Camelot key matches.
+- **Manual DJ Setup** options under **Settings → Sound** (crossfader curve, blend bars, Auto-cue Deck B, center blend headroom trim).
+
+### Removed
+- Completely removed ONNX Runtime (`1.28.0`), bundled neural `.onnx` assets (`beat_this_final0_q8.onnx`, `vocals_umxhq_int8.onnx`), neural wrappers (`BeatTracker`, `VocalTracker`, `MelSpectrogram`, JNI spectrogram sources), and all remaining AI/LLM/API references while retaining pure C++ DSP tempo/key/structure analysis.
+
 ## [3.1.0] - 2026-11-25
 
 ### Fixed

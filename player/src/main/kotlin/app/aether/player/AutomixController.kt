@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.aether.automix.*
 import app.aether.core.model.MediaKind
 import app.aether.player.automix.*
+import app.aether.player.dj.ManualDjBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -835,6 +836,33 @@ class AutomixController(
      * its way down as the new one starts, and the listener's own seek lands on a
      * player this class has finished with.
      */
+    /** Parks any pending or active automatic blend when manual dual-deck DJ control takes over. */
+    fun parkForExternalMixer() {
+        clearForcedMixPlan()
+        loopBuildJob?.cancel()
+        loopAlignJob?.cancel()
+        loopSession?.let {
+            it.outPort.disarm()
+            it.inPort.disarm()
+            closeLater(it.renderer)
+        }
+        loopSession = null
+        endEase(clickless = false)
+        releaseHold()
+        phase = Phase.IDLE
+        outgoing = null
+        incoming = null
+        handedOff = false
+        AutomixState.smartMixInProgress.value = false
+        AutomixState.publishIncoming(null)
+        AutomixState.smartMixBlend.value = null
+        clearMixView()
+        AutomixState.smartMixPreview.value = null
+        filters.open()
+        filters.parkEchoes()
+        onBlendHeadroom(1f)
+    }
+
     fun onSkipRequested() {
         if (phase != Phase.IDLE) bail()
     }
@@ -842,6 +870,9 @@ class AutomixController(
     // ---- Ticker -------------------------------------------------------------
 
     private fun tick() {
+        if (ManualDjBus.isEngaged) return
+        val curActive = active()
+        if (listeningTo !== curActive) listenTo(curActive)
         // A pause has to take the other player with it, or one half of the blend
         // carries on alone over a stopped one. Mirrored every tick rather than
         // handled as an event, so audio focus loss, the sleep timer and the
@@ -1102,9 +1133,6 @@ class AutomixController(
         val currentPosSec = player.currentPosition.coerceAtLeast(0L) / 1000.0
         val outDurationSec = duration / 1000.0
         val inDurationSec = (nextDuration.takeIf { it > 0L } ?: ((nextAnalysis.duration * 1000).roundToLong())).coerceAtLeast(0L) / 1000.0
-        val hint = AutomixState.aiCueHint.value?.takeIf {
-            it.outTrackId == currentItem.mediaId && it.inTrackId == nextItem.mediaId
-        }
         val plan = forcedPlanFor(currentItem.mediaId, nextItem.mediaId) ?: planTransition(
             analysis = currentAnalysis,
             nextAnalysis = nextAnalysis,
@@ -1117,10 +1145,6 @@ class AutomixController(
             advanced = advanced,
             djStyle = AutomixState.djRemixStyle.value,
             lCutAnywhere = AutomixState.lCutRemix.value,
-            preferredOutFraction = hint?.outFrac,
-            preferredInFraction = hint?.inFrac,
-            fxGesture = hint?.fxGesture,
-            preferredBars = hint?.overlapBars,
         )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
@@ -1151,11 +1175,10 @@ class AutomixController(
                 player, currentItem, nextItem, currentAnalysis, nextAnalysis, duration, nextDuration, analysisState,
             )
         }
-        val apiCuratedLCut = !plan.blocked && "ai-api-curated" in plan.policyReasons
         val lCutAheadOfLoop = AutomixState.lCutRemix.value &&
             !plan.blocked &&
             "l-cut-best-match" in plan.policyReasons &&
-            (apiCuratedLCut || (loop != null && plan.transitionStart < loop.out.loopStart - 8.0))
+            (loop != null && plan.transitionStart < loop.out.loopStart - 8.0)
         if (loop != null && !lCutAheadOfLoop && nextStreamReady(nextItem)) {
             val loopStartMs = (loop.out.loopStart * 1000).roundToLong()
             AutomixState.smartTransitionWindow.value = TransitionWindow(
@@ -2983,9 +3006,6 @@ class AutomixController(
             ?: 180_000L
         if (!current.isVideoOrigin) requestAnalysis(current, duration)
         if (!next.isVideoOrigin) requestAnalysis(next, nextItemDurationMs(nextIndex, next))
-        val hint = AutomixState.aiCueHint.value?.takeIf {
-            it.outTrackId == current.mediaId && it.inTrackId == next.mediaId
-        }
         val plan = planImmediateDjTransition(
             analysis = analysisFor(current),
             nextAnalysis = analysisFor(next),
@@ -2993,10 +3013,6 @@ class AutomixController(
             duration = duration / 1000.0,
             style = AutomixState.djRemixStyle.value,
             leadSeconds = 0.18,
-            preferredOutFraction = hint?.outFrac,
-            preferredInFraction = hint?.inFrac,
-            fxGesture = hint?.fxGesture,
-            preferredBars = hint?.overlapBars,
         )
         if (plan.blocked) return
         forcedMixPair = current.mediaId to next.mediaId

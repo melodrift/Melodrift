@@ -10,7 +10,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** AI DJ mixing profile selectable live from the Now Playing DJ console or Sound settings. */
+/** Deterministic DSP transition mixing profile. */
 enum class DjRemixStyle(val key: String, val label: String) {
     /** Beatmatched blend + loop extension + vocal-aware bass/EQ swap. */
     ADAPTIVE("adaptive", "Adaptive"),
@@ -28,7 +28,7 @@ enum class DjRemixStyle(val key: String, val label: String) {
     }
 }
 
-/** Harmonic Camelot Wheel & octave-aware BPM math shared by transition planning and queue AI. */
+/** Harmonic Camelot Wheel & octave-aware BPM math shared by transition planning, manual DJ deck sync, and harmonic station ordering. */
 object HarmonicWheel {
 
     /** Maps a normalized note name to chromatic pitch class 0..11 (C = 0). */
@@ -171,7 +171,7 @@ object HarmonicWheel {
     }
 }
 
-/** Live dual-deck telemetry exposed from [AutomixController] to the Now Playing AI DJ console. */
+/** Live dual-deck DSP telemetry exposed from [AutomixController]. */
 data class DjTelemetry(
     val active: Boolean = false,
     val mixing: Boolean = false,
@@ -470,7 +470,7 @@ fun findBestAnywhereMatch(
             val targetOut = (preferredOutFraction.coerceIn(0.20, 0.96) * outLength).coerceIn(minExit, contentEnd)
             val snapped = onDownbeatBefore(analysis.copy(downbeats = outDownbeats), targetOut, max(0.8, outBeatSec * 2.0))
                 .coerceIn(minExit, contentEnd)
-            addDedupedAnchor(collected, AnchorCandidate(snapped, "ai_api_exit", 0.28), max(1.0, outBeatSec * 2.0))
+            addDedupedAnchor(collected, AnchorCandidate(snapped, "custom_exit", 0.28), max(1.0, outBeatSec * 2.0))
         }
         collected.sortedBy { it.time }
     }
@@ -483,7 +483,7 @@ fun findBestAnywhereMatch(
         val inDownbeats = effectiveDownbeatsFor(nextAnalysis, max(inLength, audibleStart + 45.0), inBeatSec)
         val snappedIn = (nearestValue(inDownbeats, targetIn, max(0.8, inBeatSec * 2.0)) ?: targetIn)
             .coerceIn(audibleStart, maxIn)
-        addDedupedAnchor(rawInAnchors, AnchorCandidate(snappedIn, "ai_api_entry", 0.28), max(1.0, inBeatSec * 2.0))
+        addDedupedAnchor(rawInAnchors, AnchorCandidate(snappedIn, "custom_entry", 0.28), max(1.0, inBeatSec * 2.0))
     }
     val inAnchors = rawInAnchors.sortedBy { it.time }
     if (outAnchors.isEmpty() || inAnchors.isEmpty()) return null
@@ -721,12 +721,12 @@ fun planProDjLCutTransition(
     val alignedInBpm = if (tempoMatchable) alignTempoOctave(outBpm, inBpm) else inBpm
     val outBeatSec = if (outBpm in 40.0..220.0) 60.0 / outBpm else 0.5
 
-    // Only defer severe unmatched clashes when not explicitly planned via AI API cues.
-    val aiCurated = preferredOutFraction != null || preferredInFraction != null || preferredBars != null || fxGesture != null
+    // Only defer severe unmatched clashes when no explicit cue fractions or FX were supplied.
+    val hasExplicitCues = preferredOutFraction != null || preferredInFraction != null || preferredBars != null || fxGesture != null
     val outKey = trustedKey(analysis)
     val inKey = trustedKey(nextAnalysis)
     val keyClash = outKey.isNotBlank() && inKey.isNotBlank() && !harmonicallyCompatible(outKey, inKey)
-    if (!allowEarlyExit && !aiCurated && !tempoMatchable && keyClash && match.vocalOverlap >= 0.45) {
+    if (!allowEarlyExit && !hasExplicitCues && !tempoMatchable && keyClash && match.vocalOverlap >= 0.45) {
         return null
     }
 
@@ -761,8 +761,8 @@ fun planProDjLCutTransition(
     }
     val started = currentTime >= match.outStart
     val reasonTag = if (allowEarlyExit) "mix-now-${style.key}" else if (started) "l-cut-${style.key}" else "before-l-cut-${style.key}"
-    val curatedTag = if (aiCurated) {
-        listOf("ai-api-curated")
+    val curatedTag = if (hasExplicitCues) {
+        listOf("custom-cues")
     } else {
         emptyList()
     }
@@ -798,7 +798,7 @@ fun planProDjLCutTransition(
 }
 
 /**
- * Plans an immediate beat-locked L-cut AI DJ transition ("Mix Now") starting cleanly on the next
+ * Plans an immediate beat-locked L-cut transition starting cleanly on the next
  * beat/downbeat just ahead of [currentTime], matching anywhere into [nextAnalysis] where it blends best.
  */
 fun planImmediateDjTransition(

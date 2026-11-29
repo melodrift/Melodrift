@@ -123,8 +123,8 @@ object Station {
 
     /**
      * Multi-signal radio extension combining YTM Up Next + Related consensus, listener taste,
-     * studio quality filtering, and AI DJ BPM/Camelot matching (followed by DJ flow ordering
-     * when [aiDjActive] is true and analysis is available).
+     * studio quality filtering, and deterministic BPM/Camelot matching (followed by DJ flow ordering
+     * when [harmonicOrdering] is true and analysis is available).
      */
     fun extendSmart(
         existing: List<Track>,
@@ -134,7 +134,7 @@ object Station {
         preferVideos: Boolean = false,
         taste: TasteHints = TasteHints(),
         analysisOf: (String) -> TrackAnalysis? = { null },
-        aiDjActive: Boolean = true,
+        harmonicOrdering: Boolean = true,
         preferHarmonic: Boolean = false,
     ): List<Track> {
         if (limit <= 0 || candidates.isEmpty()) return emptyList()
@@ -190,8 +190,8 @@ object Station {
             if (candArtists.any { it in normLikedArtists }) s += 18.0
             if (candArtists.any { it in normRecentArtists }) s += 10.0
 
-            val candAnalysis = if (aiDjActive) analysisOf(t.id.value)?.takeIf { it.isUsable } else null
-            if (aiDjActive && seedAnalysis != null) {
+            val candAnalysis = if (harmonicOrdering) analysisOf(t.id.value)?.takeIf { it.isUsable } else null
+            if (harmonicOrdering && seedAnalysis != null) {
                 if (candAnalysis != null) {
                     val bpmCompat = HarmonicWheel.bpmCompatibility(seedAnalysis.bpm, candAnalysis.bpm)
                     val keyCompat = HarmonicWheel.compatibility(seedAnalysis.key, candAnalysis.key)
@@ -227,7 +227,7 @@ object Station {
             artists.forEach { artist -> perArtist[artist] = (perArtist[artist] ?: 0) + 1 }
         }
 
-        return if (aiDjActive && seed != null && selected.size > 1) {
+        return if (harmonicOrdering && seed != null && selected.size > 1) {
             reorderQueueForDj(
                 current = seed,
                 upcoming = selected,

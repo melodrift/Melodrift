@@ -1,6 +1,6 @@
 # Automix's native code, from BitChord's app/src/main/cpp/CMakeLists.txt (its analysis and loop mix
-# libraries only): the DSP analyser (tempo, beat grid, energy, structure), the Beat This! and
-# open-unmix front ends, and the loop mix renderer on Signalsmith Stretch (MIT, third_party/).
+# libraries only): the deterministic C++ DSP analyser (tempo, beat grid, energy, key, structure)
+# and the loop mix renderer on Signalsmith Stretch (MIT, third_party/).
 cmake_minimum_required(VERSION 3.22.1)
 project(aether_automix LANGUAGES C CXX)
 
@@ -12,11 +12,7 @@ add_library(aether_analysis SHARED
     ${AETHER_NATIVE_DIR}/analyzer/audio_analysis.cpp
     ${AETHER_NATIVE_DIR}/analyzer/tempo_analysis.cpp
     ${AETHER_NATIVE_DIR}/analyzer/resampler.cpp
-    ${AETHER_NATIVE_DIR}/analyzer/mel_spectrogram.cpp
-    ${AETHER_NATIVE_DIR}/analyzer/vocal_spectrogram.cpp
     jni/analysis_jni.cpp
-    jni/mel_jni.cpp
-    jni/vocal_jni.cpp
 )
 target_include_directories(aether_analysis PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${AETHER_NATIVE_DIR})
 target_compile_options(aether_analysis PRIVATE -O3 -fvisibility=hidden)

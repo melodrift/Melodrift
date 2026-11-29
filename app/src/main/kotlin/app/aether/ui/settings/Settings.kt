@@ -121,6 +121,11 @@ fun SettingsScreen() {
     val coverLight by settings.coverLight.collectAsStateWithLifecycle()
     val sourcesOff by settings.lyricsSourcesOff.collectAsStateWithLifecycle()
     val eqShaping by container.equaliser.shaping.collectAsStateWithLifecycle()
+    val djCrossfaderCurve by settings.djCrossfaderCurve.collectAsStateWithLifecycle()
+    val djBlendBars by settings.djBlendBars.collectAsStateWithLifecycle()
+    val djAutoCue by settings.djAutoCue.collectAsStateWithLifecycle()
+    val djHeadroomTrim by settings.djHeadroomTrim.collectAsStateWithLifecycle()
+    val playbackState by container.playback.state.collectAsStateWithLifecycle()
     val updatesAutomatic by container.updates.automatic.collectAsStateWithLifecycle()
     val phoneFolders by container.local.folders.collectAsStateWithLifecycle()
     val phoneChoice by container.local.selection.collectAsStateWithLifecycle()
@@ -293,6 +298,41 @@ fun SettingsScreen() {
                     )
                     Spacer(Modifier.width(18.dp))
                     GlassPill("Open", small = true, trailingIcon = Glyph.Forward, onClick = { actions.nav.open(Route.Equaliser) })
+                }
+                Choice(
+                    title = "Manual DJ crossfader",
+                    detail = "How the DJ Desk crossfader shapes Deck A and Deck B volume: Smooth blends at constant power, Blend fades linearly, and Cut holds full level until the rail ends.",
+                    options = listOf("Smooth", "Blend", "Cut"),
+                    selected = djCrossfaderCurve.coerceIn(0, 2),
+                    onSelect = { settings.setDjCrossfaderCurve(it) },
+                )
+                Choice(
+                    title = "DJ blend bars",
+                    detail = "Phrase bar count spanned when triggering manual Auto-Blend assist inside DJ Desk.",
+                    options = listOf("4 bars", "8 bars", "16 bars"),
+                    selected = listOf(4, 8, 16).indexOf(djBlendBars).coerceAtLeast(1),
+                    onSelect = { settings.setDjBlendBars(listOf(4, 8, 16)[it]) },
+                )
+                Toggle(
+                    "Auto-cue Deck B",
+                    "Skip silence and cue newly loaded DJ tracks to their first analyzed downbeat or onset.",
+                    djAutoCue,
+                ) { settings.setDjAutoCue(!djAutoCue) }
+                Toggle(
+                    "DJ headroom trim",
+                    "Trim summed peaks gently when mixing both decks near full volume across center.",
+                    djHeadroomTrim,
+                ) { settings.setDjHeadroomTrim(!djHeadroomTrim) }
+                if (playbackState.current != null) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Words(
+                            "DJ Desk",
+                            "Dual-deck manual DJ console with 3-band LR4 isolators, LPF/HPF filter, BPM echo, vinyl jog platters, hot cues, beat loops, and stacked waveforms.",
+                            Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(18.dp))
+                        GlassPill("Open", small = true, trailingIcon = Glyph.Forward, onClick = { actions.openDjDesk() })
+                    }
                 }
                 Rule()
             }

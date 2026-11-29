@@ -29,11 +29,7 @@
   Stats Band by kuratlielia (21st.dev, MIT).
 - **Liquid-lens boot film**: optical model adapted from Travis Fischer's MIT-licensed recreation, via the
   HorizonX "Liquid Lens Logo" export the listener supplied.
-- **Automix** (`core/automix`, `player/.../automix`, `player/src/main/cpp`): BitChord's Automix (kushagrasinghx/BitChord,
-  GPL-3.0), its analysis, planner, two-player controller and transition filters; each file keeps its notice. Its two
-  models, as BitChord quantised them, are run by **ONNX Runtime** 1.28.0 (Microsoft, MIT): the beat model is
-  **Beat This!** by the Institute of Computational Perception, JKU Linz (`player/src/main/assets/beat_this_final0_q8.onnx`, MIT) and the voice model **open-unmix**
-  UMX-HQ vocals by Inria (`player/src/main/assets/vocals_umxhq_int8.onnx`, MIT).
+- **Automix & DSP analysis** (`core/automix`, `player/.../automix`, `player/src/main/cpp`): BitChord's deterministic C++ DSP analyzer, planner, two-player controller, and transition filters (kushagrasinghx/BitChord, GPL-3.0); each file keeps its notice.
 - **Signalsmith Stretch** 1.3.2 and **Signalsmith Linear** 0.6.6 by Signalsmith Audio (MIT), copied verbatim in
   `player/src/main/cpp/native/third_party` with their `LICENSE.txt`: Automix's loop mix.
 - **Playing on a TV** (`player/.../cast`, `app/.../cast`): after BitChord's `CastController`, `CastPlayback` and cast

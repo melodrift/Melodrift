@@ -58,13 +58,10 @@ class PlaybackConnection(private val context: Context, private val scope: Corout
     /** Any Automix transition in flight, and how far through: the cover's morph follows it. */
     val automixBlend: StateFlow<Blend?> get() = AutomixState.blend
 
-    /** Live dual-deck AI DJ telemetry (BPM, Camelot key, vocal %, stretch %, strategy). */
+    /** Live dual-deck DSP telemetry (BPM, Camelot key, vocal %, stretch %, strategy). */
     val djTelemetry: StateFlow<app.aether.automix.DjTelemetry> get() = AutomixState.djTelemetry
 
-    /** Active AI DJ mixing profile. */
-    val djRemixStyle: StateFlow<app.aether.automix.DjRemixStyle> get() = AutomixState.djRemixStyle
-
-    /** Live or upcoming 3-band waveform mix preview rendered when the AI DJ console is open. */
+    /** Live or upcoming 3-band waveform mix preview rendered during automix inspection. */
     val smartMixView: StateFlow<app.aether.automix.MixTransitionView?> get() = AutomixState.smartMixView
     val smartMixPreview: StateFlow<app.aether.automix.MixTransitionView?> get() = AutomixState.smartMixPreview
     val smartMixProgress: StateFlow<Float> get() = AutomixState.smartMixProgress
@@ -74,6 +71,9 @@ class PlaybackConnection(private val context: Context, private val scope: Corout
 
     /** Reads cached on-device beat/key/vocal analysis for a queued song if already measured. */
     fun cachedAnalysis(trackId: String): app.aether.automix.TrackAnalysis? = AutomixState.cachedAnalysis(trackId)
+
+    /** Dual-deck Manual DJ console control surface and real-time mixer/telemetry state. */
+    val dj: app.aether.player.dj.DjControls = app.aether.player.dj.DjControls()
 
     /** Where the music is this instant, for what's drawn frame by frame ([position] moves four times a second). */
     fun positionNow(): Long = controller?.currentPosition?.coerceAtLeast(0) ?: _position.value

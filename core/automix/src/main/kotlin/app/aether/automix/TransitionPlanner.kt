@@ -1598,8 +1598,8 @@ private fun planTransitionInner(
 
     val nextLength = max(nextAnalysis.duration.orZero(), trackDurationSeconds(nextTrack))
 
-    val allowAiOrFilterLCut = lCutAnywhere || preferredOutFraction != null || preferredInFraction != null || preferredBars != null
-    if (allowAiOrFilterLCut && mode == CrossfadeMode.SMART && nextLength > 0) {
+    val allowLCut = lCutAnywhere || preferredOutFraction != null || preferredInFraction != null || preferredBars != null
+    if (allowLCut && mode == CrossfadeMode.SMART && nextLength > 0) {
         planProDjLCutTransition(
             analysis = analysis,
             nextAnalysis = nextAnalysis,

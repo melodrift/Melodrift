@@ -1,12 +1,9 @@
 // AETHER: BitChord's Automix (app/src/main/java/com/music/bitchord/playback/smart/TrackAnalyzer.kt,
-// github.com/kushagrasinghx/BitChord): its analysis kept word for word; what fed it from BitChord's own
-// audio cache (renditions, an opening-only first pass, catalogue matches) replaced by [AnalysisAudio].
+// github.com/kushagrasinghx/BitChord): its analysis kept and streamlined to pure on-device
+// deterministic C++ DSP (native/analyzer/audio_analysis.cpp and tempo_analysis.cpp); what fed it
+// from BitChord's audio cache is replaced by [AnalysisAudio].
 /*
  * Modeled on Orchard's own TrackAnalyzer (https://github.com/SFG5453/Orchard).
- * Phase 1 was the DSP-only pass (native/analyzer/audio_analysis.cpp); Phase 2
- * adds the Beat This! ONNX model (see [BeatTracker]) and Phase 3 the
- * open-unmix vocal mask (see [VocalTracker]), both over the head and tail of
- * the track, which is the only part a transition ever reads.
  *
  * Copyright (C) 2026 Kushagra Singh
  *
@@ -35,12 +32,12 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import app.aether.automix.*
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
-import java.util.Locale
+import kotlin.math.sqrt
 
 /**
  * Where the analyser reads a song's audio: the whole of it, as it is on the phone (a kept song, the
@@ -76,53 +73,20 @@ class AnalysisCopy(val key: String, val open: () -> MediaDataSource?)
 class TrackAnalyzer(
     private val context: Context,
     private val audio: AnalysisAudio,
-    /** How hard the models may work: threads and priority. */
+    /** How hard analysis may work: threads and priority. */
     private val performance: () -> AutomixPerformanceMode = { AutomixPerformanceMode.PERFORMANCE },
-    /** Whether Automix wants analysis now; off, nothing new starts and a pass in flight stops. */
+    /** Whether Automix wants background analysis now; priority Manual DJ requests bypass this. */
     private val wanted: () -> Boolean = { true },
 ) {
 
-    private val tracker = BeatTracker(
-        modelPath = {
-            java.io.File(context.filesDir, BeatTracker.RETIRED_MODEL_ASSET).delete()
-            unpackedAsset(BeatTracker.MODEL_ASSET)
-        },
-        inferenceThreads = { if (warm) 1 else performance().inferenceThreads },
-    )
-    private val vocals = VocalTracker(
-        modelPath = { unpackedAsset(VocalTracker.MODEL_ASSET) },
-        inferenceThreads = { if (warm) 1 else performance().inferenceThreads },
-    )
-
     init {
-        // The shared trackers report model failures and their timings through
-        // this; with no sink they went nowhere on the phone, which is how a
-        // beat model that found nothing went unnoticed.
         AnalysisLog.install { message, error -> Log.w(TAG, message, error) }
     }
 
     /**
-     * A model's weights on disk, unpacked from assets the first time they are
-     * asked for.
-     *
-     * ONNX Runtime wants a file it can memory-map, and an asset inside the APK
-     * is not one. This used to live inside each tracker; it moved out when they
-     * became shared with the desktop build, which unpacks from the jar instead.
-     */
-    private fun unpackedAsset(name: String): String {
-        val file = java.io.File(context.filesDir, name)
-        if (!file.exists() || file.length() == 0L) {
-            context.assets.open(name).use { input ->
-                file.outputStream().use { output -> input.copyTo(output) }
-            }
-        }
-        return file.absolutePath
-    }
-
-    /**
-     * Whether analysis is switched off right now: Automix is off. Read fresh at every entry point
-     * and between the stages of a pass in flight, so switching it off stops the work already
-     * running as well as the work not yet queued (BitChord's guard read its Listen Together party).
+     * Whether background analysis is switched off right now: Automix is off. Read fresh at
+     * every entry point and between stages of a pass in flight, unless a priority Manual DJ deck
+     * request is active for that track.
      */
     private val stopped: Boolean get() = !wanted()
 
@@ -206,8 +170,10 @@ class TrackAnalyzer(
     private val previewRunning = ConcurrentHashMap.newKeySet<String>()
     private val previewAttempted = ConcurrentHashMap.newKeySet<String>()
     private val fullAnalyzed = ConcurrentHashMap.newKeySet<String>()
+    private val priorityTracks = ConcurrentHashMap.newKeySet<String>()
     private val dspLock = Any()
-    private val modelLock = Any()
+
+    private fun isAborted(trackId: String): Boolean = stopped && trackId !in priorityTracks
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "aether-automix-analysis").apply {
@@ -232,7 +198,7 @@ class TrackAnalyzer(
 
     /**
      * Reads cached on-disk or in-memory analysis synchronously without starting an analyzer pass.
-     * Used by queue AI and Dual-Deck UI to match BPM and Camelot keys for queued candidates.
+     * Used by the Dual-Deck console and automix to match BPM and Camelot keys for queued candidates.
      */
     fun cachedAnalysis(trackId: String): TrackAnalysis? =
         results[trackId]?.takeIf { it.isUsable } ?: store.load(trackId)?.takeIf { it.isUsable }
@@ -274,15 +240,34 @@ class TrackAnalyzer(
     fun isAnalysing(trackId: String): Boolean = trackId in running || trackId in previewRunning
 
     /**
+     * Queues [trackId] for analysis immediately as a priority Manual DJ deck request, bypassing
+     * the Smart Fade [wanted] gate so Deck A & Deck B telemetry, beat grids, and key matching work
+     * even when automatic transitions are off.
+     */
+    fun requestPriority(trackId: String, durationSeconds: Double) {
+        if (trackId.isBlank()) return
+        priorityTracks.add(trackId)
+        requestInternal(trackId, durationSeconds, urgent = true, bypassStopped = true)
+    }
+
+    /**
      * Queues [trackId] for analysis if it isn't done or in flight. Cheap to call on every tick: a
      * track measured before (in any session) is restored from the store, and one whose audio isn't
-     * on the phone yet triggers an instant 36s head-stream preview pass while the whole file downloads.
+     * on the phone yet triggers an instant 15s head-stream preview pass while the whole file downloads.
      */
     fun request(trackId: String, durationSeconds: Double, urgent: Boolean = false) {
+        requestInternal(trackId, durationSeconds, urgent = urgent, bypassStopped = false)
+    }
+
+    private fun requestInternal(
+        trackId: String,
+        durationSeconds: Double,
+        urgent: Boolean,
+        bypassStopped: Boolean,
+    ) {
         if (trackId.isBlank()) return
-        if (stopped) return
+        if (!bypassStopped && isAborted(trackId)) return
         if (trackId in running) {
-            // Already waiting its turn: a mix now waiting on it moves it to the front.
             if (urgent) synchronized(waiting) { waiting.firstOrNull { it.trackId == trackId }?.urgent = true }
             return
         }
@@ -290,7 +275,10 @@ class TrackAnalyzer(
         if (overheated) return
         val recorded = results[trackId]
         val hasWhole = trackId in fullAnalyzed || (recorded != null && recorded.status == TrackAnalysis.STATUS_READY && !recorded.isUsable)
-        if (hasWhole) return
+        if (hasWhole) {
+            priorityTracks.remove(trackId)
+            return
+        }
 
         val copy = audio.copyOf(trackId)
         if ((recorded == null || !recorded.isUsable) &&
@@ -305,8 +293,14 @@ class TrackAnalyzer(
                 previewRunning.remove(trackId)
             }
         }
-        if (copy == null) return
-        if (recorded != null && copy.key in triedRenditions) return
+        if (copy == null) {
+            if (trackId !in previewRunning) priorityTracks.remove(trackId)
+            return
+        }
+        if (recorded != null && copy.key in triedRenditions) {
+            if (trackId !in previewRunning) priorityTracks.remove(trackId)
+            return
+        }
         if (!running.add(trackId)) return
 
         synchronized(waiting) { waiting += Waiting(trackId, durationSeconds, urgent, nextTicket++) }
@@ -315,7 +309,7 @@ class TrackAnalyzer(
 
     private fun runHeadPreview(trackId: String, durationSeconds: Double, copy: AnalysisCopy) {
         try {
-            if (stopped || trackId in fullAnalyzed) return
+            if (isAborted(trackId) || trackId in fullAnalyzed) return
             val effectiveDuration = if (durationSeconds.isFinite() && durationSeconds > 0.0) {
                 durationSeconds
             } else {
@@ -323,10 +317,10 @@ class TrackAnalyzer(
             }
             val decodeSpan = minOf(effectiveDuration, HEAD_PREVIEW_SECONDS)
             if (decodeSpan < MIN_HEAD_SECONDS) return
-            val decoded = copy.open()?.use { AudioDecoder.decodeRegion(it, 0.0, decodeSpan) { stopped } } ?: return
-            val (pcm, actualStart) = decoded
+            val decoded = copy.open()?.use { AudioDecoder.decodeRegion(it, 0.0, decodeSpan) { isAborted(trackId) } } ?: return
+            val (pcm, _) = decoded
             val decodedSec = if (pcm.sampleRate > 0) pcm.samples.size / pcm.sampleRate else 0.0
-            if (decodedSec < MIN_HEAD_SECONDS || stopped) return
+            if (decodedSec < MIN_HEAD_SECONDS || isAborted(trackId)) return
             val totalDur = effectiveDuration.coerceAtLeast(decodedSec)
             val structRate = TrackFeatures.sampleRate
             val features = synchronized(dspLock) {
@@ -337,53 +331,16 @@ class TrackAnalyzer(
                 }
                 TrackFeatures.analyze(samples, totalDur)
             } ?: return
-            if (features.bpm <= 0.0 || stopped) return
+            if (features.bpm <= 0.0 || isAborted(trackId)) return
 
             val dspProvision = provisionalAnalysis(trackId, totalDur, features)
             results.putIfAbsent(trackId, dspProvision)
-            Log.d(TAG, "Fast head preview $trackId: ${features.bpm} BPM ${features.key} (${decodedSec}s)")
-
-            if (stopped || trackId in fullAnalyzed) return
-            val melInput = if (abs(pcm.sampleRate - MelSpectrogram.sampleRate) > 1.0) {
-                MelSpectrogram.resample(pcm.samples, pcm.sampleRate, MelSpectrogram.sampleRate)
-            } else {
-                pcm.samples
-            }
-            val grid = melInput?.let { synchronized(modelLock) { tracker.track(it, offsetSeconds = actualStart) } }
-            if (grid != null && !stopped && trackId !in fullAnalyzed) {
-                val headSide = BeatSide(
-                    beats = grid.beats,
-                    downbeats = grid.downbeats,
-                    bpm = grid.bpm,
-                    confidence = grid.beatConfidence,
-                )
-                val fullDownbeats = if (grid.downbeats.size >= 4) {
-                    grid.downbeats
-                } else {
-                    dspProvision.downbeats
-                }
-                results[trackId] = dspProvision.copy(
-                    bpm = grid.bpm,
-                    beatInterval = grid.beatInterval,
-                    beatConfidence = grid.beatConfidence,
-                    downbeats = fullDownbeats,
-                    firstBeat = grid.firstBeat,
-                    headBeats = headSide,
-                )
-                Log.d(TAG, "Neural BeatThis head $trackId: ${grid.bpm} BPM conf=${grid.beatConfidence}")
-            }
+            Log.d(TAG, "Fast C++ DSP head preview $trackId: ${features.bpm} BPM ${features.key} (${decodedSec}s)")
         } catch (t: Throwable) {
             Log.w(TAG, "Fast preview failed for $trackId: ${t.message}")
         } finally {
             previewRunning.remove(trackId)
-            if (running.isEmpty() && previewRunning.isEmpty()) {
-                synchronized(modelLock) {
-                    if (running.isEmpty() && previewRunning.isEmpty()) {
-                        tracker.release()
-                        vocals.release()
-                    }
-                }
-            }
+            if (trackId !in running) priorityTracks.remove(trackId)
         }
     }
 
@@ -395,6 +352,10 @@ class TrackAnalyzer(
         } else {
             generateSequence(first) { it + beatSec * 4.0 }.takeWhile { it < duration - 0.5 }.toList()
         }
+        val allBeats = dspBeatGrid(first, beatSec, duration)
+        val conf = features.beatConfidence.coerceAtLeast(0.58)
+        val headEnd = minOf(duration, DSP_SIDE_WINDOW_SECONDS)
+        val tailStart = max(0.0, duration - DSP_SIDE_WINDOW_SECONDS)
         return TrackAnalysis(
             status = TrackAnalysis.STATUS_READY,
             trackId = trackId,
@@ -402,7 +363,7 @@ class TrackAnalyzer(
             contentEndTime = (duration - 1.5).coerceAtLeast(features.contentEndTime),
             bpm = features.bpm,
             beatInterval = beatSec,
-            beatConfidence = features.beatConfidence.coerceAtLeast(0.58),
+            beatConfidence = conf,
             downbeats = downbeats,
             firstBeat = first,
             phraseBoundaries = features.phraseBoundaries,
@@ -420,6 +381,9 @@ class TrackAnalyzer(
             lowEnergyCurve = features.lowEnergyCurve,
             vocalActivityMask = features.vocalActivityMask.map(::heuristicVocalOnModelScale),
             vocalProbability = features.vocalProbability,
+            headBeats = beatSide(allBeats, downbeats, features.bpm, conf, 0.0, headEnd),
+            tailBeats = beatSide(allBeats, downbeats, features.bpm, conf, tailStart, duration),
+            vocalWindows = listOfNotNull(dspVocalWindow(features)),
         )
     }
 
@@ -450,7 +414,7 @@ class TrackAnalyzer(
                     },
                 )
                 if (trackId in fullAnalyzed && results[trackId]?.isUsable == true) return@run
-                if (stopped) return@run
+                if (isAborted(trackId)) return@run
                 val outcome = analyze(trackId, durationSeconds)
                 val whole = outcome.analysis
                 if (whole != null) {
@@ -479,14 +443,7 @@ class TrackAnalyzer(
             } finally {
                 lastPassEndedAt = SystemClock.elapsedRealtime()
                 running.remove(trackId)
-                if (running.isEmpty() && previewRunning.isEmpty()) {
-                    synchronized(modelLock) {
-                        if (running.isEmpty() && previewRunning.isEmpty()) {
-                            tracker.release()
-                            vocals.release()
-                        }
-                    }
-                }
+                if (trackId !in previewRunning) priorityTracks.remove(trackId)
             }
         }
     }
@@ -504,23 +461,20 @@ class TrackAnalyzer(
     private class WholeTrack(val analysis: TrackAnalysis?, val decodedShort: Boolean = false)
 
     /**
-     * What Pass 1 came back with.
+     * What the whole-track C++ DSP pass came back with.
      *
-     * [decodedShort] has to survive the return rather than collapsing into a null [features]: it is
-     * the same distinction [WholeTrack.decodedShort] draws, between a broken copy and no copy, and
-     * only one of the two is a strike.
+     * [decodedShort] distinguishes a broken/incomplete copy from an unreadable container.
      */
     private class Structural(
         val features: TrackFeatures.Features?,
+        val levelWindow: CurveWindow? = null,
         val decodedShort: Boolean = false,
     )
 
     /**
-     * Decodes the whole track and reduces it to DSP features.
-     *
-     * A method rather than a block in [analyze] for a reason that is about memory, not tidiness —
-     * see the call site. Everything it decodes is dead by the time it returns, and returning is
-     * what makes that true of the heap as well as of the program.
+     * Decodes the whole track and reduces it to deterministic C++ DSP features and an RMS level
+     * curve. Keeping the PCM buffer local here ensures the entire audio array is eligible for GC
+     * as soon as this method returns.
      */
     private fun structure(
         trackId: String,
@@ -528,19 +482,10 @@ class TrackAnalyzer(
         effectiveDuration: Double,
     ): Structural {
         val structRate = TrackFeatures.sampleRate
-        val decoded = copy.open()?.use { AudioDecoder.decodeRegion(it, 0.0, effectiveDuration) { stopped } }
+        val decoded = copy.open()?.use { AudioDecoder.decodeRegion(it, 0.0, effectiveDuration) { isAborted(trackId) } }
             ?: return Structural(null)
-        val (pcm, _) = decoded
+        val (pcm, actualStart) = decoded
 
-        // A decode that stops early is indistinguishable, downstream, from a
-        // track that simply goes quiet: [TrackFeatures] is handed the
-        // container's full duration alongside a short buffer, reads the
-        // difference as trailing silence, and puts the mix-out anchor where the
-        // bytes ran out. Nothing about the result looks wrong — it is a complete
-        // analysis with a plausible contentEnd — and the audible symptom is the
-        // track being faded out minutes early. Refused outright rather than
-        // published, because a missing analysis degrades to a plain crossfade
-        // while a confidently wrong one does not degrade at all.
         val decodedSeconds = if (pcm.sampleRate > 0) pcm.samples.size / pcm.sampleRate else 0.0
         if (decodedSeconds < effectiveDuration * MIN_DECODED_FRACTION) {
             Log.w(
@@ -548,17 +493,8 @@ class TrackAnalyzer(
                 "Analysis of $trackId refused: ${copy.key} decoded " +
                     "${"%.1f".format(Locale.ROOT, decodedSeconds)}s of a " +
                     "${"%.1f".format(Locale.ROOT, effectiveDuration)}s " +
-                    // The two causes are different enough to be worth naming. A
-                    // cached rendition stops at the first hole read-ahead left in
-                    // it; a file on the device has no holes, so a short decode
-                    // there means the container itself is truncated or damaged.
                     "container: cached with holes, or a truncated file?",
             )
-            // Both halves of this are about *renditions*, so both are conditional
-            // on there being one. A local file has no sibling copy to be routed to
-            // instead and is not ours to delete either way; the three-strike count
-            // in [request] is the whole bound there, and it is enough, because a
-            // file on disk that decodes short will decode short again.
             return Structural(null, decodedShort = true)
         }
 
@@ -568,22 +504,16 @@ class TrackAnalyzer(
             pcm.samples
         }
 
-        return Structural(TrackFeatures.analyze(samples, effectiveDuration))
+        val levelWindow = monoLevelCurve(samples, structRate, actualStart)
+        return Structural(TrackFeatures.analyze(samples, effectiveDuration), levelWindow = levelWindow)
     }
 
     /**
-     * The whole-track pass. A null [WholeTrack.analysis] means "not now, try
-     * again"; see the short-decode guard below, which is the one condition that
-     * produces a confident-looking analysis that is wrong by minutes rather than
-     * merely absent, and the only one that counts as a strike.
+     * The whole-track deterministic C++ DSP pass. A null [WholeTrack.analysis] means "not now,
+     * try again"; see [structure]'s short-decode guard.
      */
     private fun analyze(trackId: String, durationSeconds: Double): WholeTrack {
         val copy = audio.copyOf(trackId) ?: return WholeTrack(null)
-        // Recorded before the outcome is known, because what this gates is
-        // whether a *written-off* track is worth reopening, and the answer is
-        // only ever "yes" for a copy that has not been read yet. Recording it on
-        // success alone would leave a failure looking permanently reopenable and
-        // re-decode the same file on every tick.
         triedRenditions.add(copy.key)
         val openSource = copy.open
 
@@ -596,97 +526,47 @@ class TrackAnalyzer(
             return WholeTrack(empty(trackId, 0.0))
         }
 
-        // Pass 1 (Phase 1, DSP-only): the analyzer needs the whole track — the energy curve,
-        // phrase structure and mix-out anchor all read the tail, not just a window of it — at its
-        // own low sample rate, so this is a much smaller decode than a full-rate pass would be.
-        //
-        // In a frame of its own, and handing back only the features, because of what it allocates
-        // to get them: the whole track decoded to mono at the container's rate (35 MB for a
-        // 3.5-minute song) plus the resampled copy the DSP reads (8 MB). Neither is touched again
-        // after this line, but a local holding either stays reachable to the end of the method, and
-        // the rest of the method is Pass 2 — the most allocation-heavy part of the analysis.
-        // Measured on the API 28 emulator: those two buffers were 43 MB of an 82 MB live set, still
-        // held while the models ran, in a process that was reaching a 256 MB heap limit and had
-        // died on it. Returning is what releases them — a `val` cannot be nulled, and a narrower
-        // scope alone does not make ART treat one as dead.
         val structural = structure(trackId, copy, effectiveDuration)
-        // A party started while Pass 1 was decoding. Dropped as "no result"
-        // rather than as a failure — the track was never measured, so nothing
-        // should be recorded against it and nothing should stop it being
-        // measured properly once the party ends.
-        //
-        // Read *before* the two lines below, not after, because an abort comes
-        // back from [structure] as a decode that produced nothing, and that is
-        // exactly what those lines write a permanent "cannot be analysed" for.
-        if (stopped) return WholeTrack(null)
+        if (isAborted(trackId)) return WholeTrack(null)
         if (structural.decodedShort) return WholeTrack(null, decodedShort = true)
         val features = structural.features ?: return WholeTrack(empty(trackId, effectiveDuration))
 
-        // Expose Pass 1 DSP BPM/Key immediately in RAM so Deck A/B telemetry & Mix Now work
-        // right away while Beat This! + UMX-HQ neural models refine the grids below.
-        if (features.bpm > 0.0) {
-            results.putIfAbsent(trackId, provisionalAnalysis(trackId, effectiveDuration, features))
+        val beatSec = if (features.beatInterval > 0.0) features.beatInterval else if (features.bpm > 0.0) 60.0 / features.bpm else 0.0
+        val firstBeat = features.firstBeat.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val downbeats = if (features.downbeats.isNotEmpty()) {
+            features.downbeats
+        } else if (beatSec > 0.0) {
+            generateSequence(firstBeat) { it + beatSec * 4.0 }.takeWhile { it < effectiveDuration - 0.5 }.toList()
+        } else {
+            emptyList()
         }
-
-        // Pass 2 (Phases 2 and 3, models): the Beat This! grid and the open-unmix vocal mask, over
-        // the opening and the ending only. A transition only ever reads the tail of the outgoing
-        // track and the head of the incoming one, and a track is both of those at different
-        // moments, so the middle is never decoded for this. Both models read the same decoded
-        // window, so its stereo buffer is paid for once. The spans match the loop mix's searches:
-        // its incoming loop is looked for in the first 45 s, its outgoing one in the last 60.
-        val span = modelWindowSeconds()
-        // Spans that the windows tile exactly, overlaps included: one window more
-        // here is a whole extra pass of both models.
-        val headEnd = minOf(effectiveDuration, HEAD_MODEL_WINDOWS * span - (HEAD_MODEL_WINDOWS - 1) * WINDOW_OVERLAP_SECONDS)
-        val tailStart = max(0.0, effectiveDuration - (TAIL_MODEL_WINDOWS * span - (TAIL_MODEL_WINDOWS - 1) * WINDOW_OVERLAP_SECONDS))
-        val regions = ArrayList<Region>()
-        for ((from, to) in modelWindows(headEnd, tailStart, effectiveDuration, span)) {
-            // Checked between windows: an abort leaves a window missing, which
-            // is indistinguishable from one the models found nothing in — and
-            // that would be published, and persisted, with the DSP estimate
-            // standing in. A result assembled out of a half-finished analysis
-            // is worse than none.
-            if (stopped) return WholeTrack(null)
-            region(openSource, from, to, features)?.let(regions::add)
-        }
-        if (stopped) return WholeTrack(null)
-
-        val beats = seamBeats(regions)
-        val headSide = beatSide(beats, 0.0, headEnd)
-        val tailSide = beatSide(beats, tailStart, effectiveDuration)
-        val headGrid = headSide?.toGrid()
-        val tailGrid = tailSide?.toGrid()
-
-        // The tail governs where the outgoing track is mixed out, so it takes precedence; the
-        // head is what a track uses when it is the *incoming* side of a different transition.
-        val leading = tailGrid ?: headGrid
+        val allBeats = dspBeatGrid(firstBeat, beatSec, effectiveDuration)
+        val headEnd = minOf(effectiveDuration, DSP_SIDE_WINDOW_SECONDS)
+        val tailStart = max(0.0, effectiveDuration - DSP_SIDE_WINDOW_SECONDS)
+        val headSide = beatSide(allBeats, downbeats, features.bpm, features.beatConfidence, 0.0, headEnd)
+        val tailSide = beatSide(allBeats, downbeats, features.bpm, features.beatConfidence, tailStart, effectiveDuration)
+        val vocalWin = dspVocalWindow(features)
 
         Log.d(
             TAG,
-            "Analysed $trackId: bpm=${leading?.bpm ?: features.bpm} " +
-                "conf=${leading?.beatConfidence ?: features.beatConfidence} " +
+            "Analysed $trackId: bpm=${features.bpm} " +
+                "conf=${features.beatConfidence} " +
                 "key=${features.key} contentEnd=${features.contentEndTime} " +
                 "mixOutCandidates=${features.mixOutCandidates.size} " +
-                "grid=${if (leading != null) "model" else "dsp"} " +
-                "beats=${headGrid?.beats?.size ?: 0}+${tailGrid?.beats?.size ?: 0} " +
-                "downbeats=${headGrid?.downbeats?.size ?: 0}+${tailGrid?.downbeats?.size ?: 0} " +
-                "vocalMask=${if (regions.any { it.vocalMask != null }) "model" else "dsp"} " +
-                "windows=${regions.size} vocalWindows=${regions.count { it.vocalWindow != null }}",
+                "grid=dsp downbeats=${downbeats.size}",
         )
 
         return WholeTrack(
-                TrackAnalysis(
-                    status = TrackAnalysis.STATUS_READY,
-                    trackId = trackId,
-                    duration = effectiveDuration,
-                    contentEndTime = features.contentEndTime.takeIf { it > 0 } ?: effectiveDuration,
-                    bpm = leading?.bpm ?: features.bpm,
-                beatInterval = leading?.beatInterval ?: features.beatInterval,
-                beatConfidence = leading?.beatConfidence ?: features.beatConfidence,
-                downbeats = (headGrid?.downbeats.orEmpty() + tailGrid?.downbeats.orEmpty())
-                    .ifEmpty { features.downbeats }
-                    .sorted(),
-                firstBeat = headGrid?.firstBeat ?: features.firstBeat,
+            TrackAnalysis(
+                status = TrackAnalysis.STATUS_READY,
+                trackId = trackId,
+                duration = effectiveDuration,
+                contentEndTime = features.contentEndTime.takeIf { it > 0 } ?: effectiveDuration,
+                bpm = features.bpm,
+                beatInterval = beatSec,
+                beatConfidence = features.beatConfidence,
+                downbeats = downbeats,
+                firstBeat = firstBeat,
                 phraseBoundaries = features.phraseBoundaries,
                 key = features.key,
                 keyConfidence = features.keyConfidence,
@@ -700,202 +580,51 @@ class TrackAnalyzer(
                 mixOutCandidates = features.mixOutCandidates,
                 energyCurve = features.energyCurve,
                 lowEnergyCurve = features.lowEnergyCurve,
-                // The model's mask where it ran, the DSP heuristic's where it didn't. Falling back to
-                // the heuristic rather than to nothing matters because the policy reads an
-                // absent mask and a neutral one identically — as "no evidence" — so a failed model
-                // pass would otherwise silently discard the estimate Phase 1 already had.
-                vocalActivityMask = mergeMasks(features.energyCurve.size, regions.mapNotNull { it.vocalMask })
-                    ?: features.vocalActivityMask.map(::heuristicVocalOnModelScale),
+                vocalActivityMask = features.vocalActivityMask.map(::heuristicVocalOnModelScale),
                 vocalProbability = features.vocalProbability,
                 headBeats = headSide,
                 tailBeats = tailSide,
-                vocalWindows = regions.mapNotNull { it.vocalWindow },
-                levelWindows = regions.mapNotNull { it.levelWindow },
+                vocalWindows = listOfNotNull(vocalWin),
+                levelWindows = listOfNotNull(structural.levelWindow),
             ),
         )
     }
 
-    /**
-     * Everything a decoded region contributes, once its audio has been let go
-     * of. [seconds] is what was actually decoded, which for a partially cached
-     * file is not what was asked for.
-     */
-    private class Region(
-        val grid: BeatTracker.Grid?,
-        val vocalMask: DoubleArray?,
-        val seconds: Double,
-        /** Only populated when the caller asked for it; see [region]'s `deriveFeatures`. */
-        val features: TrackFeatures.Features? = null,
-        /** Where the decode really began (the extractor seeks to a sync sample at or before the ask). */
-        val start: Double = 0.0,
-        /** The vocal model's raw output over this window, for the loop mix's vocal check. */
-        val vocalWindow: CurveWindow? = null,
-        /** RMS level over this window, for the loop mix's loudness check. */
-        val levelWindow: CurveWindow? = null,
-    )
-
-    /**
-     * Seconds of audio one model window covers: the vocal model's fixed input,
-     * which is the shorter of the two models' (the beat model's 1500 frames run
-     * to ~30 s). One window is then exactly one inference of each.
-     */
-    private fun modelWindowSeconds(): Double =
-        if (VocalSpectrogram.available) {
-            (VocalTracker.FIXED_FRAMES - 2) * VocalSpectrogram.hop / VocalSpectrogram.sampleRate
-        } else {
-            BeatTracker.WINDOW_SECONDS
+    private fun dspBeatGrid(firstBeat: Double, beatInterval: Double, duration: Double): List<Double> {
+        if (beatInterval <= 0.0 || !beatInterval.isFinite()) return emptyList()
+        val limit = max(duration, firstBeat)
+        val out = ArrayList<Double>(((limit - firstBeat) / beatInterval).toInt().coerceAtLeast(1) + 4)
+        var t = firstBeat.coerceAtLeast(0.0)
+        while (t < limit) {
+            out += t
+            t += beatInterval
         }
-
-    /**
-     * The windows the models run over: [HEAD_MODEL_WINDOWS] from the start and
-     * [TAIL_MODEL_WINDOWS] up to the end, each [span] long and overlapping its
-     * neighbour by [WINDOW_OVERLAP_SECONDS] so the beat at a seam is seen from
-     * both sides. A short track, where the two spans meet, is covered once.
-     */
-    private fun modelWindows(headEnd: Double, tailStart: Double, duration: Double, span: Double): List<Pair<Double, Double>> {
-        val spans = if (tailStart <= headEnd) {
-            listOf(0.0 to duration)
-        } else {
-            listOf(0.0 to headEnd, tailStart to duration)
-        }
-        val windows = ArrayList<Pair<Double, Double>>()
-        for ((from, to) in spans) {
-            val length = to - from
-            if (length < 1.0) continue
-            if (length <= span) {
-                windows += from to to
-                continue
-            }
-            // As few windows as cover the span with at least the overlap between
-            // neighbours, spread evenly from its start to its end.
-            val count = ceil((length - WINDOW_OVERLAP_SECONDS) / (span - WINDOW_OVERLAP_SECONDS) - 1e-6).toInt()
-            val stride = (length - span) / (count - 1)
-            for (index in 0 until count) {
-                val start = from + index * stride
-                windows += start to minOf(to, start + span)
-            }
-        }
-        return windows
+        return out
     }
 
-    /** One beat list across the windows: at each overlap, the earlier window's beats before its midpoint, the later's after. */
-    private class Beats(val beats: List<Double>, val downbeats: List<Double>, val confidence: Double)
-
-    private fun seamBeats(regions: List<Region>): Beats {
-        val graded = regions.filter { it.grid != null }.sortedBy { it.start }
-        if (graded.isEmpty()) return Beats(emptyList(), emptyList(), 0.0)
-        val beats = ArrayList<Double>()
-        val downbeats = ArrayList<Double>()
-        var weighted = 0.0
-        var count = 0
-        for ((index, region) in graded.withIndex()) {
-            val grid = region.grid!!
-            val previous = graded.getOrNull(index - 1)
-            val next = graded.getOrNull(index + 1)
-            val from = previous?.let { (it.start + it.seconds + region.start) / 2 }
-                ?.takeIf { it > region.start } ?: Double.NEGATIVE_INFINITY
-            val until = next?.let { (region.start + region.seconds + it.start) / 2 }
-                ?.takeIf { it < region.start + region.seconds } ?: Double.POSITIVE_INFINITY
-            val kept = grid.beats.filter { it >= from && it < until }
-            beats += kept
-            downbeats += grid.downbeats.filter { it >= from && it < until }
-            weighted += grid.beatConfidence * kept.size
-            count += kept.size
-        }
-        return Beats(beats.sorted(), downbeats.sorted(), if (count > 0) weighted / count else 0.0)
-    }
-
-    /** The model's grid over [from]..[to], or null where it found too few beats there. */
-    private fun beatSide(all: Beats, from: Double, to: Double): BeatSide? {
-        val beats = all.beats.filter { it >= from && it <= to }
-        val bpm = BeatTracker.tempoFromBeats(beats)
-        if (bpm <= 0) return null
+    private fun beatSide(
+        allBeats: List<Double>,
+        downbeats: List<Double>,
+        bpm: Double,
+        confidence: Double,
+        from: Double,
+        to: Double,
+    ): BeatSide? {
+        if (bpm <= 0.0 || allBeats.isEmpty()) return null
+        val beats = allBeats.filter { it >= from && it <= to }
+        if (beats.size < 4) return null
         return BeatSide(
             beats = beats,
-            downbeats = all.downbeats.filter { it >= from && it <= to },
+            downbeats = downbeats.filter { it >= from && it <= to },
             bpm = bpm,
-            confidence = all.confidence,
+            confidence = confidence,
         )
     }
 
-    private fun BeatSide.toGrid() = BeatTracker.Grid(
-        beats = beats,
-        downbeats = downbeats,
-        bpm = bpm,
-        beatInterval = 60 / bpm,
-        firstBeat = beats.first(),
-        beatConfidence = confidence,
-    )
-
-    /**
-     * Decodes one stereo region and runs both models over it, returning only their results.
-     *
-     * The point of the function boundary is the audio: the stereo buffer, its mono mix and the
-     * resampled copies are all local, so they become collectible the moment this returns rather
-     * than staying live until the whole analysis finishes. A 30 s stereo region is several
-     * megabytes before either model's own working set is counted.
-     *
-     * Null, or a null field, means "no model evidence for this window" — a codec that will not
-     * configure, a region too short, a missing model — which [analyze] already falls back on.
-     *
-     * The extractor seeks to a sync sample at or before what was asked for, so the region's real
-     * start (not [startSeconds]) is what its beat times must be stated against.
-     */
-    private fun region(
-        openSource: () -> MediaDataSource?,
-        startSeconds: Double,
-        endSeconds: Double,
-        features: TrackFeatures.Features?,
-        deriveFeatures: Boolean = false,
-    ): Region? {
-        val decoded = openSource()?.use { AudioDecoder.decodeRegionStereo(it, startSeconds, endSeconds) { stopped } }
-            ?: run {
-                // The two ways this comes back empty mean opposite things and
-                // were reported identically, which cost a round of guessing:
-                // this one is the extractor refusing the container outright, so
-                // the bytes are wrong or not enough of them are there to parse.
-                Log.d(TAG, "Region [$startSeconds, $endSeconds) would not open")
-                return null
-            }
-        val (stereo, actualStart) = decoded
-        if (stereo.left.size < stereo.sampleRate) {
-            // And this one is a container that parsed fine and yielded under a
-            // second of audio — a decode that started and ran out, not one that
-            // never started.
-            Log.d(TAG, "Region [$startSeconds, $endSeconds) decoded ${stereo.left.size} frames; too few")
-            return null
-        }
-
-        val seconds = stereo.left.size / stereo.sampleRate
-        // In a frame of its own so the full-rate mono downmix is released before either model runs.
-        // It is 23 MB for this window at 48 kHz — the same size as each of the two channels it
-        // averages — and it is read exactly twice, to make the resampled model input and the DSP
-        // one. As a local it would nonetheless stay reachable through `tracker.track` and
-        // `vocalMask` below, which is where the analysis allocates most heavily and where the
-        // process was dying. Same reasoning [derived] already had, one level further out.
-        val inputs = regionInputs(stereo, seconds, deriveFeatures)
-
-        val vocalValues = if (features != null) synchronized(modelLock) { vocalValues(stereo) } else null
-        return Region(
-            grid = inputs.forModel?.let { synchronized(modelLock) { tracker.track(it, offsetSeconds = actualStart) } },
-            vocalMask = if (features != null && vocalValues != null) vocalMask(vocalValues, features, actualStart) else null,
-            seconds = seconds,
-            features = inputs.derived,
-            start = actualStart,
-            vocalWindow = vocalValues?.let { CurveWindow(actualStart, VocalSpectrogram.frameRate, it) },
-            levelWindow = if (features != null) levelCurve(stereo, actualStart) else null,
-        )
-    }
-
-    /**
-     * RMS of the stereo mix in frames of 1 / [LEVEL_FRAME_RATE] s, on the
-     * [levelFromRms] scale (stored in hundredths, so it has to fit 0..1). Every
-     * fourth sample: plenty for a level, and a quarter of the reads.
-     */
-    private fun levelCurve(stereo: AudioDecoder.StereoPcm, actualStart: Double): CurveWindow? {
-        val frame = (stereo.sampleRate / LEVEL_FRAME_RATE).toInt()
+    private fun monoLevelCurve(samples: FloatArray, sampleRate: Double, actualStart: Double): CurveWindow? {
+        val frame = (sampleRate / LEVEL_FRAME_RATE).toInt()
         if (frame <= 0) return null
-        val count = stereo.left.size / frame
+        val count = samples.size / frame
         if (count <= 0) return null
         val values = FloatArray(count)
         for (index in 0 until count) {
@@ -904,111 +633,29 @@ class TrackAnalyzer(
             var sample = index * frame
             val end = sample + frame
             while (sample < end) {
-                val mixed = (stereo.left[sample] + stereo.right[sample]) * 0.5f
-                sum += mixed * mixed
+                val s = samples[sample]
+                sum += s * s
                 n++
-                sample += 4
+                sample++
             }
-            values[index] = levelFromRms(kotlin.math.sqrt(sum / n)).toFloat()
+            values[index] = levelFromRms(sqrt(sum / n)).toFloat()
         }
         return CurveWindow(actualStart, LEVEL_FRAME_RATE, values)
     }
 
-    /** A region's model input, and its DSP features when the caller asked for them. */
-    private class RegionInputs(val forModel: FloatArray?, val derived: TrackFeatures.Features?)
-
-    /**
-     * Reduces a decoded region to the buffers the models and the DSP actually read.
-     *
-     * Both come off one full-rate mono downmix, which is why they are made together rather than on
-     * demand: that downmix is the largest single allocation in the analysis, and returning is the
-     * only way to be rid of it before the models run.
-     */
-    private fun regionInputs(
-        stereo: AudioDecoder.StereoPcm,
-        seconds: Double,
-        deriveFeatures: Boolean,
-    ): RegionInputs {
-        val mono = FloatArray(stereo.left.size) { index -> (stereo.left[index] + stereo.right[index]) * 0.5f }
-        val forModel = if (abs(stereo.sampleRate - MelSpectrogram.sampleRate) > 1.0) {
-            MelSpectrogram.resample(mono, stereo.sampleRate, MelSpectrogram.sampleRate)
-        } else {
-            mono
-        }
-
-        // Derived here rather than by the caller so the mono buffer is still
-        // live: handing it back would keep several megabytes reachable for the
-        // rest of the analysis, which is the one thing this function exists to
-        // avoid.
-        val derived = if (deriveFeatures) {
-            val forFeatures = if (abs(stereo.sampleRate - TrackFeatures.sampleRate) > 1.0) {
-                TrackFeatures.resample(mono, stereo.sampleRate, TrackFeatures.sampleRate)
-            } else {
-                mono
-            }
-            forFeatures?.let { TrackFeatures.analyze(it, seconds) }
-        } else {
-            null
-        }
-
-        return RegionInputs(forModel, derived)
-    }
-
-    /**
-     * A vocal-presence value for every point on the energy curve, filled only where the model
-     * actually ran.
-     *
-     * The policy indexes the mask against energy-curve sample times and requires the two to be the
-     * same length, but the model's window is fixed at about 22 seconds, far less than a track. So
-     * the mask is built at full length and filled only over this region.
-     *
-     * Everywhere else stays at [NEUTRAL_VOCAL]. That is not a guess dressed up as data: it sits
-     * below the policy's own VOCAL_ACTIVE_THRESHOLD, so unmeasured material can never trip vocal
-     * logic in either direction.
-     */
-    private fun vocalValues(stereo: AudioDecoder.StereoPcm): FloatArray? {
-        if (!VocalSpectrogram.available) return null
-        // [VocalTracker.track] refuses anything wider than its graph, so a window that came back a
-        // little long is trimmed. Two frames of margin absorb the ±1 sample a rate conversion can
-        // land on.
-        val maxSeconds = (VocalTracker.FIXED_FRAMES - 2) * VocalSpectrogram.hop / VocalSpectrogram.sampleRate
-        val maxSamples = (maxSeconds * stereo.sampleRate).toInt().coerceAtMost(stereo.left.size)
-        if (maxSamples <= 0) return null
-        val left = if (maxSamples < stereo.left.size) stereo.left.copyOf(maxSamples) else stereo.left
-        val right = if (maxSamples < stereo.right.size) stereo.right.copyOf(maxSamples) else stereo.right
-        return vocals.track(left, right, stereo.sampleRate)
-    }
-
-    private fun vocalMask(
-        values: FloatArray,
-        features: TrackFeatures.Features,
-        actualStart: Double,
-    ): DoubleArray? {
+    private fun dspVocalWindow(features: TrackFeatures.Features): CurveWindow? {
         val curve = features.energyCurve
-        if (curve.isEmpty()) return null
-
-        val mask = DoubleArray(curve.size) { NEUTRAL_VOCAL }
-        for (index in curve.indices) {
-            val frame = ((curve[index].time - actualStart) * VocalSpectrogram.frameRate).toInt()
-            if (frame in values.indices) mask[index] = values[frame].toDouble()
-        }
-        return mask
-    }
-
-    /**
-     * Overlays the head and tail masks onto one full-length curve, or null when neither ran —
-     * which the caller answers by keeping the DSP heuristic rather than reporting a mask of
-     * nothing but [NEUTRAL_VOCAL].
-     */
-    private fun mergeMasks(size: Int, masks: List<DoubleArray>): List<Double>? {
-        if (size <= 0 || masks.isEmpty()) return null
-        val merged = DoubleArray(size) { NEUTRAL_VOCAL }
-        for (source in masks) {
-            for (index in merged.indices) {
-                if (index < source.size && source[index] != NEUTRAL_VOCAL) merged[index] = source[index]
-            }
-        }
-        return merged.toList()
+        val mask = features.vocalActivityMask
+        if (curve.size < 2 || mask.size != curve.size) return null
+        val span = curve.last().time - curve.first().time
+        if (span <= 0.0) return null
+        val step = span / (curve.size - 1)
+        if (step <= 0.0) return null
+        return CurveWindow(
+            startTime = curve.first().time,
+            frameRate = 1.0 / step,
+            values = FloatArray(mask.size) { heuristicVocalOnModelScale(mask[it]).toFloat() },
+        )
     }
 
     /** Recorded ready-but-empty so a track that cannot be decoded is not retried every tick. */
@@ -1039,8 +686,8 @@ class TrackAnalyzer(
         val left: FloatArray
         val right: FloatArray
         if (abs(stereo.sampleRate - rate) > 0.5) {
-            left = MelSpectrogram.resample(stereo.left, stereo.sampleRate, rate) ?: return null
-            right = MelSpectrogram.resample(stereo.right, stereo.sampleRate, rate) ?: return null
+            left = TrackFeatures.resample(stereo.left, stereo.sampleRate, rate) ?: return null
+            right = TrackFeatures.resample(stereo.right, stereo.sampleRate, rate) ?: return null
         } else {
             left = stereo.left
             right = stereo.right
@@ -1058,9 +705,19 @@ class TrackAnalyzer(
      * A three-band waveform of [fromSeconds]..[toSeconds] of [trackId], read off the same copy
      * analysis measured; null when there's no such copy to read. Blocking: call it off the main thread.
      */
-    fun mixWaveform(trackId: String, fromSeconds: Double, toSeconds: Double, bins: Int): MixWaveform.Bands? {
-        val copy = runCatching { audio.copyOf(trackId) }.getOrNull() ?: return null
-        return copy.open()?.use { source -> MixWaveform.build(source, fromSeconds, toSeconds, bins) { stopped } }
+    fun mixWaveform(
+        trackId: String,
+        fromSeconds: Double,
+        toSeconds: Double,
+        bins: Int,
+        force: Boolean = false,
+    ): MixWaveform.Bands? {
+        val copy = runCatching {
+            audio.copyOf(trackId) ?: if (force) audio.fastCopyOf(trackId) else null
+        }.getOrNull() ?: return null
+        return copy.open()?.use { source ->
+            MixWaveform.build(source, fromSeconds, toSeconds, bins) { !force && isAborted(trackId) }
+        }
     }
 
     fun release() {
@@ -1072,26 +729,14 @@ class TrackAnalyzer(
         previewRunning.clear()
         previewAttempted.clear()
         fullAnalyzed.clear()
-        tracker.release()
-        vocals.release()
+        priorityTracks.clear()
     }
 
     private companion object {
         const val TAG = "AetherTrackAnalyzer"
 
-        /**
-         * What an unmeasured instant reads as. Below the policy's VOCAL_ACTIVE_THRESHOLD by
-         * design, so absence of measurement is never mistaken for absence of a vocal, or for the
-         * presence of one.
-         */
-        const val NEUTRAL_VOCAL = 0.2
-
-        /** Model windows over the opening (~45 s) and the ending (~68 s); see [modelWindowSeconds]. */
-        const val HEAD_MODEL_WINDOWS = 2
-        const val TAIL_MODEL_WINDOWS = 3
-
-        /** Overlap between neighbouring model windows, so a beat on a seam is seen from both sides. */
-        const val WINDOW_OVERLAP_SECONDS = 1.0
+        /** Head and tail beat-grid spans used for transition & loop searches (~65 s each end). */
+        const val DSP_SIDE_WINDOW_SECONDS = 65.0
 
         /**
          * How much more than the average-bitrate estimate of the opening window

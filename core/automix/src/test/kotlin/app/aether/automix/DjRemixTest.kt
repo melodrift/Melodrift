@@ -383,11 +383,11 @@ class DjRemixTest {
     }
 
     @Test
-    fun `API preferred mid-song fractions and bar count drive in-between merge and mismatched filter blend`() {
+    fun `custom cue fractions and bar count drive in-between merge and mismatched filter blend`() {
         val deckA = track("a", bpm = 122.0, key = "A minor", vocal = 0.45)
         val deckB = track("b", bpm = 124.0, key = "C major", vocal = 0.45)
 
-        val apiPlan = planTransition(
+        val customPlan = planTransition(
             analysis = deckA,
             nextAnalysis = deckB,
             currentTrack = TransitionTrackInfo("a", 200_000),
@@ -404,15 +404,15 @@ class DjRemixTest {
             preferredBars = 12,
         )
 
-        assertTrue("ai-api-curated" in apiPlan.policyReasons)
-        assertTrue("l-cut-best-match" in apiPlan.policyReasons)
-        assertEquals(TransitionStyle.DJ_BLEND, apiPlan.transitionStyle)
-        // Lands near API's ~48% mid-song exit (~96s of 200s) and ~36% entry (~72s minus 6-bar pre-roll).
-        assertTrue(apiPlan.transitionEnd in 76.0..118.0)
-        assertTrue(apiPlan.incomingCueTime >= 42.0)
-        assertTrue(apiPlan.transitionBeats in 36..52)
+        assertTrue("custom-cues" in customPlan.policyReasons)
+        assertTrue("l-cut-best-match" in customPlan.policyReasons)
+        assertEquals(TransitionStyle.DJ_BLEND, customPlan.transitionStyle)
+        // Lands near ~48% mid-song exit (~96s of 200s) and ~36% entry (~72s minus 6-bar pre-roll).
+        assertTrue(customPlan.transitionEnd in 76.0..118.0)
+        assertTrue(customPlan.incomingCueTime >= 42.0)
+        assertTrue(customPlan.transitionBeats in 36..52)
 
-        // Wide tempo gap (92 BPM -> 128 BPM) with L-Cut/API uses interior DJ_FILTER instead of tail EQUAL_POWER.
+        // Wide tempo gap (92 BPM -> 128 BPM) with L-Cut uses interior DJ_FILTER instead of tail EQUAL_POWER.
         val slowA = track("slow", bpm = 92.0, key = "C major", vocal = 0.72)
         val fastB = track("fast", bpm = 128.0, key = "F♯ major", vocal = 0.72)
         val mismatchPlan = planTransition(

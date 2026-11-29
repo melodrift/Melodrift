@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -103,6 +105,7 @@ import app.aether.ui.Route
 import app.aether.ui.common.Load
 import app.aether.ui.common.LocalContainer
 import app.aether.ui.common.rememberLoad
+import app.aether.ui.dj.ManualDjConsole
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.foundation.layout.RowScope
@@ -211,7 +214,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     val queueSheet = rememberDragState()
     // Where the music plays: this phone, or a TV on its Wi-Fi (the cast key, beside the video's).
     val castSheet = rememberDragState()
-    val djSheet = rememberDragState()
+    val djSheet = actions.djDesk
     val cast by CastController.state.collectAsStateWithLifecycle()
     val lyricsPane = rememberDragState(give = Pull.Give, flick = Pull.Flick)
     val songVideo by container.settings.songVideo.collectAsStateWithLifecycle()
@@ -247,7 +250,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
             lyricsPane.dismiss()
             queueSheet.dismiss()
             castSheet.dismiss()
-            djSheet.dismiss()
+            if (djSheet.target == 0f) djSheet.dismiss()
         }
     }
     val insets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
@@ -367,10 +370,10 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                 }
                 Box(Modifier.at(stage.djBadge).bloom(window, player), contentAlignment = Alignment.Center) {
                     GlassPill(
-                        text = "Manual remix",
+                        text = "DJ Desk",
                         icon = Glyph.Discover,
                         small = true,
-                        onClick = { djSheet.show() },
+                        onClick = { actions.openDjDesk() },
                     )
                 }
                 Print(
@@ -514,9 +517,35 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                }
                 DragSheet(queueSheet) { QueueSheet(state) }
                 DragSheet(castSheet, height = 460.dp) { CastPicker(castSheet) }
-                DragSheet(djSheet, height = 650.dp) { ManualRemixSheet(state = state, onDismiss = { djSheet.dismiss() }) }
                 menu?.invoke()
               }
+                // Full-screen Pro Dual-Deck Manual DJ Booth layered above Now Playing
+                if (djSheet.visible) {
+                    SideEffect { djSheet.travelPx = screen }
+                    LaunchedEffect(djSheet) {
+                        var wasOpen = false
+                        snapshotFlow { djSheet.value }.collect { p ->
+                            if (p > 0.01f) wasOpen = true
+                            if (wasOpen && p <= 0.0005f && djSheet.target == 0f) {
+                                wasOpen = false
+                                container.playback.dj.close()
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationY = (1f - djSheet.value.coerceIn(0f, 1f)) * screen },
+                    ) {
+                        ManualDjConsole(
+                            onClose = {
+                                container.playback.dj.close()
+                                djSheet.hide()
+                            },
+                            headerDragModifier = Modifier.dragsOpen(djSheet),
+                        )
+                    }
+                }
                 // The words, full screen over everything; they follow the finger down to go.
                 if (lyricsPane.visible) {
                     Box(

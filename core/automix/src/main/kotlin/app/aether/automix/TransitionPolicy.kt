@@ -89,10 +89,9 @@ fun stretchReachable(outgoingBpm: Double, incomingBpm: Double): Boolean {
 /**
  * A vocal-activity mask value at or above this counts as singing.
  *
- * Measured on the open-unmix mask (Hymn for the Weekend, 2026-10-23): a clear
+ * Measured on the normalized vocal activity scale: a clear
  * chorus reads 0.57–0.71, a soft verse over the music 0.2–0.4, an instrumental
- * break 0.02–0.15. The old 0.6 called a soft verse instrumental. The DSP
- * fallback mask is rescaled onto this scale when it is stored (see
+ * break 0.02–0.15. The DSP mask is rescaled onto this scale when stored (see
  * [heuristicVocalOnModelScale]), and unmeasured instants are stored just under
  * it, so neither trips vocal logic on its own.
  */

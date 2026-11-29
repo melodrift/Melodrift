@@ -102,14 +102,17 @@ interface PlaybackEnvironment {
     /** Automix: songs measured and mixed into each other (BitChord's). */
     val automix: StateFlow<Boolean> get() = AutomixOff
 
-    /** AI DJ mixing profile ("adaptive", "club", "harmonic"). */
-    val djRemixStyle: StateFlow<app.aether.automix.DjRemixStyle> get() = DefaultDjRemixStyle
+    /** Manual DJ crossfader curve: 0 Smooth (equal power), 1 Blend (linear), 2 Cut (scratch). */
+    val djCrossfaderCurve: StateFlow<Int> get() = DefaultCrossfaderCurve
 
-    /** Whether BPM & harmonic queue optimization runs when continuous play extends the queue. */
-    val aiDjMode: StateFlow<Boolean> get() = AutomixOff
+    /** Manual DJ Auto-Cue on load: cued to first analyzed downbeat / onset when loading Deck B. */
+    val djAutoCue: StateFlow<Boolean> get() = AutomixOnDefault
 
-    /** Whether whole-song best-match L-cut blending is enabled. */
-    val lCutRemix: StateFlow<Boolean> get() = AutomixOff
+    /** Manual DJ headroom trim: peak-safe blend sum attenuation when both decks play near center. */
+    val djHeadroomTrim: StateFlow<Boolean> get() = AutomixOnDefault
+
+    /** Manual DJ default phrase bar count (4, 8, or 16 bars) for Auto-Blend assist. */
+    val djBlendBars: StateFlow<Int> get() = DefaultBlendBars
 
     /** ReplayGain (Gramophone's): 0 off, 1 by song, 2 by album. */
     val replayGain: StateFlow<Int> get() = ReplayGainOff
@@ -121,16 +124,13 @@ interface PlaybackEnvironment {
     suspend fun suggestionsAfter(track: Track): List<Track> = emptyList()
 
     /** Multi-signal recommendations (Up Next + Related consensus) for [track]. */
-    suspend fun aiDjSuggestionsAfter(track: Track): List<Station.RecommendationCandidate> =
+    suspend fun recommendationCandidatesAfter(track: Track): List<Station.RecommendationCandidate> =
         suggestionsAfter(track).mapIndexed { index, t ->
             Station.RecommendationCandidate(track = t, fromUpNext = true, similarityRank = index)
         }
 
     /** Listener likes/recents hints for personalized station ranking. */
     suspend fun tasteHints(): Station.TasteHints = Station.TasteHints()
-
-    /** Pre-warms AI DJ recommendations / analysis caches right when [track] begins playing. */
-    fun prewarmRecommendations(track: Track) {}
 
     /** A song's id, each time a copy of it from one of the listener's sources turns up after it began. */
     val lateCopies: Flow<MediaId> get() = emptyFlow()
@@ -195,6 +195,7 @@ class PlaybackService : MediaLibraryService() {
         val equaliser: EqualiserProcessor,
         val meter: AudioMeter,
         val filter: TransitionFilterProcessor,
+        val isolator: app.aether.player.dj.DjIsolatorProcessor,
         val replayGain: ReplayGainProcessor,
     )
 
@@ -238,6 +239,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var automix: AutomixController
     private lateinit var analyzer: TrackAnalyzer
     private lateinit var automixAudio: AutomixAudio
+    private lateinit var manualDj: app.aether.player.dj.ManualDjController
 
     override fun onCreate() {
         super.onCreate()
@@ -266,7 +268,12 @@ class PlaybackService : MediaLibraryService() {
             // Bit-perfect, the mixer takes one stream through untouched: two songs at once aren't that.
             // And the sleep timer due at this song's end: there's no next song to run into (BitChord's).
             // And a TV playing: it plays one song at a time, from this phone, with no second player to mix in.
-            blocked = { BitPerfectOutput.ready.value || SleepTimer.afterTrack.value || cast.active },
+            blocked = {
+                BitPerfectOutput.ready.value ||
+                    SleepTimer.afterTrack.value ||
+                    cast.active ||
+                    app.aether.player.dj.ManualDjBus.isEngaged
+            },
             onCarrying = ::onCarrying,
             onCarryEnded = ::onCarryEnded,
             soundAlignment = { SoundAlignment(active.meter, helperMeter) },
@@ -318,9 +325,6 @@ class PlaybackService : MediaLibraryService() {
                 crossfader.seconds = if (on) 0 else seconds
             }
         }
-        scope.launch { env.djRemixStyle.collect { AutomixState.djRemixStyle.value = it } }
-        scope.launch { env.aiDjMode.collect { AutomixState.aiDjMode.value = it } }
-        scope.launch { env.lCutRemix.collect { AutomixState.lCutRemix.value = it } }
         scope.launch { env.lateCopies.collect(::carryOver) }
         scope.launch { restore() }
         scope.launch { countPlays() }
@@ -415,6 +419,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        if (::manualDj.isInitialized) manualDj.close()
+        app.aether.player.dj.ManualDjBus.handler = null
         output.stop()
         saveNow()
         widgetShown?.let { if (it.playing) { WidgetState.save(this, it.copy(playing = false)); env.widgetsChanged() } }
@@ -443,8 +449,9 @@ class PlaybackService : MediaLibraryService() {
         val equaliser = EqualiserProcessor().also { it.update(env.equaliser.value) }
         val meter = AudioMeter()
         val filter = TransitionFilterProcessor()
+        val isolator = app.aether.player.dj.DjIsolatorProcessor()
         val replayGain = ReplayGainProcessor().also { it.setMode(replayGainMode(env.replayGain.value)) }
-        val dsp = DspChain(equaliser, filter, replayGain, meter)
+        val dsp = DspChain(equaliser, filter, replayGain, meter, isolator)
         val renderers = ShapedRenderers(this, dsp, output, BitPerfectOutput.forContext(this)).setEnableAudioFloatOutput(true)
         val built = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(sources)
@@ -453,7 +460,7 @@ class PlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(ownsSession)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        return Peer(built, equaliser, meter, filter, replayGain)
+        return Peer(built, equaliser, meter, filter, isolator, replayGain)
     }
 
     private fun standby(): Peer = spare ?: buildPeer(ownsSession = false).also { spare = it }
@@ -512,13 +519,43 @@ class PlaybackService : MediaLibraryService() {
             // A carry (or a plain crossfade) holds the session's player; the two never run at once.
             versionSwapActive = { crossfader.busy },
             // One stream at a time: bit-perfect, or a TV playing.
-            bitPerfect = { BitPerfectOutput.ready.value || cast.active },
+            bitPerfect = {
+                BitPerfectOutput.ready.value ||
+                    cast.active ||
+                    app.aether.player.dj.ManualDjBus.isEngaged
+            },
             mixable = ::mixable,
             // The sleep timer due at this song's end: Automix fades it out instead of mixing (BitChord's).
             sleepAfterTrack = { SleepTimer.afterTrack.value },
             onSleptAfterTrack = { SleepTimer.cancel() },
         )
         automix.start()
+        manualDj = app.aether.player.dj.ManualDjController(
+            scope = scope,
+            buildStandby = {
+                val p = standby()
+                app.aether.player.dj.DjPeerHandle(p.player, p.isolator, p.filter)
+            },
+            currentSessionHandle = {
+                val p = active
+                app.aether.player.dj.DjPeerHandle(p.player, p.isolator, p.filter)
+            },
+            onAdoptMaster = ::adopt,
+            onParkAutomation = {
+                automix.parkForExternalMixer()
+                crossfader.release()
+            },
+            onWarmTrack = { item, playing -> automixAudio.know(item, playing = playing) },
+            requestPriorityAnalysis = { trackId, durationSec -> analyzer.requestPriority(trackId, durationSec) },
+            readAnalysis = { trackId -> analyzer.analysisFor(trackId) },
+            decodeWaveform = { trackId, durationSec, bins ->
+                analyzer.mixWaveform(trackId, 0.0, durationSec, bins, force = true)
+            },
+            crossfaderCurveSetting = env.djCrossfaderCurve,
+            autoCueSetting = env.djAutoCue,
+            headroomTrimSetting = env.djHeadroomTrim,
+            blendBarsSetting = env.djBlendBars,
+        )
     }
 
     /** AETHER's rule: never across an album's next track (it's mastered to run into it). */
@@ -652,11 +689,10 @@ class PlaybackService : MediaLibraryService() {
     private fun songChanged(item: MediaItem?) {
         retried = null
         if (pendingCopy?.value != item?.mediaId) pendingCopy = null
-        item?.toTrack()?.let { track ->
+        item?.toTrack()?.let { _ ->
             automixAudio.warm(item)
             val nextIdx = player.nextMediaItemIndex
             if (nextIdx != C.INDEX_UNSET) automixAudio.warm(player.getMediaItemAt(nextIdx))
-            env.prewarmRecommendations(track)
         }
         saveSoon()
         topUp()
@@ -684,7 +720,7 @@ class PlaybackService : MediaLibraryService() {
         if (suggestedAfter == current.id.value || suggestJob?.isActive == true) return
         suggestedAfter = current.id.value
         suggestJob = scope.launch {
-            val candidates = runCatching { env.aiDjSuggestionsAfter(current) }.getOrDefault(emptyList())
+            val candidates = runCatching { env.recommendationCandidatesAfter(current) }.getOrDefault(emptyList())
             val taste = runCatching { env.tasteHints() }.getOrDefault(Station.TasteHints())
             val now = player
             // The song moved on meanwhile: the next one asks for itself.
@@ -703,8 +739,8 @@ class PlaybackService : MediaLibraryService() {
                 preferVideos = current.kind != app.aether.core.model.MediaKind.SONG,
                 taste = taste,
                 analysisOf = analysisOf,
-                aiDjActive = env.aiDjMode.value && env.automix.value,
-                preferHarmonic = env.djRemixStyle.value == app.aether.automix.DjRemixStyle.HARMONIC,
+                harmonicOrdering = env.automix.value,
+                preferHarmonic = false,
             )
             if (fresh.isNotEmpty()) now.addMediaItems(fresh.map { it.toMediaItem() })
         }
@@ -985,10 +1021,11 @@ private const val SleepFadeStepMs = 50L
 /** Automix's setting for an environment that has none (and bit-perfect's). */
 private val AutomixOff: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false)
 
-private val DefaultDjRemixStyle: StateFlow<app.aether.automix.DjRemixStyle> =
-    kotlinx.coroutines.flow.MutableStateFlow(app.aether.automix.DjRemixStyle.ADAPTIVE)
+private val AutomixOnDefault: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true)
 
-private val AiDjOn: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true)
+private val DefaultCrossfaderCurve: StateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+private val DefaultBlendBars: StateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(8)
 
 /** ReplayGain's setting for an environment that has none. */
 private val ReplayGainOff: StateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(0)

@@ -27,8 +27,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // major * 1,000,000 + minor * 1,000 + patch, so it only ever rises.
-        versionCode = 3_011_000
-        versionName = "3.11.0"
+        versionCode = 3_012_000
+        versionName = "3.12.0"
         // The TV's receiver: AETHER's own (site/cast/, once registered with Google Cast and its id
         // given here as -Paether.castReceiverId=XXXXXXXX or in gradle.properties), or Google's standard
         // one, which plays the music on its own plain screen. docs/cast.md says how.
@@ -68,19 +68,6 @@ android {
     buildFeatures {
         compose = true
         resValues = true
-    }
-    packaging {
-        jniLibs {
-            // ONNX Runtime (Automix's beat and voice models) is 35 MB for each x86 type, which only
-            // emulators and a few Chromebooks are: there, Automix measures without its models (its
-            // own beat and voice estimates), and every phone keeps the models.
-            excludes += setOf(
-                "lib/x86/libonnxruntime.so",
-                "lib/x86/libonnxruntime4j_jni.so",
-                "lib/x86_64/libonnxruntime.so",
-                "lib/x86_64/libonnxruntime4j_jni.so",
-            )
-        }
     }
 }
 

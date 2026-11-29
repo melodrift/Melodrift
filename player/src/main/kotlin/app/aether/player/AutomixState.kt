@@ -123,17 +123,11 @@ object AutomixState {
         }
     }
 
-    /** Active AI DJ mixing profile ("Adaptive AI", "Club Loop", "Harmonic Flow"). */
+    /** Active DSP automix transition profile ("Adaptive", "Club Loop", "Harmonic"). */
     val djRemixStyle = MutableStateFlow(DjRemixStyle.ADAPTIVE)
 
-    /** Whether BPM & harmonic queue optimization runs when stations extend. */
-    val aiDjMode = MutableStateFlow(true)
-
-    /** Whether whole-song best-match L-cut remixing is active. */
+    /** Whether whole-song best-match L-cut blending is enabled when Automix is on. */
     val lCutRemix = MutableStateFlow(true)
-
-    val aiDjNote = MutableStateFlow<String?>(null)
-    val aiCueHint = MutableStateFlow<AiCueHint?>(null)
 
     /** Live Deck A / Deck B telemetry (BPM, Camelot key, vocal %, stretch %, strategy). */
     val djTelemetry = MutableStateFlow(DjTelemetry())
@@ -215,15 +209,3 @@ internal fun morphWindowFor(
         MorphWindow(started = true, progress = prog, perSecond = perSec, durationSec = cfMs / 1000f)
     }
 }
-
-/** Curated phrase & FX hint supplied by the optional AI API advisor for one outgoing->incoming pair. */
-data class AiCueHint(
-    val outTrackId: String,
-    val inTrackId: String,
-    val outFrac: Double? = null,
-    val inFrac: Double? = null,
-    val overlapBars: Int? = null,
-    val fxGesture: DjFxGesture = DjFxGesture.BASS_DROP,
-    val note: String = "",
-    val sourceLabel: String = "",
-)

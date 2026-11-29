@@ -2,7 +2,7 @@
 
 <p align="center">
 <b>Pure AMOLED black music player for Android.</b><br>
-Built around the sound — Liquid Glass, Automix DJ mixing, Spotify login &amp; library sync, and full looping Canvas cover videos.
+Built around the sound — Liquid Glass, Pro Dual-Deck Manual DJ Booth, Spotify login &amp; library sync, and full looping Canvas cover videos.
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ Requires Android 10 or later. Every release is signed consistently so new releas
 
 - **Pure `#000000` AMOLED Palette & Liquid Glass.** Zero-glow `#000000` canvas, surfaces, widget placeholders, and frosted liquid glass enabled out of the box with full-screen edge-to-edge layout.
 - **Halftone Particle Dispersion Across Canvas & Posters.** While Automix blends two tracks, halftone particles lift from the bottom of the outgoing cover or Canvas video, arc upward while morphing into the incoming track's artwork colors, and settle top-down to complete the next album image — timed automatically to your **Crossfade** duration across Android 10+ (GPU programmable meshes on Android 14+ and Canvas dispersion on Android 10–13).
-- **Instant Neural ONNX & API-Guided In-Between DJ Merge.** Instant 15s head-stream BPM & BeatThis! neural beat tracking paired with UMX-HQ vocal isolation, plus optional **OpenAI-compatible** (OpenAI, Groq, OpenRouter, Ollama / local servers, Gemini OAI, custom Base URLs) or Google Gemini curation with live **Check API** verification. When playing any two tracks with an API configured, AURA automatically asks the API — using measured BPM, Camelot keys, energy & vocal gaps from both songs — whether to merge **mid-song ("in between")** or at the outro, picking the exact Song A exit, Song B entry, bar length (`4–16` bars), and S-curve Bass Swap / Filter Sweep FX.
+- **Pro Dual-Deck Manual DJ Desk (Pure On-Device C++ DSP).** Real-time dual-player DJ booth with 60–120 fps stacked 3-band scrolling waveforms & beat grids, sub-beat phase meter, interactive vinyl jog platters, `-16%..+16%` pitch faders with octave-aware tempo Sync & pitch bend nudge, CDJ CUE + 4 hot cues, quantized `1/4–16` beat loops, Linkwitz-Riley 4th-order 3-band Isolator EQ + band kills, bipolar LPF/HPF filter, BPM-synced echo, channel faders with live VU meters, hardware crossfader (`Smooth`, `Blend`, `Cut`), and manual timed phrase Auto-Blend — powered purely by deterministic on-device C++ DSP BPM/key/phrase analysis with zero AI models or external AI APIs.
 - **Precision Search & Harmonic Recommendations.** Studio-master search ranking prioritizes official recordings cleanly over unintended slowed/nightcore/karaoke uploads unless queried, while continuous play merges Up Next radio, Related shelves, listener taste affinity, and Camelot/BPM flow.
 - **Spotify Account Sign-In & Library.** Dedicated in-app Spotify login page (`accounts.spotify.com` with Keystore AES-256-GCM sealed `sp_dc` session and optional manual cookie entry) so you can browse and play your Spotify **Liked Songs** and personal playlists directly or import them into your Library.
 - **Multi-Source Song Cover Videos.** Looping Canvas cover playback across **Apple Music Motion Artwork**, **Spotify Canvas** (with priority toggle when signed in), **Tidal 1280px looping covers**, and the community index.
@@ -52,7 +52,7 @@ Release builds are compiled unsigned on CI without keystore credentials in the r
 
 ## Credits
 
-AURA builds upon upstream [AETHER](https://github.com/GHOSTxASR/AETHER) and [BitChord](https://github.com/kushagrasinghx/BitChord) (GPL-3.0), alongside PODIUM, LastWave-Native, Gramophone, Kyant's Backdrop, Media3, Coil, ONNX Runtime, Signalsmith Stretch, and AutoEq. Full licence texts and attributions are maintained in [`third_party/NOTICES.md`](third_party/NOTICES.md) and [`third_party/STATUE_PHOTOS.md`](third_party/STATUE_PHOTOS.md).
+AURA builds upon upstream [AETHER](https://github.com/GHOSTxASR/AETHER) and [BitChord](https://github.com/kushagrasinghx/BitChord) (GPL-3.0), alongside PODIUM, LastWave-Native, Gramophone, Kyant's Backdrop, Media3, Coil, Signalsmith Stretch, and AutoEq. Full licence texts and attributions are maintained in [`third_party/NOTICES.md`](third_party/NOTICES.md) and [`third_party/STATUE_PHOTOS.md`](third_party/STATUE_PHOTOS.md).
 
 ## Licence
 

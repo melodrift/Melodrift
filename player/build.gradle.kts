@@ -18,8 +18,6 @@ android {
             version = "3.22.1"
         }
     }
-    // The models are read whole into ONNX Runtime: stored, not compressed, they open at once.
-    androidResources { noCompress += "onnx" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -33,7 +31,6 @@ tasks.withType<KotlinCompile>().configureEach {
 dependencies {
     api(project(":core:model"))
     api(project(":core:automix"))
-    implementation(libs.onnxruntime.android)
     // Automix's measured features travel as JSON between the native analyser and Kotlin.
     implementation(libs.kotlinx.serialization.json)
     api(libs.media3.session)
