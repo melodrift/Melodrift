@@ -105,7 +105,6 @@ import app.aether.ui.Route
 import app.aether.ui.common.Load
 import app.aether.ui.common.LocalContainer
 import app.aether.ui.common.rememberLoad
-import app.aether.ui.dj.ManualDjConsole
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.foundation.layout.RowScope
@@ -519,33 +518,6 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                 DragSheet(castSheet, height = 460.dp) { CastPicker(castSheet) }
                 menu?.invoke()
               }
-                // Full-screen Pro Dual-Deck Manual DJ Booth layered above Now Playing
-                if (djSheet.visible) {
-                    SideEffect { djSheet.travelPx = screen }
-                    LaunchedEffect(djSheet) {
-                        var wasOpen = false
-                        snapshotFlow { djSheet.value }.collect { p ->
-                            if (p > 0.01f) wasOpen = true
-                            if (wasOpen && p <= 0.0005f && djSheet.target == 0f) {
-                                wasOpen = false
-                                container.playback.dj.close()
-                            }
-                        }
-                    }
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { translationY = (1f - djSheet.value.coerceIn(0f, 1f)) * screen },
-                    ) {
-                        ManualDjConsole(
-                            onClose = {
-                                container.playback.dj.close()
-                                djSheet.hide()
-                            },
-                            headerDragModifier = Modifier.dragsOpen(djSheet),
-                        )
-                    }
-                }
                 // The words, full screen over everything; they follow the finger down to go.
                 if (lyricsPane.visible) {
                     Box(

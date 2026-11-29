@@ -281,6 +281,29 @@ object DjMath {
         return startMs to endMs
     }
 
+    /**
+     * Decides whether Deck B should assume primary playback focus when closing DJ Desk.
+     *
+     * Handles both crossfader/channel dominance when both decks hold tracks and the
+     * empty-Deck-A case (e.g. opened from Track Menu "Load to DJ Deck B" with no song playing).
+     */
+    fun isDeckBDominant(
+        hasDeckATrack: Boolean,
+        deckAPlaying: Boolean,
+        hasDeckBTrack: Boolean,
+        deckBPlaying: Boolean,
+        volA: Float,
+        volB: Float,
+        crossfader: Float,
+    ): Boolean {
+        if (!hasDeckBTrack) return false
+        if (!deckBPlaying && deckAPlaying) return false
+        if (!hasDeckATrack) {
+            return (deckBPlaying && (volB > 0.05f || crossfader >= -0.2f)) || crossfader > 0.2f
+        }
+        return volB > volA + 0.05f || (crossfader > 0.2f && !deckAPlaying)
+    }
+
     /** Formats fractional beat labels cleanly for UI (`"1/4"`, `"1/2"`, `"1"`, `"4"`, `"16"`). */
     fun formatBeats(beats: Double): String = when {
         abs(beats - 0.25) < 0.01 -> "1/4"

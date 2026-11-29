@@ -22,7 +22,7 @@ internal object ManualDjBus {
 }
 
 internal interface DjControlsBackend {
-    fun open()
+    fun open(initialDeckB: Track? = null)
     fun close()
     fun setMaster(deck: DeckId)
     fun loadTrack(deck: DeckId, track: Track)
@@ -61,7 +61,7 @@ internal interface DjControlsBackend {
 class DjControls {
     val state: StateFlow<ManualDjState> get() = ManualDjBus.state
 
-    fun open() { ManualDjBus.handler?.open() }
+    fun open(initialDeckB: Track? = null) { ManualDjBus.handler?.open(initialDeckB) }
     fun close() { ManualDjBus.handler?.close() }
     fun setMaster(deck: DeckId) { ManualDjBus.handler?.setMaster(deck) }
     fun loadTrack(deck: DeckId, track: Track) { ManualDjBus.handler?.loadTrack(deck, track) }

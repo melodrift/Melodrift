@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.12.1] - 2026-11-29
+
+### Fixed
+- **DJ Desk** now opens over the shell from `"Load to DJ Deck B"` or **Settings → Sound** even when no track is currently playing, and reliably cleans up dual-deck state when dragged shut.
+- Deck A/B **C++ DSP analysis & 3-band waveform** hydration now retries cleanly while streamed tracks finish downloading into the audio cache, and stops spinning when a stream cannot be decoded.
+- Deck players inside DJ Desk stay paused at track end instead of triggering radio auto-top-up or silently advancing into the listener's preserved queue, and hand playback focus cleanly back to Deck B when Deck A was empty.
+- Updated `docs/architecture.md` to reflect pure deterministic C++ DSP analysis and Manual `DJ Desk` (removing stale Beat This!, open-unmix, and ONNX Runtime notes).
+
 ## [3.12.0] - 2026-11-29
 
 ### Added

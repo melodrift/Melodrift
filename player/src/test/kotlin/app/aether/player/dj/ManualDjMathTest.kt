@@ -4,6 +4,7 @@ import app.aether.player.automix.TransitionFilterProcessor
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -122,5 +123,57 @@ class ManualDjMathTest {
         // Very slow BPM clamps safely below 1.0s buffer size.
         val clamped = DjMath.echoDelaySeconds(60.0, 2.0)
         assertTrue(abs(clamped - 0.95f) < 1e-4f)
+    }
+
+    @Test
+    fun deckDominanceOnExitHandlesEmptyDeckAAndCrossfaderPosition() {
+        // When Deck A is empty and Deck B is playing near center crossfader, Deck B takes focus.
+        assertTrue(
+            DjMath.isDeckBDominant(
+                hasDeckATrack = false,
+                deckAPlaying = false,
+                hasDeckBTrack = true,
+                deckBPlaying = true,
+                volA = 0.707f,
+                volB = 0.707f,
+                crossfader = 0f,
+            ),
+        )
+        // When Deck A is empty and Deck B is muted at full-A crossfader, don't unmute Deck B on close.
+        assertFalse(
+            DjMath.isDeckBDominant(
+                hasDeckATrack = false,
+                deckAPlaying = false,
+                hasDeckBTrack = true,
+                deckBPlaying = true,
+                volA = 1f,
+                volB = 0f,
+                crossfader = -1f,
+            ),
+        )
+        // When both decks carry tracks and Deck B dominates volume, Deck B takes focus.
+        assertTrue(
+            DjMath.isDeckBDominant(
+                hasDeckATrack = true,
+                deckAPlaying = true,
+                hasDeckBTrack = true,
+                deckBPlaying = true,
+                volA = 0.1f,
+                volB = 0.9f,
+                crossfader = 0.8f,
+            ),
+        )
+        // If Deck B is paused while Deck A is playing, Deck A keeps focus.
+        assertFalse(
+            DjMath.isDeckBDominant(
+                hasDeckATrack = true,
+                deckAPlaying = true,
+                hasDeckBTrack = true,
+                deckBPlaying = false,
+                volA = 0.2f,
+                volB = 0.8f,
+                crossfader = 0.8f,
+            ),
+        )
     }
 }

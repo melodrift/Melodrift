@@ -68,10 +68,12 @@ internal class ManualDjController(
     private var rightListener: Player.Listener? = null
 
     private var preservedQueueTail: List<MediaItem> = emptyList()
+    private var savedRepeatMode: Int = Player.REPEAT_MODE_OFF
     private val userTouchedSeek = mutableSetOf<DeckId>()
     private val scrubWasPlaying = mutableMapOf<DeckId, Boolean>()
     private val scrubTargetMs = mutableMapOf<DeckId, Long>()
     private val lastScrubSeekUptime = mutableMapOf<DeckId, Long>()
+    private val lastAnalysisAskUptime = mutableMapOf<DeckId, Long>()
     private val nudgePercent = mutableMapOf(DeckId.A to 0f, DeckId.B to 0f)
     private val smoothMeterPeak = mutableMapOf(DeckId.A to 0f, DeckId.B to 0f)
     private val smoothMeterRms = mutableMapOf(DeckId.A to 0f, DeckId.B to 0f)
@@ -115,9 +117,12 @@ internal class ManualDjController(
         }
     }
 
-    override fun open() {
+    override fun open(initialDeckB: Track?) {
         val current = ManualDjBus._state.value
-        if (current.active) return
+        if (current.active) {
+            if (initialDeckB != null) loadTrack(DeckId.B, initialDeckB)
+            return
+        }
 
         onParkAutomation()
 
@@ -126,8 +131,18 @@ internal class ManualDjController(
         leftPeer = primary
         rightPeer = secondary
 
-        // Preserve items queued after the active track so handing off back to single-player keeps Up Next intact.
+        // Preserve items queued after the active track and repeat state so handing off back keeps Up Next intact.
         preservedQueueTail = snapshotQueueTail(primary.player)
+        savedRepeatMode = primary.player.repeatMode
+
+        primary.player.repeatMode = Player.REPEAT_MODE_OFF
+        primary.player.pauseAtEndOfMediaItems = true
+        primary.player.playbackParameters = PlaybackParameters.DEFAULT
+
+        secondary.player.playWhenReady = false
+        secondary.player.repeatMode = Player.REPEAT_MODE_OFF
+        secondary.player.pauseAtEndOfMediaItems = true
+        secondary.player.playbackParameters = PlaybackParameters.DEFAULT
 
         attachPlayerListener(DeckId.A, primary)
         attachPlayerListener(DeckId.B, secondary)
@@ -152,10 +167,14 @@ internal class ManualDjController(
 
         val nextIdx = primary.player.nextMediaItemIndex
         val nextItem = if (nextIdx != C.INDEX_UNSET) primary.player.getMediaItemAt(nextIdx) else null
-        val trackB = nextItem?.toTrack()
+        val targetDeckB = initialDeckB ?: nextItem?.toTrack()
+        if (targetDeckB == null) {
+            secondary.player.clearMediaItems()
+        }
 
         userTouchedSeek.clear()
         scrubWasPlaying.clear()
+        lastAnalysisAskUptime.clear()
         nudgePercent[DeckId.A] = 0f
         nudgePercent[DeckId.B] = 0f
         smoothMeterPeak[DeckId.A] = 0f
@@ -163,16 +182,18 @@ internal class ManualDjController(
         smoothMeterRms[DeckId.A] = 0f
         smoothMeterRms[DeckId.B] = 0f
 
-        val initA = DeckState(
+        val rawA = DeckState(
             id = DeckId.A,
             track = trackA,
             isReady = primary.player.playbackState == Player.STATE_READY,
             isPlaying = playingA,
+            isAnalysing = trackA != null,
             clock = DeckClock(posA, System.nanoTime(), 1f, playingA),
             durationMs = durA,
             cuePointMs = 0L,
             waveform = trackA?.id?.value?.let { waveformCache[it] },
         )
+        val initA = trackA?.let { rawA.withAnalysis(readAnalysis(it.id.value)) } ?: rawA
 
         val initB = DeckState(id = DeckId.B)
 
@@ -193,8 +214,8 @@ internal class ManualDjController(
         if (itemA != null && trackA != null) {
             prepareAnalysisAndWaveform(DeckId.A, itemA, trackA, durA)
         }
-        if (trackB != null) {
-            loadTrack(DeckId.B, trackB)
+        if (targetDeckB != null) {
+            loadTrack(DeckId.B, targetDeckB)
         }
 
         startTicker()
@@ -210,6 +231,7 @@ internal class ManualDjController(
         autoBlendJob = null
         waveformJobs.values.forEach { it.cancel() }
         waveformJobs.clear()
+        lastAnalysisAskUptime.clear()
 
         val peerA = leftPeer
         val peerB = rightPeer
@@ -223,9 +245,15 @@ internal class ManualDjController(
                 st.crossfaderCurve,
                 st.headroomTrim,
             )
-            val bDominant = st.deckB.track != null &&
-                (st.deckB.isPlaying || !st.deckA.isPlaying) &&
-                (volB > volA + 0.05f || st.crossfader > 0.2f && !st.deckA.isPlaying)
+            val bDominant = DjMath.isDeckBDominant(
+                hasDeckATrack = st.deckA.track != null,
+                deckAPlaying = st.deckA.isPlaying,
+                hasDeckBTrack = st.deckB.track != null,
+                deckBPlaying = st.deckB.isPlaying,
+                volA = volA,
+                volB = volB,
+                crossfader = st.crossfader,
+            )
 
             val winner = if (bDominant) peerB else peerA
             val loser = if (bDominant) peerA else peerB
@@ -238,10 +266,13 @@ internal class ManualDjController(
                 peer.filter.parkEcho()
                 peer.filter.setBlendTrim(1f)
                 peer.player.playbackParameters = PlaybackParameters.DEFAULT
+                peer.player.pauseAtEndOfMediaItems = false
             }
 
             loser.player.playWhenReady = false
+            loser.player.repeatMode = Player.REPEAT_MODE_OFF
             loser.player.volume = 1f
+            winner.player.repeatMode = savedRepeatMode
             winner.player.volume = 1f
 
             // Ensure the winning deck keeps the listener's preserved Up Next queue items.
@@ -262,6 +293,7 @@ internal class ManualDjController(
         leftPeer = null
         rightPeer = null
         preservedQueueTail = emptyList()
+        savedRepeatMode = Player.REPEAT_MODE_OFF
         ManualDjBus._state.value = ManualDjState(active = false)
     }
 
@@ -287,33 +319,26 @@ internal class ManualDjController(
         val cachedWave = waveformCache[track.id.value]
         val existingAnalysis = readAnalysis(track.id.value)
 
+        lastAnalysisAskUptime.remove(deck)
+
         updateDeck(deck) { prev ->
             prev.copy(
                 track = track,
                 isLoading = true,
                 isReady = false,
                 isPlaying = false,
-                isAnalysing = !existingAnalysis.isUsable,
+                isAnalysing = true,
                 errorMessage = null,
                 clock = DeckClock(0L, System.nanoTime(), 1f, false),
                 durationMs = durMs.takeIf { it > 0L } ?: (existingAnalysis.duration * 1000.0).roundToLong().coerceAtLeast(0L),
-                analyzedBpm = if (existingAnalysis.isUsable) existingAnalysis.bpm else 0.0,
-                beatConfidence = if (existingAnalysis.isUsable) existingAnalysis.beatConfidence else 0.0,
                 pitchPercent = 0f,
                 syncEnabled = false,
-                key = if (existingAnalysis.isUsable) existingAnalysis.key else "",
-                camelot = if (existingAnalysis.isUsable) HarmonicWheel.toCamelot(existingAnalysis.key) else "",
-                beatGrid = existingAnalysis.tailBeats?.beats?.ifEmpty { null }
-                    ?: existingAnalysis.headBeats?.beats.orEmpty(),
-                downbeats = existingAnalysis.downbeats,
-                phrases = existingAnalysis.phraseBoundaries,
-                firstBeatSec = existingAnalysis.firstBeat,
                 cuePointMs = 0L,
                 isCuePreviewing = false,
                 hotCues = emptyMap(),
                 loop = BeatLoopState(),
                 waveform = cachedWave,
-            )
+            ).withAnalysis(existingAnalysis)
         }
 
         peer.player.playWhenReady = false
@@ -351,7 +376,9 @@ internal class ManualDjController(
         if (st.track == null) return
 
         // Restart from top or cue point if deck reached track end.
-        if (peer.player.playbackState == Player.STATE_ENDED) {
+        if (peer.player.playbackState == Player.STATE_ENDED ||
+            (st.durationMs > 0L && peer.player.currentPosition >= st.durationMs - 250L)
+        ) {
             val restartMs = st.cuePointMs.coerceIn(0L, max(0L, st.durationMs - 200L))
             peer.player.seekTo(restartMs)
         }
@@ -874,13 +901,10 @@ internal class ManualDjController(
             updated = updated.copy(durationMs = playerDur)
         }
 
-        // Hydrate C++ DSP BPM / key / beatgrid once TrackAnalyzer completes.
+        // Hydrate C++ DSP BPM / key / beatgrid once TrackAnalyzer completes (and re-ask while streaming download settles).
         if (trackId != null && (updated.analyzedBpm <= 0.0 || updated.beatGrid.isEmpty() || updated.isAnalysing)) {
             val analysis = readAnalysis(trackId)
             if (analysis.isUsable) {
-                val beats = analysis.tailBeats?.beats?.ifEmpty { null }
-                    ?: analysis.headBeats?.beats.orEmpty()
-                val newKey = analysis.key
                 val cueUpdate = if (
                     ManualDjBus._state.value.autoCue &&
                     deck !in userTouchedSeek &&
@@ -897,16 +921,7 @@ internal class ManualDjController(
                     updated.cuePointMs
                 }
 
-                updated = updated.copy(
-                    analyzedBpm = analysis.bpm,
-                    beatConfidence = analysis.beatConfidence,
-                    key = newKey,
-                    camelot = HarmonicWheel.toCamelot(newKey),
-                    beatGrid = beats,
-                    downbeats = analysis.downbeats,
-                    phrases = analysis.phraseBoundaries,
-                    firstBeatSec = analysis.firstBeat,
-                    isAnalysing = false,
+                updated = updated.withAnalysis(analysis).copy(
                     cuePointMs = cueUpdate,
                     clock = if (cueUpdate != updated.cuePointMs) {
                         DeckClock(cueUpdate, System.nanoTime(), effectiveSpeedOf(deck, updated), false)
@@ -914,6 +929,16 @@ internal class ManualDjController(
                         updated.clock
                     },
                 )
+            } else if (analysis.status == TrackAnalysis.STATUS_READY) {
+                updated = updated.copy(isAnalysing = false)
+            } else if (updated.isAnalysing) {
+                val now = SystemClock.elapsedRealtime()
+                val lastAsk = lastAnalysisAskUptime[deck] ?: 0L
+                if (now - lastAsk >= ANALYSIS_RETRY_MS) {
+                    lastAnalysisAskUptime[deck] = now
+                    val durSec = if (updated.durationMs > 0L) updated.durationMs / 1000.0 else 180.0
+                    requestPriorityAnalysis(trackId, durSec)
+                }
             }
         }
 
@@ -923,14 +948,15 @@ internal class ManualDjController(
     private fun prepareAnalysisAndWaveform(deck: DeckId, item: MediaItem, track: Track, durMs: Long) {
         onWarmTrack(item, true)
         val durSec = if (durMs > 0L) durMs / 1000.0 else 180.0
+        lastAnalysisAskUptime[deck] = SystemClock.elapsedRealtime()
         requestPriorityAnalysis(track.id.value, durSec)
 
         if (waveformCache.containsKey(track.id.value)) return
         waveformJobs[deck]?.cancel()
         waveformJobs[deck] = scope.launch {
             val bins = (durSec * BINS_PER_SECOND).roundToInt().coerceIn(MIN_WAVEFORM_BINS, MAX_WAVEFORM_BINS)
-            // Retry cleanly a few times while streaming copies finish writing initial audio chunks.
-            for (attempt in 0 until 4) {
+            // Retry cleanly while streaming copies finish downloading into Automix's audio cache.
+            for (attempt in 0 until MAX_WAVEFORM_ATTEMPTS) {
                 if (!ManualDjBus.isEngaged || deckState(deck).track?.id != track.id) return@launch
                 val targetDur = deckState(deck).durationMs.takeIf { it > 0L }?.div(1000.0) ?: durSec
                 val bands = withContext(Dispatchers.IO) {
@@ -943,7 +969,7 @@ internal class ManualDjController(
                     }
                     return@launch
                 }
-                delay(1_200L)
+                delay(WAVEFORM_RETRY_DELAY_MS)
             }
         }
     }
@@ -1152,6 +1178,25 @@ internal class ManualDjController(
         }
     }
 
+    private fun DeckState.withAnalysis(analysis: TrackAnalysis): DeckState {
+        if (!analysis.isUsable) {
+            return if (analysis.status == TrackAnalysis.STATUS_READY) copy(isAnalysing = false) else this
+        }
+        val beats = analysis.tailBeats?.beats?.ifEmpty { null }
+            ?: analysis.headBeats?.beats.orEmpty()
+        return copy(
+            analyzedBpm = analysis.bpm,
+            beatConfidence = analysis.beatConfidence,
+            key = analysis.key,
+            camelot = HarmonicWheel.toCamelot(analysis.key),
+            beatGrid = beats,
+            downbeats = analysis.downbeats,
+            phrases = analysis.phraseBoundaries,
+            firstBeatSec = analysis.firstBeat,
+            isAnalysing = false,
+        )
+    }
+
     private fun updateState(transform: (ManualDjState) -> ManualDjState) {
         ManualDjBus._state.value = transform(ManualDjBus._state.value)
     }
@@ -1159,6 +1204,9 @@ internal class ManualDjController(
     companion object {
         private const val TAG = "AetherManualDj"
         private const val TICK_MS = 40L
+        private const val ANALYSIS_RETRY_MS = 650L
+        private const val MAX_WAVEFORM_ATTEMPTS = 12
+        private const val WAVEFORM_RETRY_DELAY_MS = 1_000L
         private const val LOOP_WRAP_GUARD_MS = 18L
         private const val LOOP_DEBOUNCE_MS = 90L
         private const val CLOCK_DRIFT_RESYNC_MS = 70L

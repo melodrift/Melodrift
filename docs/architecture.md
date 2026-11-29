@@ -25,7 +25,7 @@ Canvas. No analytics, no tracking.
 | Offline library | **PODIUM**: MediaStore scan, Room database, offline playability, local full-text search, downloads, stream cache keyed by song and quality | LastWave only lists picked folders as one playlist |
 | Custom sources | **Both**: the addon protocol they share (`manifest.json`, `/search`, `/stream/{id}`); LastWave's quality metadata (bit depth, sample rate, hi-res and Atmos flags, not stopping at a downgraded answer) and `StreamAlignment`; PODIUM's exact-recording matcher, per-source health and circuit breaker, 5 s budget, background retries and mid-song crossfade to the better copy | §4 |
 | Playlists in and out | **LastWave**'s import pipeline, ported to `:core:transfer`: its CSV, TSV, M3U and text-list reading (`CsvPlaylistImporter`), the public Spotify embed page and Apple Music page readers, a link checked against the words beside it, its query order, its same-song rule and never saving a playlist twice (`PlaylistRepository.save`). **PODIUM**'s exact-recording rules decide a match (a live take never stands in for the studio one). AETHER's own: its file (`AetherFile`), Spotify's data download, and each playlist's origin (`Origins`), so a playlist imported again only gains what it's missing | Every playlist the listener has elsewhere, with no account there; 38 + 16 tests |
-| Automix | **BitChord**'s Automix, ported whole: its analysis (`TrackAnalyzer`: the native DSP pass for tempo, beat grid, energy, phrases, key and mix points; the Beat This! model for the head and tail beat grids; the open-unmix model for where the voice is), its policy and planner (`TransitionPolicy`, `TransitionPlanner`, from Orchard: phrase- and bar-aligned windows, cue points, tempo matching, styles), its two-player controller (`CrossfadeController`, here `AutomixController`: the incoming song armed on the standby player at its cue, the handoff mid-blend, phase lock, holding the outgoing song at its end) and its filter (`TransitionFilterProcessor`: 24 dB/octave sweeps, bass swap, echo out, headroom trim). AETHER's own: the audio it reads (`AutomixAudio`), the filters' lead measured from Media3's stream position, and the change of cover (`DotMorph` in colour) | The best automix of the apps studied: DJ transitions where the evidence allows, a crossfade where it doesn't |
+| Automix | **BitChord**'s Automix, ported whole: its analysis (`TrackAnalyzer`: deterministic native C++ DSP passes for tempo, beat grid, energy, phrases, spectral vocal heuristic, key and mix points), its policy and planner (`TransitionPolicy`, `TransitionPlanner`, from Orchard: phrase- and bar-aligned windows, cue points, tempo matching, styles), its two-player controller (`CrossfadeController`, here `AutomixController`: the incoming song armed on the standby player at its cue, the handoff mid-blend, phase lock, holding the outgoing song at its end) and its filter (`TransitionFilterProcessor`: 24 dB/octave sweeps, bass swap, echo out, headroom trim), plus AETHER's dual-deck Manual **DJ Desk** (`ManualDjController`, `DjIsolatorProcessor`, `ManualDjConsole`). AETHER's own: the audio it reads (`AutomixAudio`), the filters' lead measured from Media3's stream position, and the change of cover (`DotMorph` in colour) | The best automix of the apps studied: DJ transitions where the evidence allows, a crossfade where it doesn't, plus full manual dual-deck control |
 | Spotify | Playlists only: a public playlist by its link (the embed page Spotify serves anyone, its first 100 songs) and every playlist, liked songs included, from Spotify's own "Download your data". Not its sign-in (§5) | Nothing of Spotify's is played; nothing is asked for in the listener's name |
 
 ## 3. Audio quality: PODIUM against LastWave
@@ -113,9 +113,8 @@ decent-usb-audio-driver (MIT), libsoxr (LGPL-2.1, built as a shared library), Ne
 Automix is BitChord's (GPL-3.0, Kushagra Singh). Its policy, planner, analysis model and analyser
 are from Orchard (AGPL-3.0, SFG545): those files say so in their headers and stay under the AGPL as
 part of this GPL-3.0 work, as GPLv3 §13 allows. Signalsmith Stretch and Signalsmith Linear (MIT) are
-verbatim in `player/src/main/cpp/native/third_party`. The beat model is Beat This! (CPJKU, MIT) and the
-voice model open-unmix's UMX-HQ vocals (MIT), both as BitChord quantised them; ONNX Runtime runs them
-(MIT).
+verbatim in `player/src/main/cpp/native/third_party`. All beat, downbeat, key, phrase, and spectral
+vocal analysis runs purely in deterministic native C++ DSP (no bundled neural models or ONNX Runtime).
 
 ## 8. Modules (planned)
 
@@ -485,12 +484,13 @@ voice model open-unmix's UMX-HQ vocals (MIT), both as BitChord quantised them; O
   every format's two ends): `VISIONOS` served every song tried, age-restricted videos too; `ANDROID_VR`
   served the songs (ATV) and refused most videos; `IOS` refused all. BitChord and LastWave keep
   NewPipe's extractor as a last failsafe, as PODIUM does; AETHER doesn't yet.
-- **Automix** (`player` `AutomixController`, `TrackAnalyzer`, `AutomixAudio`, `TransitionFilterProcessor`;
-  `core:automix`; BitChord's, built 2026-11-16): Settings ▸ Sound, off by default. The engine has two
-  players built the same way, each with its own equaliser, meter and transition filter; one has the
+- **Automix & Manual DJ Desk** (`player` `AutomixController`, `ManualDjController`, `DjIsolatorProcessor`, `TrackAnalyzer`, `AutomixAudio`, `TransitionFilterProcessor`;
+  `core:automix`; BitChord's, built 2026-11-16, with zero-AI C++ DSP + Manual DJ Desk added 2026-11-29): Settings ▸ Sound, off by default. The engine has two
+  players built the same way, each with its own equaliser, meter, 3-band LR4 isolator (`DjIsolatorProcessor`), and transition filter; one has the
   session, the audio focus and the headphones, the other stands by. A song is measured once and kept
-  measured (`AnalysisStore`): the native DSP pass over the whole song, then Beat This! and open-unmix
-  over its first ~45 s and last ~68 s, the only parts a transition reads. Its audio is read where it
+  measured (`AnalysisStore`): deterministic native C++ DSP passes over the song (tempo, beat grid,
+  downbeats, phrases, key, energy, spectral vocal heuristic, and mix points), plus a 15 s fast head
+  preview while streaming. Its audio is read where it
   is: a kept song's file, a song in the old keep, the phone's own; a stream is fetched whole into
   Automix's own cache (256 MB, least recently used first), the next song as it will be heard
   (`StreamPurpose.LISTEN`, the copy the player chooses) and the playing one as its own stream; a copy in
@@ -516,8 +516,10 @@ voice model open-unmix's UMX-HQ vocals (MIT), both as BitChord quantised them; O
   built: its planner falls back to the blends. On Now Playing the dial's inner ring is brighter where the
   mix will be; during it the cover goes up as dots of its own colour and comes down as the next one's,
   following the blend's own progress (the incoming player's clock) frame by frame; a real mix (not a
-  plain crossfade) says "Automixing" at the foot. ONNX Runtime ships for ARM only: on x86 the models
-  don't run and Automix measures with its DSP alone.
+  plain crossfade) says "Automixing" at the foot. For direct hands-on mixing, **DJ Desk** (`ManualDjConsole`
+  / `ManualDjController`) runs both decks live with zero AI models or external API hooks, exposing stacked
+  3-band waveforms, phase alignment, vinyl jog scratch platters, ±16% pitch/sync, CDJ CUE, hot cues,
+  quantized beat loops, LR4 isolator EQs with kills, LPF/HPF sweeps, BPM echo, and manual crossfader contours.
 - **Automix, measured on the A059 (2026-11-17).** Speed is the AudioTrack's own
   (`setEnableAudioOutputPlaybackParameters`, as BitChord does), its buffer sized for 1.5x, not
   Media3's 8x (`SpeedSizedBuffer`). Done by Media3's Sonic instead, every change of speed drained and

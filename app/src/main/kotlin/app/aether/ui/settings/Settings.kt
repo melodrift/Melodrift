@@ -125,7 +125,6 @@ fun SettingsScreen() {
     val djBlendBars by settings.djBlendBars.collectAsStateWithLifecycle()
     val djAutoCue by settings.djAutoCue.collectAsStateWithLifecycle()
     val djHeadroomTrim by settings.djHeadroomTrim.collectAsStateWithLifecycle()
-    val playbackState by container.playback.state.collectAsStateWithLifecycle()
     val updatesAutomatic by container.updates.automatic.collectAsStateWithLifecycle()
     val phoneFolders by container.local.folders.collectAsStateWithLifecycle()
     val phoneChoice by container.local.selection.collectAsStateWithLifecycle()
@@ -323,16 +322,14 @@ fun SettingsScreen() {
                     "Trim summed peaks gently when mixing both decks near full volume across center.",
                     djHeadroomTrim,
                 ) { settings.setDjHeadroomTrim(!djHeadroomTrim) }
-                if (playbackState.current != null) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Words(
-                            "DJ Desk",
-                            "Dual-deck manual DJ console with 3-band LR4 isolators, LPF/HPF filter, BPM echo, vinyl jog platters, hot cues, beat loops, and stacked waveforms.",
-                            Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(18.dp))
-                        GlassPill("Open", small = true, trailingIcon = Glyph.Forward, onClick = { actions.openDjDesk() })
-                    }
+                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Words(
+                        "DJ Desk",
+                        "Dual-deck manual DJ console with 3-band LR4 isolators, LPF/HPF filter, BPM echo, vinyl jog platters, hot cues, beat loops, and stacked waveforms.",
+                        Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(18.dp))
+                    GlassPill("Open", small = true, trailingIcon = Glyph.Forward, onClick = { actions.openDjDesk() })
                 }
                 Rule()
             }

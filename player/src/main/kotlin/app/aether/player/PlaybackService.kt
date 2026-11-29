@@ -713,6 +713,7 @@ class PlaybackService : MediaLibraryService() {
      * screen), so a long listen with the app closed never runs dry; never while the queue repeats.
      */
     private fun topUp() {
+        if (app.aether.player.dj.ManualDjBus.isEngaged) return
         val p = player
         if (p.repeatMode != Player.REPEAT_MODE_OFF || p.mediaItemCount == 0) return
         val current = p.currentMediaItem?.toTrack() ?: return
@@ -877,20 +878,22 @@ class PlaybackService : MediaLibraryService() {
 
     private inner class Watcher : Player.Listener {
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            saveSoon()
             publishWidget()
+            if (app.aether.player.dj.ManualDjBus.isEngaged) return
+            saveSoon()
             cast.onLocalQueueChanged()
             // A queue just played, or cut short: what plays on after it, once it has settled.
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) scope.launch { topUp() }
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            publishWidget()
+            if (app.aether.player.dj.ManualDjBus.isEngaged) return
             // "Sleep after this song": the queue moving on by itself is the moment the song the listener
             // meant has finished. A repeat counts too, or the timer would never fire with repeat-one on.
             if (SleepTimer.afterTrack.value &&
                 (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
             ) sleepNow()
             songChanged(mediaItem)
-            publishWidget()
             // A TV, if it's the speaker, is put on whatever became current (or is already there: it moved
             // first, which [CastPlayback] tells apart by the song).
             cast.onLocalTransition(mediaItem, reason)
@@ -899,24 +902,29 @@ class PlaybackService : MediaLibraryService() {
         // Nothing follows the last song, so there's nothing to pause on: the queue simply ran out, and
         // the timer is spent.
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) SleepTimer.cancel()
+            if (!app.aether.player.dj.ManualDjBus.isEngaged && playbackState == Player.STATE_ENDED) SleepTimer.cancel()
             publishWidget()
         }
 
         // A copy waiting for its moment: a pause, or a seek (which is a wait for the music anyway).
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             publishWidget()
+            if (app.aether.player.dj.ManualDjBus.isEngaged) return
             if (!playWhenReady) pendingCopy?.let { switchToCopy(it, player.currentPosition) }
             // Something started the phone's own player while a TV is the speaker: the TV plays instead.
             if (playWhenReady && cast.active) cast.onLocalStartedPlaying(player)
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (app.aether.player.dj.ManualDjBus.isEngaged) return
             if (reason == Player.DISCONTINUITY_REASON_SEEK) pendingCopy?.let { switchToCopy(it, player.currentPosition) }
         }
 
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = saveSoon()
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            if (!app.aether.player.dj.ManualDjBus.isEngaged) saveSoon()
+        }
         override fun onRepeatModeChanged(repeatMode: Int) {
+            if (app.aether.player.dj.ManualDjBus.isEngaged) return
             saveSoon()
             cast.onLocalRepeatChanged(repeatMode)
             if (repeatMode == Player.REPEAT_MODE_OFF) {
@@ -924,9 +932,12 @@ class PlaybackService : MediaLibraryService() {
                 topUp()
             }
         }
-        override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) saveSoon() }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!app.aether.player.dj.ManualDjBus.isEngaged && !isPlaying) saveSoon()
+        }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (app.aether.player.dj.ManualDjBus.isEngaged) return
             val item = player.currentMediaItem ?: return
             // A song that fails, however it fails, is asked for afresh from where it stopped, twice at
             // most in a row: a copy from one of the listener's sources gives way to the song's own
