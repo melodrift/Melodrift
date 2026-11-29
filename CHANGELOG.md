@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.13.2] - 2026-11-29
+
+### Added
+- Optional Firebase remote DJ listener with shared command validation, track resolution, transactional claims and acknowledgements.
+- Private build configuration and UID-locked setup documentation. The public APK ships without Firebase config; its listener stays off.
+
 ## [3.13.1] - 2026-11-29
 
 ### Added
