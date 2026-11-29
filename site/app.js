@@ -217,7 +217,7 @@ class Dots {
     this.next = null
   }
 
-  // The lattice is the app's: the halftone screen at its angle over a square album poster frame.
+  // Full-bleed cover-fit halftone grid across the hero viewport.
   layout() {
     const dpr = Math.min(devicePixelRatio || 1, 2)
     const rect = this.canvas.getBoundingClientRect()
@@ -227,15 +227,15 @@ class Dots {
     this.canvas.height = this.h
     this.gl.viewport(0, 0, this.w, this.h)
     this.unit = dpr
-    const side = Math.min(this.w < this.h ? this.w * 0.92 : this.w * 0.56, this.h * 0.78)
+    const side = Math.max(this.w, this.h)
     this.fw = side
     this.fh = side
     this.fx = (this.w - side) / 2
-    this.fy = Math.max(24 * dpr, (this.h - side) * 0.34)
-    this.pitch = Math.max(side / (coarse ? 145 : 190), 3.2 * dpr)
+    this.fy = (this.h - side) * 0.34
+    this.pitch = Math.max(side / (coarse ? 170 : 225), 3.4 * dpr)
     const s = Math.sin(0.6), k = Math.cos(0.6), pitch = this.pitch
-    const x0 = this.fx - pitch, x1 = this.fx + this.fw + pitch
-    const y0 = this.fy - pitch, y1 = this.fy + this.fh + pitch
+    const x0 = -pitch, x1 = this.w + pitch
+    const y0 = -pitch, y1 = this.h + pitch
     const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]
     const xs = corners.map(([px, py]) => k * px - s * py)
     const ys = corners.map(([px, py]) => s * px + k * py)
@@ -247,8 +247,8 @@ class Dots {
         if (x < x0 || x > x1 || y < y0 || y > y1) continue
         cells.x.push(x)
         cells.y.push(y)
-        const cu = Math.min(CURVE_SIDE - 1, Math.max(0, Math.floor(((x - this.fx) / this.fw) * (CURVE_SIDE - 1))))
-        const cv = Math.min(CURVE_SIDE - 1, Math.max(0, Math.floor(((y - this.fy) / this.fh) * (CURVE_SIDE - 1))))
+        const cu = Math.min(CURVE_SIDE - 1, Math.max(0, Math.floor((x / this.w) * (CURVE_SIDE - 1))))
+        const cv = Math.min(CURVE_SIDE - 1, Math.max(0, Math.floor((y / this.h) * (CURVE_SIDE - 1))))
         cells.curve.push(along(cu, cv))
         const h = (Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) >>> 0
         cells.seed.push(((h ^ (h >>> 13)) & 255) / 255)
@@ -292,11 +292,10 @@ class Dots {
       const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
       const maxC = Math.max(r, g, b)
       let tone = clamp((Math.max(lum, maxC * 0.78) - 0.04) * 1.16)
-      // Gently feather poster edges and the footer behind the script wordmark into #000000.
-      const ax = Math.abs(u - 0.5) * 2, ay = Math.abs(v - 0.5) * 2
-      const edge = Math.pow(ax * ax * ax * ax + ay * ay * ay * ay, 0.25)
-      tone *= 1 - ramp(edge, 0.80, 1.03)
-      tone *= 1 - 0.58 * ramp(v, 0.80, 1.0)
+      // Feather the bottom into #000000 behind the script title and slightly soften top under the nav bar.
+      const sy = y[i] / this.h
+      tone *= 1 - 0.84 * ramp(sy, 0.74, 1.0)
+      tone *= 1 - 0.35 * (1 - ramp(sy, 0.0, 0.12))
       toneOut[i] = tone
       const avg = (r + g + b) / 3
       rgbOut[i * 3] = clamp(avg + (r - avg) * 1.18)
