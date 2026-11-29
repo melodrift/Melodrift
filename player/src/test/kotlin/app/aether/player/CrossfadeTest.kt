@@ -45,6 +45,8 @@ class CrossfadeTest {
         }
         assertEquals(1f, CrossfadeRules.fadeOut(0f))
         assertEquals(1f, CrossfadeRules.fadeIn(1f), 1e-6f)
+        assertTrue(CrossfadeRules.fadeIn(0.05f) < 0.02f, "S-curve fadeIn should enter smoothly")
+        assertTrue(CrossfadeRules.fadeOut(0.95f) < 0.02f, "S-curve fadeOut should feather out smoothly")
         assertEquals(0.9f, CrossfadeRules.catchUpSpeed(100), 1e-6f)
         assertEquals(1.15f, CrossfadeRules.catchUpSpeed(-2_000), 1e-6f)
     }

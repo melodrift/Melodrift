@@ -40,11 +40,15 @@ class CoverDispersionTest {
     @Test
     fun `cover veil hides during dispersion and restores cleanly at completion`() {
         assertEquals(1f, printShown(0f), 1e-4f)
+        assertEquals(0.5f, printShown(0.04f), 1e-4f)
         assertEquals(0f, printShown(0.10f), 1e-4f)
         assertEquals(0f, printShown(0.90f), 1e-4f)
+        assertEquals(0.5f, printShown(0.96f), 1e-4f)
         assertEquals(1f, printShown(1f), 1e-4f)
         assertEquals(0f, dotsShown(0f), 1e-4f)
+        assertEquals(0.5f, dotsShown(0.04f), 1e-4f)
         assertTrue(dotsShown(0.5f) > 0.99f)
+        assertEquals(0.5f, dotsShown(0.96f), 1e-4f)
         assertEquals(0f, dotsShown(1f), 1e-4f)
     }
 }

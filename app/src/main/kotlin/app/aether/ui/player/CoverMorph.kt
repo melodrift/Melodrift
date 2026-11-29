@@ -73,14 +73,19 @@ internal class CoverMorphState {
         internal set
 }
 
+private fun smoothDissolve(u: Float): Float {
+    val s = u.coerceIn(0f, 1f)
+    return s * s * (3f - 2f * s)
+}
+
 internal fun printShown(t: Float): Float = when {
-    t < 0.05f -> 1f - t / 0.05f
-    t < 0.94f -> 0f
-    else -> ((t - 0.94f) / 0.06f).coerceIn(0f, 1f)
+    t < 0.08f -> 1f - smoothDissolve(t / 0.08f)
+    t < 0.92f -> 0f
+    else -> smoothDissolve((t - 0.92f) / 0.08f)
 }
 
 internal fun dotsShown(t: Float): Float =
-    (t / 0.05f).coerceIn(0f, 1f) * (1f - ((t - 0.94f) / 0.06f).coerceIn(0f, 1f))
+    smoothDissolve(t / 0.08f) * (1f - smoothDissolve((t - 0.92f) / 0.08f))
 
 internal data class DispersionDot(
     val ox: Float,
@@ -130,20 +135,46 @@ internal fun CoverMorph(
     val t = remember { mutableFloatStateOf(0f) }
     val presence = remember { Animatable(1f) }
     val cached = remember { mutableStateOf<MorphPayload?>(null) }
+    val artChoices = remember { HashMap<String, List<Pair<String, Int>>>() }
     val making = remember { Mutex() }
     var lastToId by remember { mutableStateOf<String?>(null) }
     var lastDurationSec by remember { mutableFloatStateOf(6f) }
 
+    LaunchedEffect(songs) {
+        for (song in songs) {
+            val urls = buildList {
+                song.artwork.url(PrintPx)?.let { add(it to PrintPx) }
+                song.artwork.url(360)?.let { if (none { entry -> entry.first == it }) add(it to 360) }
+            }
+            if (urls.isNotEmpty()) artChoices[song.id.value] = urls
+        }
+        if (artChoices.size > 160) {
+            val keep = songs.map { it.id.value }.toSet()
+            artChoices.keys.retainAll { it in keep }
+        }
+    }
+
+    suspend fun bitmapFor(id: String): Bitmap? {
+        val candidates = songs.firstOrNull { it.id.value == id }?.let { song ->
+            buildList {
+                song.artwork.url(PrintPx)?.let { add(it to PrintPx) }
+                song.artwork.url(360)?.let { if (none { entry -> entry.first == it }) add(it to 360) }
+            }
+        } ?: artChoices[id].orEmpty()
+        for ((url, px) in candidates) {
+            Pictures.bitmap(context, url, px)?.let { return it }
+        }
+        return null
+    }
+
     suspend fun make(from: String, to: String): MorphPayload? = making.withLock {
         cached.value?.takeIf { it.from == from && it.to == to && it.colour == colour && it.box == box }
             ?.let { return@withLock it }
-        val urlA = songs.firstOrNull { it.id.value == from }?.artwork?.url(PrintPx)
-        val urlB = songs.firstOrNull { it.id.value == to }?.artwork?.url(PrintPx)
         val size = box
         if (size.width <= 0 || size.height <= 0) return@withLock null
         runCatching {
-            val bmpA = Pictures.bitmap(context, urlA, PrintPx) ?: return@runCatching null
-            val bmpB = Pictures.bitmap(context, urlB, PrintPx) ?: return@runCatching null
+            val bmpA = bitmapFor(from) ?: return@runCatching null
+            val bmpB = bitmapFor(to) ?: return@runCatching null
             withContext(Dispatchers.Default) {
                 val gpu = if (Build.VERSION.SDK_INT >= 34) {
                     runCatching {
@@ -203,7 +234,7 @@ internal fun CoverMorph(
     LaunchedEffect(pair) {
         val activePair = pair
         if (activePair == null) {
-            if (activePayload != null && t.floatValue < 0.96f) {
+            if (activePayload != null && t.floatValue < 0.995f) {
                 if (current == lastToId && t.floatValue > 0.01f) {
                     // Audio fade finished before configured visual crossfade: finish settling top-down cleanly.
                     val remainMs = ((1f - t.floatValue) * lastDurationSec.coerceIn(1.5f, 12f) * 1000f)
@@ -229,9 +260,14 @@ internal fun CoverMorph(
 
         val (from, to) = activePair
         lastToId = to
-        snapshotFlow { box }.first { it.width > 0 && it.height > 0 }
-        songs.firstOrNull { it.id.value == to }?.artwork?.url(PrintPx)?.let { Pictures.prefetch(context, it, PrintPx) }
-        val payload = make(from, to)
+        val immediate = cached.value?.takeIf { it.from == from && it.to == to && it.colour == colour && it.box == box && box.width > 0 && box.height > 0 }
+        val payload = if (immediate != null) {
+            immediate
+        } else {
+            snapshotFlow { box }.first { it.width > 0 && it.height > 0 }
+            songs.firstOrNull { it.id.value == to }?.artwork?.url(PrintPx)?.let { Pictures.prefetch(context, it, PrintPx) }
+            make(from, to)
+        }
         val ready = payload != null && (current == from || current == to)
         if (ready) {
             activePayload = payload
@@ -308,19 +344,27 @@ private fun DispersionFieldLayer(
         val t = progress().coerceIn(0f, 1f)
         val unit = field.unit
         for (dot in field.dots) {
-            val u = ((t / 0.94f - dot.delay * 0.46f) / 0.54f).coerceIn(0f, 1f)
+            val u = ((t / 0.92f - dot.delay * 0.44f) / 0.56f).coerceIn(0f, 1f)
             val e = u * u * (3f - 2f * u)
             val lift = sin(PI.toFloat() * e)
             val wx = dot.gx - dot.ox
             val wy = dot.gy - dot.oy
-            var cx = dot.ox + wx * e + (-wy) * lift * (dot.seed - 0.5f) * 0.4f
-            var cy = dot.oy + wy * e + wx * lift * (dot.seed - 0.5f) * 0.4f
-            cx += sin(cy / (62f * unit) + dot.seed * 6.283f + t * 5f) * lift * 11f * unit
-            cy += cos(cx / (54f * unit) + dot.seed * 4f + t * 4f) * lift * 11f * unit
-            val radius = (dot.rFrom + (dot.rTo - dot.rFrom) * e) * (1f - 0.36f * lift)
+            var cx = dot.ox + wx * e + (-wy) * lift * (dot.seed - 0.5f) * 0.45f
+            var cy = dot.oy + wy * e + wx * lift * (dot.seed - 0.5f) * 0.45f
+            cx += sin(cy / (56f * unit) + dot.seed * 6.283f + t * 5.2f) * lift * 13f * unit
+            cy += (cos(cx / (48f * unit) + dot.seed * 4.2f + t * 4.2f) - 1.25f) * lift * 13f * unit
+            val radius = (dot.rFrom + (dot.rTo - dot.rFrom) * e) * (1f - 0.30f * lift)
             if (radius >= 0.4f) {
+                val c = lerp(dot.fromColor, dot.toColor, e)
+                if (lift > 0.05f) {
+                    drawCircle(
+                        color = c.copy(alpha = 0.20f * lift),
+                        radius = radius * 1.45f,
+                        center = Offset(cx, cy),
+                    )
+                }
                 drawCircle(
-                    color = lerp(dot.fromColor, dot.toColor, e),
+                    color = c,
                     radius = radius,
                     center = Offset(cx, cy),
                 )

@@ -752,9 +752,8 @@ fun planProDjLCutTransition(
         tempoMatchable -> FilterTransitionVariant.BASS_HANDOFF
         else -> fallbackVariantFor(analysis, nextAnalysis, match.outEnd, outBeatSec)
     }
-    val phaseLock = tempoMatchable &&
-        analysis.beatConfidence >= MIN_DJ_CONFIDENCE &&
-        nextAnalysis.beatConfidence >= MIN_DJ_CONFIDENCE
+    // Tempo stays fixed while audible so live AudioTrack speed nudges cannot crack on Android.
+    val phaseLock = false
 
     val inHandoff = (match.inCue + match.overlapSeconds * (inRate / outRate)).let {
         if (inLength > 0.0) min(it, inLength - 1.0) else it

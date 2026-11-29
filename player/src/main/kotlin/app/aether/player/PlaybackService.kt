@@ -686,7 +686,11 @@ class PlaybackService : MediaLibraryService() {
         return null
     }
 
+    /** The last media item ID observed by the session player, for fallback visual transition detection. */
+    private var lastSongId: String? = null
+
     private fun songChanged(item: MediaItem?) {
+        lastSongId = item?.mediaId
         retried = null
         if (pendingCopy?.value != item?.mediaId) pendingCopy = null
         item?.toTrack()?.let { _ ->
@@ -794,6 +798,7 @@ class PlaybackService : MediaLibraryService() {
         // 2.0): mended from what's known of it.
         val tracks = saved.tracks.map { t -> if (t.title.isBlank()) env.knownTrack(t.id) ?: t else t }
         player.setMediaItems(tracks.map { it.toMediaItem() }, saved.index, saved.positionMs)
+        lastSongId = player.currentMediaItem?.mediaId
         player.shuffleModeEnabled = saved.shuffle
         player.repeatMode = when (saved.repeat) {
             RepeatMode.OFF -> Player.REPEAT_MODE_OFF
@@ -878,6 +883,7 @@ class PlaybackService : MediaLibraryService() {
 
     private inner class Watcher : Player.Listener {
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (lastSongId == null) lastSongId = player.currentMediaItem?.mediaId
             publishWidget()
             if (app.aether.player.dj.ManualDjBus.isEngaged) return
             saveSoon()
@@ -888,6 +894,16 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             publishWidget()
             if (app.aether.player.dj.ManualDjBus.isEngaged) return
+            val prevId = lastSongId
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                prevId != null &&
+                mediaItem != null &&
+                prevId != mediaItem.mediaId &&
+                !automix.isTransitioning() &&
+                !crossfader.busy
+            ) {
+                AutomixState.pulseTransition(scope, prevId, mediaItem.mediaId)
+            }
             // "Sleep after this song": the queue moving on by itself is the moment the song the listener
             // meant has finished. A repeat counts too, or the timer would never fire with repeat-one on.
             if (SleepTimer.afterTrack.value &&

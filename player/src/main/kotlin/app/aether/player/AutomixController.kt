@@ -1133,7 +1133,9 @@ class AutomixController(
         val currentPosSec = player.currentPosition.coerceAtLeast(0L) / 1000.0
         val outDurationSec = duration / 1000.0
         val inDurationSec = (nextDuration.takeIf { it > 0L } ?: ((nextAnalysis.duration * 1000).roundToLong())).coerceAtLeast(0L) / 1000.0
-        val plan = forcedPlanFor(currentItem.mediaId, nextItem.mediaId) ?: planTransition(
+        val forced = forcedPlanFor(currentItem.mediaId, nextItem.mediaId)
+        val allowMidSongLCut = AutomixState.lCutRemix.value
+        val plan = forced ?: planTransition(
             analysis = currentAnalysis,
             nextAnalysis = nextAnalysis,
             currentTrack = currentItem.toTransitionInfo(duration),
@@ -1143,8 +1145,9 @@ class AutomixController(
             fadeSeconds = fallbackSeconds,
             mode = CrossfadeMode.SMART,
             advanced = advanced,
+            mixWindow = !allowMidSongLCut,
             djStyle = AutomixState.djRemixStyle.value,
-            lCutAnywhere = AutomixState.lCutRemix.value,
+            lCutAnywhere = allowMidSongLCut,
         )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
@@ -1168,7 +1171,7 @@ class AutomixController(
         publishMixPreview(currentItem, nextItem, duration, nextDuration, currentAnalysis, nextAnalysis, analysisState, plan, advanced)
 
         // The loop mix first — unless a forced Mix Now plan or an earlier interior L-cut best match owns it.
-        val loop = if (forcedPlanFor(currentItem.mediaId, nextItem.mediaId) != null) {
+        val loop = if (forced != null) {
             null
         } else {
             loopPlanFor(
@@ -1315,9 +1318,7 @@ class AutomixController(
         beats = if (plan.beatSeconds > 0) plan.fadeSeconds / plan.beatSeconds else 0.0,
         lockPhase = plan.phaseLock,
         echoSeconds = plan.echoSeconds,
-        lCut = AutomixState.lCutRemix.value ||
-            "l-cut-best-match" in plan.policyReasons ||
-            plan.reason.startsWith("mix-now"),
+        lCut = true,
     )
 
     /**
@@ -1477,6 +1478,7 @@ class AutomixController(
         if (out === into) return false
         val nextIndex = out.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET) return false
+        AutomixState.cancelPulse()
         // The last blend's stretch, if it is somehow still easing off: this
         // player is about to be the outgoing side of a new one.
         endEase(clickless = false)
@@ -2366,7 +2368,6 @@ class AutomixController(
      * own speed), so the morph drawn between ticks follows the music to the frame.
      */
     private fun publishMorph(into: ExoPlayer, progress: Float, wallSpan: Float) {
-        if (!smartFadeActive && !AutomixState.smartFadeEnabled.value) return
         val from = blendFromId ?: return
         val to = blendToId ?: return
         val win = morphWindowFor(
@@ -2644,6 +2645,7 @@ class AutomixController(
         if (nextIndex == C.INDEX_UNSET) return
         val outPort = loopPortOf(out) ?: return
         val inPort = loopPortOf(into) ?: return
+        AutomixState.cancelPulse()
         endEase(clickless = false)
         phase = Phase.LOOP_ARMING
         smartFadeActive = true
@@ -3531,7 +3533,19 @@ class AutomixController(
     private fun rideVocalSeparation(progress: Float) {
         val amount = render.vocalOverlap.coerceIn(0.0, 1.0)
         if (amount <= 0.0) {
-            filters.open()
+            if (render.style == TransitionStyle.EQUAL_POWER && render.lCut) {
+                val open = TransitionFilterProcessor.OPEN_HZ.toDouble()
+                tracks.outgoing(
+                    glide(open, 3_600.0, progress.toDouble().pow(FILTER_SWEEP_SHAPE)).toFloat(),
+                    TransitionFilterProcessor.OFF_HZ,
+                )
+                tracks.incoming(
+                    TransitionFilterProcessor.OPEN_HZ,
+                    entryHighPass(progress, 1.0, 380.0, 0.45),
+                )
+            } else {
+                filters.open()
+            }
             return
         }
         val open = TransitionFilterProcessor.OPEN_HZ.toDouble()
@@ -3790,7 +3804,7 @@ class AutomixController(
 
     private fun mixRise(progress: Float): Float {
         if (!render.advanced) return riseGain(progress)
-        if (render.lCut && (render.style == TransitionStyle.DJ_BLEND || render.style == TransitionStyle.DJ_FILTER)) {
+        if (render.lCut && (render.style == TransitionStyle.DJ_BLEND || render.style == TransitionStyle.DJ_FILTER || render.style == TransitionStyle.EQUAL_POWER)) {
             return lCutRiseGain(progress, swapAt = lCutSwapAt(), vocalClash = render.clash.toFloat())
         }
         val styled = when (render.style) {
@@ -3817,7 +3831,7 @@ class AutomixController(
         // The fader carries the repeats too, so an echo out leaves it up and
         // fades the dry signal in the chain instead — see [rideEchoOut].
         if (render.echo) return 1f
-        if (render.lCut && (render.style == TransitionStyle.DJ_BLEND || render.style == TransitionStyle.DJ_FILTER)) {
+        if (render.lCut && (render.style == TransitionStyle.DJ_BLEND || render.style == TransitionStyle.DJ_FILTER || render.style == TransitionStyle.EQUAL_POWER)) {
             return lCutFallGain(progress, swapAt = lCutSwapAt(), vocalClash = render.clash.toFloat())
         }
         val styled = when (render.style) {
@@ -4155,7 +4169,7 @@ class AutomixController(
          * Once real analysis lands, the overlap is sized from tempo and
          * structure instead and this is never read.
          */
-        const val DEFAULT_SMART_FALLBACK_SECONDS = 6.0
+        const val DEFAULT_SMART_FALLBACK_SECONDS = 8.0
 
         /** Ramp used when a fade is interrupted. */
         const val BAIL_MS = 120L
@@ -4171,7 +4185,7 @@ class AutomixController(
          * transition that arrives before its incoming track is ready is one that
          * gets dropped.
          */
-        const val ARM_LEAD_MS = 4_000L
+        const val ARM_LEAD_MS = 8_000L
 
         /**
          * The earliest, in wall-clock ms before the next item starts, that

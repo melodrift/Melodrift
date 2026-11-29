@@ -1524,7 +1524,16 @@ private fun planTransitionInner(
     }
 
     if (length < MIN_SMART_DURATION_SECONDS) {
-        return blocked("short-duration-guard", transitionStart = length, transitionEnd = length)
+        if (length < 4.0) {
+            return blocked("short-duration-guard", transitionStart = length, transitionEnd = length)
+        }
+        return standardTransition(
+            length = length,
+            playbackTime = playbackTime,
+            fadeSeconds = min(standardFade, length / 3.0),
+            minFadeSeconds = 0.5,
+            reason = "smart-short-crossfade",
+        )
     }
 
     val analyzedContentEnd = analysis.contentEndTime.orZero().takeIf { it != 0.0 } ?: length

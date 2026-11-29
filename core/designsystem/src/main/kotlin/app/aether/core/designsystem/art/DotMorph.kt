@@ -68,21 +68,22 @@ private const val ColourVertex = """
         Varyings v;
         float delay = float(a.extra.z);
         float seed = float(a.extra.w);
-        float u = clamp((t / 0.94 - delay * 0.46) / 0.54, 0.0, 1.0);
+        float u = clamp((t / 0.92 - delay * 0.44) / 0.56, 0.0, 1.0);
         float e = u * u * (3.0 - 2.0 * u);
         float lift = sin(3.14159 * e);
         float2 way = a.goal - a.origin;
-        float2 c = mix(a.origin, a.goal, e) + float2(-way.y, way.x) * lift * (seed - 0.5) * 0.4;
+        float2 c = mix(a.origin, a.goal, e) + float2(-way.y, way.x) * lift * (seed - 0.5) * 0.45;
         c += float2(
-            sin(c.y / (62.0 * unit) + seed * 6.283 + t * 5.0),
-            cos(c.x / (54.0 * unit) + seed * 4.0 + t * 4.0)
-        ) * lift * 11.0 * unit;
-        float r = mix(a.radii.x, a.radii.y, e) * (1.0 - 0.36 * lift);
-        float reach = r + 1.25;
+            sin(c.y / (56.0 * unit) + seed * 6.283 + t * 5.2),
+            cos(c.x / (48.0 * unit) + seed * 4.2 + t * 4.2) - 1.25
+        ) * lift * 13.0 * unit;
+        float r = mix(a.radii.x, a.radii.y, e) * (1.0 - 0.30 * lift);
+        float reach = r + 1.45;
         float2 corner = float2(a.extra.xy) * 2.0 - 1.0;
         v.position = c + corner * reach;
         v.local = corner * reach;
         v.radius = r;
+        v.lift = lift;
         v.tint = mix(float4(a.from), float4(a.to), e);
         return v;
     }
@@ -90,8 +91,12 @@ private const val ColourVertex = """
 
 private const val ColourFragment = """
     float2 main(const Varyings v, out float4 color) {
-        float ink = 1.0 - smoothstep(v.radius - 0.75, v.radius + 0.75, length(v.local));
-        color = float4(v.tint.rgb * ink, ink);
+        float dist = length(v.local);
+        float core = 1.0 - smoothstep(v.radius - 0.85, v.radius + 0.85, dist);
+        float halo = (1.0 - smoothstep(v.radius * 0.6, v.radius + 1.4, dist)) * 0.22 * v.lift;
+        float ink = clamp(core + halo, 0.0, 1.0);
+        float3 lit = clamp(v.tint.rgb * (1.0 + 0.16 * v.lift), 0.0, 1.0);
+        color = float4(lit * ink, ink);
         return v.position;
     }
 """
@@ -186,6 +191,7 @@ class DotMorph private constructor(private val meshes: List<Mesh>) {
                 arrayOf(
                     Varying(MeshSpecification.TYPE_FLOAT2, "local"),
                     Varying(MeshSpecification.TYPE_FLOAT, "radius"),
+                    Varying(MeshSpecification.TYPE_FLOAT, "lift"),
                     Varying(MeshSpecification.TYPE_FLOAT4, "tint"),
                 ),
                 ColourVertex,

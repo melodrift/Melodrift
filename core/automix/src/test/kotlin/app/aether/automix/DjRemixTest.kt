@@ -434,4 +434,57 @@ class DjRemixTest {
         assertEquals(FilterTransitionVariant.SWEEP, mismatchPlan.filterVariant)
         assertTrue(mismatchPlan.transitionEnd in 90.0..135.0)
     }
+
+    @Test
+    fun `ending-only queue automix stays in ending window and blends short tracks cleanly`() {
+        val deckA = contouredTrack(
+            id = "a",
+            bpm = 122.0,
+            key = "A minor",
+            calmWindow = 80.0..104.0,
+            loudEverywhereElse = true,
+        )
+        val deckB = contouredTrack(
+            id = "b",
+            bpm = 124.0,
+            key = "C major",
+            calmWindow = 90.0..114.0,
+            loudEverywhereElse = true,
+        )
+        val endingPlan = planTransition(
+            analysis = deckA,
+            nextAnalysis = deckB,
+            currentTrack = TransitionTrackInfo("a", 200_000),
+            nextTrack = TransitionTrackInfo("b", 200_000),
+            currentTime = 15.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            mixWindow = true,
+            lCutAnywhere = false,
+        )
+        assertFalse(endingPlan.blocked)
+        assertFalse(endingPlan.phaseLock)
+        assertTrue(endingPlan.transitionStart >= 170.0, "expected transition in last 30s, was ${endingPlan.transitionStart}")
+        assertTrue(endingPlan.incomingCueTime <= 30.0, "expected cue in first 30s, was ${endingPlan.incomingCueTime}")
+
+        val shortTrack = TrackAnalysis(trackId = "short", duration = 24.0)
+        val shortNext = TrackAnalysis(trackId = "next", duration = 180.0)
+        val shortPlan = planTransition(
+            analysis = shortTrack,
+            nextAnalysis = shortNext,
+            currentTrack = TransitionTrackInfo("short", 24_000),
+            nextTrack = TransitionTrackInfo("next", 180_000),
+            currentTime = 5.0,
+            duration = 24.0,
+            fadeSeconds = 8.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            mixWindow = true,
+            lCutAnywhere = false,
+        )
+        assertFalse(shortPlan.blocked)
+        assertEquals("before-smart-short-crossfade-window", shortPlan.reason)
+        assertTrue(shortPlan.fadeSeconds in 4.0..8.0)
+    }
 }

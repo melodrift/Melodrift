@@ -395,7 +395,7 @@ class Settings(context: Context) {
     val fullScreen: StateFlow<Boolean> = _fullScreen.asStateFlow()
     fun setFullScreen(on: Boolean) = set(FULL_SCREEN, on, _fullScreen)
 
-    private val _automix = flag("automix", false)
+    private val _automix = flag("automix", true)
     val automix: StateFlow<Boolean> = _automix.asStateFlow()
     fun setAutomix(on: Boolean) = set("automix", on, _automix)
 

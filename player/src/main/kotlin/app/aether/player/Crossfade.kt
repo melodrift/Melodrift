@@ -34,11 +34,16 @@ object CrossfadeRules {
         return b == a + 1
     }
 
-    /** Equal-power curves: the outgoing song's volume [p] of the way through the fade… */
-    fun fadeOut(p: Float): Float = cos(p.coerceIn(0f, 1f) * (PI.toFloat() / 2))
+    private fun smoothCurve(p: Float): Float {
+        val t = p.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
 
-    /** …and the incoming song's. Together they keep the loudness steady. */
-    fun fadeIn(p: Float): Float = sin(p.coerceIn(0f, 1f) * (PI.toFloat() / 2))
+    /** Equal-power S-curves: the outgoing song's volume [p] of the way through the fade… */
+    fun fadeOut(p: Float): Float = cos(smoothCurve(p) * (PI.toFloat() / 2))
+
+    /** …and the incoming song's, starting silently with zero slope so entry feels seamless. */
+    fun fadeIn(p: Float): Float = sin(smoothCurve(p) * (PI.toFloat() / 2))
 
     /** Two players are close enough to swap the same song between them unheard. */
     const val IN_STEP_MS = 25L

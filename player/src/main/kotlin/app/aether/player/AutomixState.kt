@@ -9,6 +9,7 @@ import app.aether.automix.MixTransitionView
 import app.aether.automix.SmartAnalysis
 import app.aether.automix.TrackAnalysis
 import app.aether.automix.TransitionWindow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -108,16 +109,48 @@ object AutomixState {
         _blend.value = blend
     }
 
+    private var pulseJob: Job? = null
+
+    /** Cancels any standalone visual transition pulse when a real audio blend takes over. */
+    internal fun cancelPulse() {
+        pulseJob?.cancel()
+        pulseJob = null
+    }
+
+    /**
+     * Drives a standalone particle morph when playback advances naturally from [fromId] to [toId]
+     * without an audio crossfade (e.g., gapless album transitions, short tracks, or Automix off).
+     */
+    internal fun pulseTransition(
+        scope: kotlinx.coroutines.CoroutineScope,
+        fromId: String,
+        toId: String,
+        seconds: Float = 2.6f,
+    ) {
+        if (fromId == toId || seconds <= 0f) return
+        cancelPulse()
+        pulseJob = scope.launch {
+            publish(Blend(fromId, toId, 0f, System.nanoTime(), 1f / seconds, durationSec = seconds))
+            delay((seconds * 1000).toLong())
+            publish(Blend(fromId, toId, 1f, System.nanoTime(), 0f, durationSec = seconds))
+            delay(80)
+            if (_blend.value?.let { it.fromId == fromId && it.toId == toId } == true) {
+                publish(null)
+            }
+        }
+    }
+
     /**
      * Debug builds only (`--es aether.preview morph`): the cover's morph from [fromId] to [toId] over
      * [seconds], as a mix would drive it, with the music left as it is. For looking at it and timing
      * its frames on a phone without waiting for a song to end.
      */
     fun preview(scope: kotlinx.coroutines.CoroutineScope, fromId: String, toId: String, seconds: Float) {
-        scope.launch {
-            publish(Blend(fromId, toId, 0f, System.nanoTime(), 1f / seconds))
+        cancelPulse()
+        pulseJob = scope.launch {
+            publish(Blend(fromId, toId, 0f, System.nanoTime(), 1f / seconds, durationSec = seconds))
             delay((seconds * 1000).toLong())
-            publish(Blend(fromId, toId, 1f, System.nanoTime(), 0f))
+            publish(Blend(fromId, toId, 1f, System.nanoTime(), 0f, durationSec = seconds))
             delay(200)
             publish(null)
         }
@@ -126,8 +159,8 @@ object AutomixState {
     /** Active DSP automix transition profile ("Adaptive", "Club Loop", "Harmonic"). */
     val djRemixStyle = MutableStateFlow(DjRemixStyle.ADAPTIVE)
 
-    /** Whether whole-song best-match L-cut blending is enabled when Automix is on. */
-    val lCutRemix = MutableStateFlow(true)
+    /** Whether whole-song mid-track L-cut jumping is enabled when Automix is on (default: ending-only). */
+    val lCutRemix = MutableStateFlow(false)
 
     /** Live Deck A / Deck B telemetry (BPM, Camelot key, vocal %, stretch %, strategy). */
     val djTelemetry = MutableStateFlow(DjTelemetry())

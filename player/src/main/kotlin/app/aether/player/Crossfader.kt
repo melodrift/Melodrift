@@ -165,6 +165,9 @@ internal class Crossfader(
     private var fadeLengthMs = 0L
     private var nextStartedAt = 0L
     private var levellingIndex = C.INDEX_UNSET
+    private var fadeFromId: String? = null
+    private var fadeToId: String? = null
+    private var publishedPlanned = false
 
     private fun tick() {
         if (!main.playWhenReady) return
@@ -211,6 +214,12 @@ internal class Crossfader(
                 if (nextStartedAt == 0L && main.isPlaying) nextStartedAt = now
                 val q = if (nextStartedAt == 0L) 0f else ((now - nextStartedAt).toFloat() / fadeLengthMs).coerceIn(0f, 1f)
                 main.volume = CrossfadeRules.fadeIn(q)
+                val fromId = fadeFromId
+                val toId = fadeToId
+                if (fromId != null && toId != null) {
+                    val perSec = if (nextStartedAt != 0L && main.isPlaying && q < 1f) 1_000f / fadeLengthMs else 0f
+                    AutomixState.publish(Blend(fromId, toId, q, System.nanoTime(), perSec, fadeLengthMs / 1000f))
+                }
                 // Done once the new song is at full volume (by then the old one has faded: p ≥ q),
                 // or if the new one still hasn't started long after the old one ended.
                 if (q >= 1f || (nextStartedAt == 0L && now - fadeStartedAt > fadeLengthMs * 2)) finish()
@@ -253,6 +262,12 @@ internal class Crossfader(
         val item = main.currentMediaItem ?: return
         val h = helper ?: newHelper().also { helper = it }
         levellingIndex = main.currentMediaItemIndex
+        val nextIdx = if (manualSeconds > 0) levellingIndex + 1 else main.nextMediaItemIndex
+        val nextId = if (nextIdx in 0 until main.mediaItemCount) main.getMediaItemAt(nextIdx).mediaId else null
+        if (nextId != null && nextId != item.mediaId) {
+            AutomixState.publishPlanned(item.mediaId to nextId)
+            publishedPlanned = true
+        }
         h.volume = 0f
         h.playbackParameters = PlaybackParameters.DEFAULT
         // A little ahead of [main], to allow for its start; levelling takes care of the rest.
@@ -264,6 +279,11 @@ internal class Crossfader(
 
     private fun beginFade(remaining: Long) {
         val h = helper ?: return stop()
+        val fromId = main.currentMediaItem?.mediaId
+        val nextIdx = if (manualSeconds > 0) levellingIndex + 1 else main.nextMediaItemIndex
+        val toId = if (nextIdx in 0 until main.mediaItemCount) main.getMediaItemAt(nextIdx).mediaId else null
+        fadeFromId = fromId
+        fadeToId = toId
         // The same audio, level in both players: swap it to the helper, unheard.
         h.volume = 1f
         main.volume = 0f
@@ -271,6 +291,12 @@ internal class Crossfader(
         fadeStartedAt = SystemClock.elapsedRealtime()
         nextStartedAt = 0L
         phase = Phase.FADING
+        if (fromId != null && toId != null && fromId != toId) {
+            AutomixState.cancelPulse()
+            AutomixState.publishPlanned(null)
+            publishedPlanned = false
+            AutomixState.publish(Blend(fromId, toId, 0f, System.nanoTime(), 0f, fadeLengthMs / 1000f))
+        }
         movingOn = true
         try {
             if (manualSeconds > 0) main.seekTo(levellingIndex + 1, 0L) else main.seekToNextMediaItem()
@@ -280,6 +306,17 @@ internal class Crossfader(
     }
 
     private fun finish() {
+        val hadVisualFade = fadeFromId != null || fadeToId != null
+        val hadPlanned = publishedPlanned
+        fadeFromId = null
+        fadeToId = null
+        publishedPlanned = false
+        if (hadVisualFade) {
+            AutomixState.publish(null)
+            AutomixState.publishPlanned(null)
+        } else if (hadPlanned) {
+            AutomixState.publishPlanned(null)
+        }
         manualSeconds = 0
         manualTarget = null
         helper?.let {
