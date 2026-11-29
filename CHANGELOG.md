@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.2] - 2026-11-29
+
+### Changed
+- Replaced the Listen home masthead silver statues with full-screen, full-colour halftone song and album poster particles combining live library/feed covers with 20 curated hit posters across Android 10+.
+- Extended `ArtTreatment.Halftone`, `Shaders.HALFTONE`, and `DotMorph` with explicit full-colour halftone rendering and tap-to-advance hero poster morphs while leaving existing monochrome treatments untouched.
+
 ## [3.14.1] - 2026-11-29
 
 ### Fixed
