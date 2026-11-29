@@ -58,8 +58,13 @@ sealed interface ArtTreatment {
     /** Rebuilt from characters, a cell [cellDp] wide. */
     data class Ascii(val cellDp: Float = 5f, val contrast: Float = 1.25f) : ArtTreatment
 
-    /** A dot screen, [dotDp] apart at [angle] radians. */
-    data class Halftone(val dotDp: Float = 4.5f, val angle: Float = 0.785f, val contrast: Float = 1.1f) : ArtTreatment
+    /** A dot screen, [dotDp] apart at [angle] radians, in monochrome or full [colour]. */
+    data class Halftone(
+        val dotDp: Float = 4.5f,
+        val angle: Float = 0.785f,
+        val contrast: Float = 1.1f,
+        val colour: Boolean = false,
+    ) : ArtTreatment
 
     /** One bit per dot, [dotDp] square. */
     data class Dither(val dotDp: Float = 1.6f, val contrast: Float = 1.1f) : ArtTreatment
@@ -115,9 +120,11 @@ fun TreatedArtwork(
     val shown = picture.arrival()
     val bitmap = picture.bitmap
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        // No runtime shaders: every treatment falls back to plain monochrome.
+        // No runtime shaders: full-colour halftone falls back to clean cover colour, monochrome prints to greyscale.
+        val filter = if (treatment is ArtTreatment.Halftone && treatment.colour) null
+        else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
         Box(modifier.background(Ink.Charcoal)) {
-            if (bitmap != null) Image(bitmap, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }))
+            if (bitmap != null) Image(bitmap, contentDescription, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = filter)
         }
         return
     }
@@ -199,6 +206,7 @@ private fun ShaderArtwork(bitmap: ImageBitmap?, treatment: ArtTreatment, modifie
                 shader.setFloatUniform("grain", 0.3f)
                 shader.setFloatUniform("dotPx", treatment.dotDp * density)
                 shader.setFloatUniform("angle", treatment.angle)
+                shader.setFloatUniform("colour", if (treatment.colour) 1f else 0f)
             }
             is ArtTreatment.Dither -> {
                 shader.setFloatUniform("contrast", treatment.contrast)

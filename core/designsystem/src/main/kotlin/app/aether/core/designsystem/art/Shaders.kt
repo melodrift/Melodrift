@@ -85,10 +85,11 @@ internal object Shaders {
         }
     """
 
-    /** A dot screen at an angle, the dots' size the picture's brightness. */
+    /** A dot screen at an angle, the dots' size the picture's brightness (white ink or full colour). */
     const val HALFTONE = TONE + """
         uniform float dotPx;
         uniform float angle;
+        uniform float colour;
 
         half4 main(float2 p) {
             float s = sin(angle);
@@ -97,12 +98,18 @@ internal object Shaders {
             float2 cr = (floor(r / dotPx) + 0.5) * dotPx;
             float2 centre = float2(k * cr.x + s * cr.y, -s * cr.x + k * cr.y);
             half4 src = image.eval(centre);
-            float l = tone(luma(src.rgb));
-            float radius = sqrt(l) * dotPx * 0.66;
+            float3 rgb = float3(src.rgb);
+            float maxC = max(rgb.r, max(rgb.g, rgb.b));
+            float baseLuma = max(luma(src.rgb), maxC * 0.84 * colour);
+            float l = tone(baseLuma);
+            float radius = sqrt(l) * dotPx * mix(0.66, 0.68, colour);
             float d = length(r - cr);
             float ink = smoothstep(radius + 0.75, radius - 0.75, d);
-            ink = clamp(ink + grainAt(p) * grain * 0.1, 0.0, 1.0);
-            return half4(half3(ink), 1.0) * src.a;
+            ink = clamp(ink + grainAt(p) * grain * 0.1 * (1.0 - colour * 0.65), 0.0, 1.0);
+            float avg = (rgb.r + rgb.g + rgb.b) / 3.0;
+            float3 vibrant = clamp(float3(avg) + (rgb - float3(avg)) * 1.18, 0.0, 1.0);
+            float3 outRgb = mix(float3(1.0), vibrant, colour);
+            return half4(outRgb * ink, ink) * src.a;
         }
     """
 

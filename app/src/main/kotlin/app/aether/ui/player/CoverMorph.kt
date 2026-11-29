@@ -335,7 +335,7 @@ private fun buildGpuMorph(
 )
 
 @Composable
-private fun DispersionFieldLayer(
+internal fun DispersionFieldLayer(
     field: DispersionField,
     progress: () -> Float,
     modifier: Modifier = Modifier,

@@ -142,10 +142,19 @@ class DotMorph private constructor(private val meshes: List<Mesh>) {
     }
 
     /** The brightness a print's dot screen sees: the same crop and the same tone as [ArtTreatment.Halftone] draws. */
-    private class Print(bitmap: Bitmap, width: Int, height: Int, private val contrast: Float) {
+    private class Print(bitmap: Bitmap, width: Int, height: Int, private val contrast: Float, private val colourMode: Boolean) {
         /** The picture's own colour at a point of the screen (ARGB). */
-        fun colour(x: Float, y: Float): Int =
-            pixels[((y - top) / scale).toInt().coerceIn(0, bh - 1) * bw + ((x - left) / scale).toInt().coerceIn(0, bw - 1)]
+        fun colour(x: Float, y: Float): Int {
+            val c = pixels[((y - top) / scale).toInt().coerceIn(0, bh - 1) * bw + ((x - left) / scale).toInt().coerceIn(0, bw - 1)]
+            val r = ((c shr 16) and 255) / 255f
+            val g = ((c shr 8) and 255) / 255f
+            val b = (c and 255) / 255f
+            val avg = (r + g + b) / 3f
+            val nr = ((avg + (r - avg) * 1.18f).coerceIn(0f, 1f) * 255f).toInt()
+            val ng = ((avg + (g - avg) * 1.18f).coerceIn(0f, 1f) * 255f).toInt()
+            val nb = ((avg + (b - avg) * 1.18f).coerceIn(0f, 1f) * 255f).toInt()
+            return (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+        }
 
         private val bw = bitmap.width
         private val bh = bitmap.height
@@ -156,8 +165,12 @@ class DotMorph private constructor(private val meshes: List<Mesh>) {
 
         fun tone(x: Float, y: Float): Float {
             val c = pixels[((y - top) / scale).toInt().coerceIn(0, bh - 1) * bw + ((x - left) / scale).toInt().coerceIn(0, bw - 1)]
-            val l = (0.2126f * ((c shr 16) and 255) + 0.7152f * ((c shr 8) and 255) + 0.0722f * (c and 255)) / 255f
-            return ((l - 0.5f) * contrast + 0.5f).coerceIn(0f, 1f)
+            val r = ((c shr 16) and 255) / 255f
+            val g = ((c shr 8) and 255) / 255f
+            val b = (c and 255) / 255f
+            val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+            val baseLuma = if (colourMode) max(lum, max(r, max(g, b)) * 0.84f) else lum
+            return ((baseLuma - 0.5f) * contrast + 0.5f).coerceIn(0f, 1f)
         }
     }
 
@@ -249,8 +262,8 @@ class DotMorph private constructor(private val meshes: List<Mesh>) {
          * [colour], each dot is the pictures' own colour where it starts and where it lands; otherwise white.
          */
         fun build(from: Bitmap, to: Bitmap, width: Int, height: Int, dotPx: Float, angle: Float, contrast: Float, density: Float, colour: Boolean = false): DotMorph {
-            val a = Print(from, width, height, contrast)
-            val b = Print(to, width, height, contrast)
+            val a = Print(from, width, height, contrast, colour)
+            val b = Print(to, width, height, contrast, colour)
             val s = sin(angle)
             val k = cos(angle)
             // The lattice's reach, from the screen's corners in its own rotated axes.
@@ -283,7 +296,7 @@ class DotMorph private constructor(private val meshes: List<Mesh>) {
             val tonesB = FloatArray(n) { b.tone(cx[it], cy[it]) }
             val orderA = ranked(tonesA, curve.copyOf(n))
             val orderB = ranked(tonesB, curve.copyOf(n))
-            val reach = dotPx * 0.66f
+            val reach = dotPx * (if (colour) 0.68f else 0.66f)
             fun radius(tone: Float) = sqrt(tone) * reach
 
             val seen = (0 until n).count { max(radius(tonesA[orderA[it]]), radius(tonesB[orderB[it]])) >= SmallestPx }

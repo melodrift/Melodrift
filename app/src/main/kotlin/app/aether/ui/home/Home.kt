@@ -3,17 +3,20 @@
 package app.aether.ui.home
 
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.rememberUpdatedState
+import app.aether.ui.player.DispersionField
+import app.aether.ui.player.DispersionFieldLayer
+import app.aether.ui.player.buildBitmapDispersionField
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import app.aether.core.designsystem.art.DotMorphLayer
 import app.aether.core.designsystem.art.DotMorph
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.annotation.RequiresApi
-import android.util.Log
 import android.os.Build
-import android.graphics.BitmapFactory
-import android.graphics.Bitmap
+import android.util.Log
 import android.content.Context
 import kotlinx.coroutines.delay
 import app.aether.core.designsystem.art.Pictures
@@ -124,29 +127,66 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.size
 
-/** The figures behind Listen, each held a while before the next comes up. */
-private val Statues = listOf(
-    R.drawable.art_statue,
-    R.drawable.art_god_zeus,
-    R.drawable.art_god_hera,
-    R.drawable.art_god_apollo,
-    R.drawable.art_god_nike,
-    R.drawable.art_god_smyrna,
-    R.drawable.art_god_artemis,
-    R.drawable.art_god_poseidon,
-    R.drawable.art_god_athena,
-    R.drawable.art_god_hermes,
-    R.drawable.art_god_aphrodite,
-    R.drawable.art_god_dionysus,
+/** Iconic full-colour song & album posters cycled behind Listen, paired with live library & feed covers. */
+internal val HeroCuratedPosterUrls = listOf(
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e2/61/f8/e261f8c1-73db-9a7a-c89e-1068f19970e0/16UMGIM67863.rgb.jpg/900x900bb.jpg", // Starboy — The Weeknd
+    "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/f7/48/1b/f7481be7-f879-64de-fccb-9a464aa7506f/190394310509_cover.jpg/900x900bb.jpg", // Who Really Cares — TV Girl
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/32/4f/fd/324ffda2-9e51-8f6a-0c2d-c6fd2b41ac55/074643811224.jpg/900x900bb.jpg", // Thriller — Michael Jackson
+    "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/b3/b5/d9/b3b5d986-7f6d-a860-b8aa-769e1eef1a92/8902894356299_cover.jpg/900x900bb.jpg", // Desi Kalakaar — Yo Yo Honey Singh
+    "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/6fbce6c4-c38c-72d8-4fd0-66cfff32f679/20UMGIM12176.rgb.jpg/900x900bb.jpg", // After Hours — The Weeknd
+    "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/2e/88/88/2e8888ad-a0cf-eece-70a7-1ff81377a3ab/24UMGIM00198.rgb.jpg/900x900bb.jpg", // eternal sunshine — Ariana Grande
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a8/2e/b4/a82eb490-f30a-a321-461a-0383c88fec95/15UMGIM23316.rgb.jpg/900x900bb.jpg", // Currents — Tame Impala
+    "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/d2/53/62/d2536245-b94c-b3fd-7168-9512f655f6d4/00602527899091.rgb.jpg/900x900bb.jpg", // Take Care — Drake
+    "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/2f/22/a9/2f22a9a6-5af1-5846-a44e-ba016724ed69/21UM1IM58860.rgb.jpg/900x900bb.jpg", // Dawn FM — The Weeknd
+    "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/3d/09/0c/3d090c87-f02b-3c3c-cedf-603cc900082f/888174780955_cover.jpg/900x900bb.jpg", // French Exit — TV Girl
+    "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/d5/5f/28/d55f28f4-610c-ee81-dc16-a01cda46bbc4/886443546264.jpg/900x900bb.jpg", // Bad — Michael Jackson
+    "https://is1-ssl.mzstatic.com/image/thumb/Music71/v4/81/0b/a4/810ba47e-952c-8818-ad3c-9899b4928cd4/8902894354943_cover.jpg/900x900bb.jpg", // Blue Eyes — Yo Yo Honey Singh
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/bb/69/07/bb6907de-8ad4-970b-3311-121320e1bf9c/19UMGIM03691.rgb.jpg/900x900bb.jpg", // thank u, next — Ariana Grande
+    "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/92/9f/69/929f69f1-9977-3a44-d674-11f70c852d1b/24UMGIM36186.rgb.jpg/900x900bb.jpg", // HIT ME HARD AND SOFT — Billie Eilish
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e8/43/5f/e8435ffa-b6b9-b171-40ab-4ff3959ab661/886443919266.jpg/900x900bb.jpg", // Random Access Memories — Daft Punk
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/95/f5/87/95f587f7-21c3-d5f9-d81a-4350f9caa020/16UMGIM27643.rgb.jpg/900x900bb.jpg", // Views — Drake
+    "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/e7/49/8f/e7498f65-df8f-bead-d6e3-2a8d4d642a79/886447235317.jpg/900x900bb.jpg", // ASTROWORLD — Travis Scott
+    "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/bb/45/68/bb4568f3-68cd-619d-fbcb-4e179916545d/BlondCover-Final.jpg/900x900bb.jpg", // Blonde — Frank Ocean
+    "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/62/93/13/6293132e-20ff-67ab-3d1f-96bb6797a6ba/196589564955.jpg/900x900bb.jpg", // SOS — SZA
+    "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/49/9b/6e/499b6e2d-648f-1a4e-31b8-fb7f06a8123c/25UMGIM09490.rgb.jpg/900x900bb.jpg", // Hurry Up Tomorrow — The Weeknd
 )
-/** How long each figure is on show before the next may come: time Listen is seen, not time away. */
-private const val StatueHoldMs = 9_000L
 
-/** How long Listen must have been perfectly still before a figure changes: no touch, no scroll, no page moving. */
-private const val StillBeforeChangeMs = 3_500L
+internal fun heroPostersForHome(
+    recentArtworks: List<Artwork>,
+    playlistArtworks: List<Artwork>,
+    feedArtworks: List<Artwork>,
+    curatedUrls: List<String> = HeroCuratedPosterUrls,
+    limit: Int = 36,
+): List<Artwork> {
+    val seen = HashSet<String>()
+    val out = ArrayList<Artwork>(limit)
+    fun addIfNew(art: Artwork) {
+        if (out.size >= limit) return
+        val u = art.url(1080) ?: return
+        if (u.isNotBlank() && seen.add(u)) out += art
+    }
+    // Keep index 0 deterministic across launch before async library/feed updates arrive.
+    curatedUrls.firstOrNull()?.let { addIfNew(Artwork.single(it, 900, 900)) }
+    val dynamic = (recentArtworks + playlistArtworks + feedArtworks)
+        .filter { !it.isEmpty && !it.url(1080).isNullOrBlank() }
+    val curatedRest = curatedUrls.drop(1).map { Artwork.single(it, 900, 900) }
+    var d = 0
+    var c = 0
+    while (out.size < limit && (d < dynamic.size || c < curatedRest.size)) {
+        if (c < curatedRest.size) addIfNew(curatedRest[c++])
+        if (d < dynamic.size) addIfNew(dynamic[d++])
+    }
+    return out
+}
 
-/** How long it must be still again before a change that was interrupted carries on from where it stopped. */
-private const val StillBeforeResumeMs = 1_200L
+/** How long each hero poster stays resting before morphing to the next. */
+private const val PosterHoldMs = 6_200L
+
+/** How long Listen must have been perfectly still before a poster changes. */
+private const val StillBeforeChangeMs = 1_500L
+
+/** How long it must be still again before an interrupted morph carries on. */
+private const val StillBeforeResumeMs = 900L
 
 /** The dots have all landed by 0.94 of this; it has a long, slow end, in which one print becomes the other. */
 private val Reassembles = FluidSpring(3.6f, 1f)
@@ -161,23 +201,39 @@ private fun FluidSpring.progressAt(seconds: Float, rest: Float): Float? {
 
 private fun ramp(x: Float, from: Float, to: Float) = ((x - from) / (to - from)).coerceIn(0f, 1f)
 
-/** The morph from one statue to the next, or null if this phone can't make it (the masthead crossfades instead). */
-@RequiresApi(34)
-private suspend fun dotsBetween(context: Context, from: Int, to: Int, box: IntSize, density: Float): DotMorph? = withContext(Dispatchers.Default) {
-    runCatching {
-        val options = BitmapFactory.Options().apply {
-            inScaled = false
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+private class HeroMorph(
+    val gpu: DotMorph? = null,
+    val fallback: DispersionField? = null,
+)
+
+/** Full-colour halftone particle morph between two hero song/album posters. */
+private suspend fun buildHeroMorph(
+    context: Context,
+    from: Artwork,
+    to: Artwork,
+    box: IntSize,
+    density: Float,
+): HeroMorph? = runCatching {
+    val a = Pictures.bitmap(context, from.url(1080), 1080) ?: return@runCatching null
+    val b = Pictures.bitmap(context, to.url(1080), 1080) ?: return@runCatching null
+    withContext(Dispatchers.Default) {
+        val gpu = if (Build.VERSION.SDK_INT >= 34) {
+            runCatching {
+                DotMorph.build(a, b, box.width, box.height, HeroPrint.dotDp * density, HeroPrint.angle, HeroPrint.contrast, density, colour = true)
+            }.getOrNull()
+        } else {
+            null
         }
-        val a = BitmapFactory.decodeResource(context.resources, from, options)
-        val b = BitmapFactory.decodeResource(context.resources, to, options)
-        DotMorph.build(a, b, box.width, box.height, StatuePrint.dotDp * density, StatuePrint.angle, StatuePrint.contrast, density).also {
-            a.recycle()
-            b.recycle()
+        val fallback = if (gpu == null) {
+            buildBitmapDispersionField(a, b, box.width, box.height, density, colour = true)
+        } else {
+            null
         }
-    }.onFailure { Log.w("AETHER", "Dot morph unavailable", it) }.getOrNull()
-}
-private val StatuePrint = ArtTreatment.Halftone(dotDp = 2.3f, angle = 0.6f, contrast = 1.45f)
+        if (gpu == null && fallback == null) null else HeroMorph(gpu, fallback)
+    }
+}.onFailure { Log.w("AURA", "Hero dot morph unavailable", it) }.getOrNull()
+
+private val HeroPrint = ArtTreatment.Halftone(dotDp = 2.4f, angle = 0.6f, contrast = 1.25f, colour = true)
 
 /** What Home has loaded past its first page, and the first page it continues ([anchor], its first section's name). */
 private class HomeMore(val anchor: String?, val sections: List<FeedSection>, val next: PageToken?)
@@ -239,8 +295,16 @@ fun HomeScreen() {
         state = list,
         contentPadding = PaddingValues(bottom = 0.dp),
     ) {
-        // A photograph, not the service's abstract backdrop: the first cover on the page.
-        item(key = "masthead") { Masthead(Modifier.separate(), onScreen = { list.firstVisibleItemIndex == 0 }, scrolling = { touching || list.isScrollInProgress }) }
+        val feedItems = (load as? Load.Ready<Feed>)?.value?.sections?.flatMap { it.items }.orEmpty()
+        val heroPosters = remember(recent, playlists, feedItems) {
+            heroPostersForHome(
+                recentArtworks = recent.map { it.artwork },
+                playlistArtworks = playlists.flatMap { p -> p.preview.map { it.artwork } },
+                feedArtworks = feedItems.map { it.artwork },
+            )
+        }
+        // Full-colour song & album artwork particles across the full-screen Listen hero.
+        item(key = "masthead") { Masthead(Modifier.separate(), posters = heroPosters, onScreen = { list.firstVisibleItemIndex == 0 }, scrolling = { touching || list.isScrollInProgress }) }
         // Every row keeps its place in the list even while it's empty (the library's rows arrive a
         // frame after the page), so coming back restores the page exactly where it was left.
         item(key = "filters") {
@@ -302,26 +366,27 @@ fun HomeScreen() {
 }
 
 /**
- * The front page's head: a classical statue, printed as a fine halftone in white ink on black,
- * emerging slowly out of the dark; "Listen", oversized, over the fall of its drapery. Art first, as
- * a jeweller's catalogue opens on a photograph rather than a list.
- *
- * The figures change only when nothing else is happening. Each is held for [StatueHoldMs] of being
- * seen; the next comes only once Listen has been perfectly still for [StillBeforeChangeMs] (no finger,
- * no scroll, no room or page on the move, the app in front). A touch, a scroll or a switch mid-change
- * holds it exactly where it is, the dots stopped in the air, asking for no frames, and it carries on
- * along the same curve once the page is still again. So a change never shares the screen's time with
- * anything you're doing.
+ * The front page's head: full-screen song & album posters printed in full-colour halftone dots,
+ * morphing across particle trajectories from track to track behind "Listen". Tap anywhere on the
+ * hero artwork to advance immediately to the next poster.
  */
 @Composable
-private fun Masthead(modifier: Modifier = Modifier, onScreen: () -> Boolean, scrolling: () -> Boolean) {
+private fun Masthead(
+    modifier: Modifier = Modifier,
+    posters: List<Artwork>,
+    onScreen: () -> Boolean,
+    scrolling: () -> Boolean,
+) {
     val reduce = LocalReduceMotion.current
     val context = LocalContext.current
-    val statues = remember { Statues.map { Artwork.single("android.resource://${context.packageName}/$it", 493, 740) } }
-    var shown by rememberSaveable { mutableIntStateOf(0) }
-    var coming by remember { mutableStateOf<Int?>(null) }
-    // A DotMorph, typed loosely so that phones before Android 14 never load it. They crossfade.
-    var morph by remember { mutableStateOf<Any?>(null) }
+    val currentPosters by rememberUpdatedState(posters)
+    val offlineStatue = remember { Artwork.single("android.resource://${context.packageName}/${R.drawable.art_statue}", 493, 740) }
+    var activeArt by remember { mutableStateOf(posters.firstOrNull() ?: offlineStatue) }
+    var comingArt by remember { mutableStateOf<Artwork?>(null) }
+    var cursor by rememberSaveable { mutableIntStateOf(0) }
+    var tapEpoch by remember { mutableIntStateOf(0) }
+    var useOfflineFallback by remember { mutableStateOf(false) }
+    var morph by remember { mutableStateOf<HeroMorph?>(null) }
     var box by remember { mutableStateOf(IntSize.Zero) }
     val change = remember { mutableFloatStateOf(0f) }
     val roomsHidden = LocalRoomsHidden.current
@@ -332,30 +397,68 @@ private fun Masthead(modifier: Modifier = Modifier, onScreen: () -> Boolean, scr
     // Seen: on show, the app in front. Still: seen, and nothing on the screen moving.
     val seen = { onScreen() && !roomsHidden() && resumed.isAtLeast(Lifecycle.State.RESUMED) && box != IntSize.Zero }
     val still = { seen() && settled() && !scrolling() }
-    if (statues.size > 1 && !reduce) LaunchedEffect(statues) {
+    if (!reduce) LaunchedEffect(Unit) {
+        // Warm initial artwork cleanly; fall back to bundled art only if offline with empty disk cache.
+        val firstUrl = currentPosters.firstOrNull()?.url(1080)
+        if (firstUrl != null && Pictures.bitmap(context, firstUrl, 1080) == null) {
+            val reachable = currentPosters.drop(1).take(5).firstOrNull { a ->
+                a.url(1080)?.let { u -> Pictures.bitmap(context, u, 1080) != null } == true
+            }
+            if (reachable != null) {
+                activeArt = reachable
+            } else {
+                useOfflineFallback = true
+            }
+        }
         while (true) {
-            // Held: counted only while it can be seen.
             var held = 0L
-            while (held < StatueHoldMs) {
-                snapshotFlow { seen() }.first { it }
+            val startTap = tapEpoch
+            while (held < PosterHoldMs && tapEpoch == startTap) {
+                snapshotFlow { seen() || tapEpoch != startTap }.first { it }
+                if (tapEpoch != startTap) break
                 val since = SystemClock.uptimeMillis()
-                withTimeoutOrNull(StatueHoldMs - held) { snapshotFlow { seen() }.first { !it } }
+                withTimeoutOrNull(PosterHoldMs - held) {
+                    snapshotFlow { !seen() || tapEpoch != startTap }.first { it }
+                }
                 held += SystemClock.uptimeMillis() - since
             }
-            stillFor(StillBeforeChangeMs, still)
-            val next = (shown + 1) % statues.size
-            // Everything the change needs is ready before it starts, made off the main thread.
-            Pictures.fetch(context, statues[next].url(1080), 1080, software = true)
-            val dots = if (Build.VERSION.SDK_INT >= 34) dotsBetween(context, Statues[shown], Statues[next], box, density) else null
-            // Making it took a moment: if the page moved meanwhile, it waits for stillness again.
-            if (!still()) stillFor(StillBeforeChangeMs, still)
-            val spring = if (dots != null) Reassembles else Crossfades
-            val rest = if (dots != null) 0.0008f else 0.002f
+            val tapped = tapEpoch != startTap
+            if (!tapped) stillFor(StillBeforeChangeMs, still)
+            val list = currentPosters
+            if (list.size < 2) {
+                delay(1_000L)
+                continue
+            }
+            val baseIdx = cursor.coerceIn(0, list.lastIndex)
+            var nextIdx = -1
+            for (step in 1 until list.size) {
+                val cand = (baseIdx + step) % list.size
+                val candUrl = list[cand].url(1080) ?: continue
+                if (candUrl == activeArt.url(1080)) continue
+                if (Pictures.bitmap(context, candUrl, 1080) != null) {
+                    nextIdx = cand
+                    break
+                }
+            }
+            if (nextIdx < 0) {
+                if (activeArt.url(1080)?.let { Pictures.bitmap(context, it, 1080) } == null) {
+                    useOfflineFallback = true
+                }
+                delay(3_000L)
+                continue
+            }
+            useOfflineFallback = false
+            val fromArt = activeArt
+            val toArt = list[nextIdx]
+            Pictures.fetch(context, toArt.url(1080), 1080, software = false)
+            val built = buildHeroMorph(context, fromArt, toArt, box, density)
+            if (!tapped && !still()) stillFor(StillBeforeChangeMs, still)
+            val spring = if (built != null) Reassembles else Crossfades
+            val rest = if (built != null) 0.0008f else 0.002f
             try {
                 change.floatValue = 0f
-                coming = next
-                morph = dots
-                // Its own clock, which runs only while the page is still: held, the change asks for nothing.
+                comingArt = toArt
+                morph = built
                 var elapsed = 0f
                 var last = -1L
                 while (true) {
@@ -370,9 +473,10 @@ private fun Masthead(modifier: Modifier = Modifier, onScreen: () -> Boolean, scr
                     change.floatValue = spring.progressAt(elapsed, rest) ?: break
                 }
                 change.floatValue = 1f
-                shown = next
+                activeArt = toArt
+                cursor = nextIdx
             } finally {
-                coming = null
+                comingArt = null
                 morph = null
                 change.floatValue = 0f
             }
@@ -381,19 +485,28 @@ private fun Masthead(modifier: Modifier = Modifier, onScreen: () -> Boolean, scr
     val emerge = remember { Animatable(if (reduce) 1f else 0f) }
     LaunchedEffect(Unit) { emerge.animateTo(1f, tween(if (reduce) 0 else 2400, easing = Motion.Editorial)) }
 
-    // The first screen is one composition: the figure down to the ribbon, the ribbon just above the
-    // dock, and nothing half hidden under it. So the figure is as tall as that leaves.
+    // Fill the entire visible Listen hero above the filter ribbon and dock cleanly.
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val foot = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + DockHeight + RibbonHeight + 12.dp
-    Box(modifier.fillMaxWidth().height((window - foot).coerceIn(480.dp, 760.dp)).onSizeChanged { box = it }) {
+    val shownArt = if (useOfflineFallback) offlineStatue else activeArt
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height((window - foot).coerceIn(480.dp, 920.dp))
+            .onSizeChanged { box = it }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { if (comingArt == null && !reduce) tapEpoch++ },
+    ) {
         Box(Modifier.matchParentSize()) {
-            key(shown) {
+            key(shownArt) {
                 TreatedArtwork(
-                    statues[shown],
-                    StatuePrint,
+                    shownArt,
+                    HeroPrint,
                     Modifier.fillMaxSize().graphicsLayer {
-                        alpha = emerge.value * 0.92f * when {
-                            coming == null -> 1f
+                        alpha = emerge.value * 0.94f * when {
+                            comingArt == null -> 1f
                             morph != null -> 1f - ramp(change.floatValue, 0f, 0.05f)
                             else -> 1f - change.floatValue
                         }
@@ -401,30 +514,33 @@ private fun Masthead(modifier: Modifier = Modifier, onScreen: () -> Boolean, scr
                     sizeHintPx = 1080,
                 )
             }
-            coming?.let { next ->
+            comingArt?.let { next ->
                 key(next) {
                     TreatedArtwork(
-                        statues[next],
-                        StatuePrint,
+                        next,
+                        HeroPrint,
                         Modifier.fillMaxSize().graphicsLayer {
-                            alpha = emerge.value * 0.92f * (if (morph != null) ramp(change.floatValue, 0.94f, 1f) else change.floatValue)
+                            alpha = emerge.value * 0.94f * (if (morph != null) ramp(change.floatValue, 0.94f, 1f) else change.floatValue)
                         },
                         sizeHintPx = 1080,
                     )
                 }
             }
-            if (Build.VERSION.SDK_INT >= 34) morph?.let { dots ->
-                DotMorphLayer(
-                    dots as DotMorph,
-                    { change.floatValue },
-                    Modifier.fillMaxSize().graphicsLayer {
-                        alpha = 0.92f * ramp(change.floatValue, 0f, 0.05f) * (1f - ramp(change.floatValue, 0.94f, 1f))
-                    },
-                )
+            morph?.let { heroMorph ->
+                val morphAlpha = Modifier.fillMaxSize().graphicsLayer {
+                    alpha = 0.94f * ramp(change.floatValue, 0f, 0.05f) * (1f - ramp(change.floatValue, 0.94f, 1f))
+                }
+                when {
+                    Build.VERSION.SDK_INT >= 34 && heroMorph.gpu != null -> {
+                        DotMorphLayer(heroMorph.gpu, { change.floatValue }, morphAlpha)
+                    }
+                    heroMorph.fallback != null -> {
+                        DispersionFieldLayer(heroMorph.fallback, { change.floatValue }, morphAlpha)
+                    }
+                }
             }
-            // The room's darkness drawn in from the left and from below, so the figure stands out of it.
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.6f), 0.45f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.4f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black)))
+            // Gentle top & bottom vignette so chrome and "Listen" read cleanly without dimming the sides.
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.24f to Color.Transparent, 0.78f to Color.Black.copy(alpha = 0.48f), 1f to Color.Black)))
         }
 
         Txt(
