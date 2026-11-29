@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.3] - 2026-11-30
+
+### Changed
+- Placed **Recently played** first on Listen directly beneath the masthead and mood filters (rendering immediately even before online home shelves settle) and moved **On this phone** (`OfflineShelves`) to the end of Listen after discovery shelves.
+
 ## [3.14.2] - 2026-11-29
 
 ### Changed
