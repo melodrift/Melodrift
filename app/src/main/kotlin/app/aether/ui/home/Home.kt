@@ -310,16 +310,18 @@ fun HomeScreen() {
             // Only the masthead can be above it: once it's scrolled off the top, it rests.
             if (filters.isNotEmpty()) Filters(filters, filterTitle, onScreen = { list.firstVisibleItemIndex <= 1 }) { t -> filterTitle = if (filterTitle == t) null else t }
         }
-        // Up where it's seen, and whatever the network does: this is the music that needs none, as
-        // albums, the phone's own and what's been kept, each a shelf of its own.
-        item(key = "phone") { if (filterTitle == null) app.aether.ui.library.OfflineShelves() }
+        // Recently played sits up front right under the masthead so listeners find their music first,
+        // even before the network feed settles.
+        item(key = "recent") {
+            if (filterTitle == null && recent.isNotEmpty()) SectionBlock(FeedSection("Recently played", recent, strapline = "From your listening", style = SectionStyle.CAROUSEL))
+        }
         when (load) {
             Load.Loading -> item(key = "loading") { Loading(Modifier.padding(top = 40.dp)) }
-            is Load.Failed -> item(key = "failed") { Notice(load.title, load.body, action = "Try again", onAction = retry) }
+            is Load.Failed -> {
+                item(key = "failed") { Notice(load.title, load.body, action = "Try again", onAction = retry) }
+                item(key = "phone") { if (filterTitle == null) app.aether.ui.library.OfflineShelves() }
+            }
             is Load.Ready -> {
-                item(key = "recent") {
-                    if (filterTitle == null && recent.isNotEmpty()) SectionBlock(FeedSection("Recently played", recent, strapline = "From your listening", style = SectionStyle.CAROUSEL))
-                }
                 item(key = "yours") {
                     if (filterTitle == null && playlists.isNotEmpty()) Column(Modifier.separate().fillMaxWidth().padding(top = 52.dp)) {
                         SectionHeading("Your playlists", strapline = "Kept by you", onMore = { actions.nav.select(Tab.Library) })
@@ -343,6 +345,8 @@ fun HomeScreen() {
                 // A section the continuation repeats is shown once (and can't break the list's keys).
                 val sections = (load.value.sections + more?.sections.orEmpty()).distinctBy(::sectionKey)
                 items(sections, key = ::sectionKey) { SectionBlock(it) }
+                // Local device & kept shelves sit at the end of Listen after discovery shelves.
+                item(key = "phone") { if (filterTitle == null) app.aether.ui.library.OfflineShelves() }
                 item(key = "tail") {
                     val m = more
                     val token = m?.next
