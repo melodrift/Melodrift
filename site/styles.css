@@ -73,7 +73,7 @@ img, video, canvas { display: block; }
 
 /* I. The hero: a niche in a black wall. */
 .hero { position: relative; height: 240vh; height: 240svh; }
-.hero__stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+.hero__stage { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: hidden; }
 #dots { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hero__fallback { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 34%; opacity: .78; display: none; }
 .no-gl #dots { display: none; }

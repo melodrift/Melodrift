@@ -80,23 +80,36 @@ requestAnimationFrame((now) => { last = now; frame(now) })
   document.querySelector('.grain').style.backgroundImage = `url(${c.toDataURL('image/png')})`
 }
 
-// --- The Weeknd discography posters -----------------------------------------------------------------
+// --- Iconic song & album posters --------------------------------------------------------------------
 
 const FIGURES = [
   ['starboy', 'Starboy', 'The Weeknd · MMXVI', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e2/61/f8/e261f8c1-73db-9a7a-c89e-1068f19970e0/16UMGIM67863.rgb.jpg/900x900bb.jpg'],
+  ['who-really-cares', 'Who Really Cares', 'TV Girl · MMXVI', 'https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/f7/48/1b/f7481be7-f879-64de-fccb-9a464aa7506f/190394310509_cover.jpg/900x900bb.jpg'],
+  ['thriller', 'Thriller', 'Michael Jackson · MCMLXXXII', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/32/4f/fd/324ffda2-9e51-8f6a-0c2d-c6fd2b41ac55/074643811224.jpg/900x900bb.jpg'],
+  ['desi-kalakaar', 'Desi Kalakaar', 'Yo Yo Honey Singh · MMXIV', 'https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/b3/b5/d9/b3b5d986-7f6d-a860-b8aa-769e1eef1a92/8902894356299_cover.jpg/900x900bb.jpg'],
   ['after-hours', 'After Hours', 'The Weeknd · MMXX', 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/6fbce6c4-c38c-72d8-4fd0-66cfff32f679/20UMGIM12176.rgb.jpg/900x900bb.jpg'],
+  ['eternal-sunshine', 'eternal sunshine', 'Ariana Grande · MMXXIV', 'https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/2e/88/88/2e8888ad-a0cf-eece-70a7-1ff81377a3ab/24UMGIM00198.rgb.jpg/900x900bb.jpg'],
+  ['currents', 'Currents', 'Tame Impala · MMXV', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a8/2e/b4/a82eb490-f30a-a321-461a-0383c88fec95/15UMGIM23316.rgb.jpg/900x900bb.jpg'],
+  ['take-care', 'Take Care', 'Drake · MMXI', 'https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/d2/53/62/d2536245-b94c-b3fd-7168-9512f655f6d4/00602527899091.rgb.jpg/900x900bb.jpg'],
   ['dawn-fm', 'Dawn FM', 'The Weeknd · MMXXII', 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/2f/22/a9/2f22a9a6-5af1-5846-a44e-ba016724ed69/21UM1IM58860.rgb.jpg/900x900bb.jpg'],
+  ['french-exit', 'French Exit', 'TV Girl · MMXIV', 'https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/3d/09/0c/3d090c87-f02b-3c3c-cedf-603cc900082f/888174780955_cover.jpg/900x900bb.jpg'],
+  ['bad', 'Bad', 'Michael Jackson · MCMLXXXVII', 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/d5/5f/28/d55f28f4-610c-ee81-dc16-a01cda46bbc4/886443546264.jpg/900x900bb.jpg'],
+  ['blue-eyes', 'Blue Eyes', 'Yo Yo Honey Singh · MMXIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music71/v4/81/0b/a4/810ba47e-952c-8818-ad3c-9899b4928cd4/8902894354943_cover.jpg/900x900bb.jpg'],
+  ['thank-u-next', 'thank u, next', 'Ariana Grande · MMXIX', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/bb/69/07/bb6907de-8ad4-970b-3311-121320e1bf9c/19UMGIM03691.rgb.jpg/900x900bb.jpg'],
+  ['hit-me-hard', 'HIT ME HARD AND SOFT', 'Billie Eilish · MMXXIV', 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/92/9f/69/929f69f1-9977-3a44-d674-11f70c852d1b/24UMGIM36186.rgb.jpg/900x900bb.jpg'],
+  ['ram', 'Random Access Memories', 'Daft Punk · MMXIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e8/43/5f/e8435ffa-b6b9-b171-40ab-4ff3959ab661/886443919266.jpg/900x900bb.jpg'],
+  ['views', 'Views', 'Drake · MMXVI', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/95/f5/87/95f587f7-21c3-d5f9-d81a-4350f9caa020/16UMGIM27643.rgb.jpg/900x900bb.jpg'],
+  ['astroworld', 'ASTROWORLD', 'Travis Scott · MMXVIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/e7/49/8f/e7498f65-df8f-bead-d6e3-2a8d4d642a79/886447235317.jpg/900x900bb.jpg'],
+  ['blonde', 'Blonde', 'Frank Ocean · MMXVI', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/bb/45/68/bb4568f3-68cd-619d-fbcb-4e179916545d/BlondCover-Final.jpg/900x900bb.jpg'],
+  ['sos', 'SOS', 'SZA · MMXXII', 'https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/62/93/13/6293132e-20ff-67ab-3d1f-96bb6797a6ba/196589564955.jpg/900x900bb.jpg'],
   ['hurry-up-tomorrow', 'Hurry Up Tomorrow', 'The Weeknd · MMXXV', 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/49/9b/6e/499b6e2d-648f-1a4e-31b8-fb7f06a8123c/25UMGIM09490.rgb.jpg/900x900bb.jpg'],
-  ['bbtm', 'Beauty Behind the Madness', 'The Weeknd · MMXV', 'https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/40/cd/1a/40cd1a65-7948-eb96-74c6-1c4b3497456c/15UMGIM36513.rgb.jpg/900x900bb.jpg'],
-  ['mdm', 'My Dear Melancholy,', 'The Weeknd · MMXVIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/2a/aa/b4/2aaab42a-a4cb-a600-4a25-d78961495960/18UMGIM17204.rgb.jpg/900x900bb.jpg'],
-  ['kiss-land', 'Kiss Land', 'The Weeknd · MMXIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/f1/7f/7a/f17f7a98-1e96-b29d-2916-df7fcf63f34e/13UAAIM69533.rgb.jpg/900x900bb.jpg'],
-  ['house-of-balloons', 'House of Balloons', 'The Weeknd · MMXI', 'https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/31/18/fa/3118fab0-90ea-2ae5-cf6c-bc64054ab9e3/21UMGIM21449.rgb.jpg/900x900bb.jpg'],
-  ['thursday', 'Thursday', 'The Weeknd · MMXI', 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/42/e0/1a/42e01a95-6558-37d5-8527-bcce7072279e/21UMGIM61407.rgb.jpg/900x900bb.jpg'],
-  ['echoes-of-silence', 'Echoes of Silence', 'The Weeknd · MMXI', 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/ec/57/34/ec573456-7d5a-4a48-018c-2b252ec2d825/21UM1IM44288.rgb.jpg/900x900bb.jpg'],
-  ['trilogy', 'Trilogy', 'The Weeknd · MMXII', 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/66/d5/13/66d513dd-3cb0-b86b-4d11-1fbab2e6a639/12UMGIM54989.rgb.jpg/900x900bb.jpg'],
-  ['sofi', 'Live At SoFi Stadium', 'The Weeknd · MMXXIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/ad/8e/da/ad8eda90-c2f5-7488-042d-4b09bd2c9c05/23UMGIM20832.rgb.jpg/900x900bb.jpg'],
 ]
-const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
+function roman(n) {
+  const vals = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]
+  let out = ''
+  for (const [v, sym] of vals) while (n >= v) { out += sym; n -= v }
+  return out
+}
 
 const VERTEX = `
 attribute vec2 a_from, a_to, a_size, a_mix;
@@ -232,7 +245,7 @@ class Dots {
     this.fh = side
     this.fx = (this.w - side) / 2
     this.fy = (this.h - side) * 0.34
-    this.pitch = Math.max(side / (coarse ? 170 : 225), 3.4 * dpr)
+    this.pitch = Math.max(side / (coarse ? 180 : 230), 3.2 * dpr)
     const s = Math.sin(0.6), k = Math.cos(0.6), pitch = this.pitch
     const x0 = -pitch, x1 = this.w + pitch
     const y0 = -pitch, y1 = this.h + pitch
@@ -291,11 +304,10 @@ class Dots {
       const r = d[idx] / 255, g = d[idx + 1] / 255, b = d[idx + 2] / 255
       const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
       const maxC = Math.max(r, g, b)
-      let tone = clamp((Math.max(lum, maxC * 0.78) - 0.04) * 1.16)
-      // Feather the bottom into #000000 behind the script title and slightly soften top under the nav bar.
+      let tone = clamp((Math.max(lum, maxC * 0.84) - 0.015) * 1.15)
+      // Feather only the lowest rim behind the script title so the artwork fills the full viewport.
       const sy = y[i] / this.h
-      tone *= 1 - 0.84 * ramp(sy, 0.74, 1.0)
-      tone *= 1 - 0.35 * (1 - ramp(sy, 0.0, 0.12))
+      tone *= 1 - 0.56 * ramp(sy, 0.85, 1.0)
       toneOut[i] = tone
       const avg = (r + g + b) / 3
       rgbOut[i * 3] = clamp(avg + (r - avg) * 1.18)
@@ -311,7 +323,7 @@ class Dots {
   prepare(fromId, toId) {
     const { x, y, curve, seed } = this.cells
     const n = x.length
-    const reach = this.pitch * 0.64
+    const reach = this.pitch * 0.68
     const b = this.sample(toId)
     const stars = !fromId
     const a = stars ? null : this.sample(fromId)
@@ -374,7 +386,7 @@ class Dots {
   }
 }
 
-const HOLD = 7.5
+const HOLD = 6.2
 const veil = document.querySelector('.veil')
 const stage = document.querySelector('.hero__stage')
 const hero = document.querySelector('.hero')
@@ -388,10 +400,11 @@ function caption(i) {
     mask.classList.add('out')
     setTimeout(() => { el.textContent = text; mask.classList.remove('out') }, 460)
   }
-  set(parts.fig, `Fig. ${NUMERALS[i]}`)
+  const num = roman(i + 1)
+  set(parts.fig, `Fig. ${num}`)
   set(parts.name, name)
   set(parts.note, note)
-  set(parts.count, NUMERALS[i])
+  set(parts.count, num)
 }
 
 async function start() {
@@ -431,7 +444,7 @@ async function start() {
   dots.t.target = 1
   if (reduce) { dots.t.x = 1; dots.t.v = 0 }
 
-  // The rest come in behind the first, one at a time, so nothing waits on them.
+  // Warm the remaining posters sequentially in the background so morphs stay instant.
   ;(async () => { for (const [name] of FIGURES.slice(1)) await dots.load(name).catch(() => {}) })()
 
   setTimeout(lift, reduce ? 0 : 900)
@@ -459,6 +472,17 @@ async function start() {
     captioned = false
     pending = next
   }
+
+  // Tap/click on hero artwork to immediately morph to the next loaded song poster.
+  let tapStart = null
+  stage.addEventListener('pointerdown', (e) => { tapStart = e.target.closest('a') ? null : [e.clientX, e.clientY] })
+  stage.addEventListener('pointerup', (e) => {
+    const startPt = tapStart
+    tapStart = null
+    if (!startPt || reduce || changing) return
+    if (Math.hypot(e.clientX - startPt[0], e.clientY - startPt[1]) < 8) advance()
+  })
+  stage.addEventListener('pointercancel', () => { tapStart = null })
 
   if (!coarse) {
     stage.addEventListener('pointermove', (e) => {
