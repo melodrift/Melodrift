@@ -4,6 +4,12 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      firebase_enabled:
+        description: 'Build for the provisioned Firebase DJ project using repository secrets'
+        type: boolean
+        default: false
+        required: true
 
 jobs:
   build:
@@ -64,7 +70,18 @@ jobs:
             --no-daemon --stacktrace
 
       - name: Assemble unsigned release APK
-        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+        env:
+          FIREBASE_API_KEY: ${{ inputs.firebase_enabled && secrets.FIREBASE_API_KEY || '' }}
+          FIREBASE_APP_ID: ${{ inputs.firebase_enabled && secrets.FIREBASE_APP_ID || '' }}
+          FIREBASE_DATABASE_URL: ${{ inputs.firebase_enabled && secrets.FIREBASE_DATABASE_URL || '' }}
+          FIREBASE_PROJECT_ID: ${{ inputs.firebase_enabled && secrets.FIREBASE_PROJECT_ID || '' }}
+          FIREBASE_ENABLED: ${{ inputs.firebase_enabled }}
+        run: |
+          if [ "$FIREBASE_ENABLED" = "true" ]; then
+            test -n "$FIREBASE_API_KEY" && test -n "$FIREBASE_APP_ID" && test -n "$FIREBASE_DATABASE_URL" && test -n "$FIREBASE_PROJECT_ID" || exit 1
+          fi
+          ./gradlew :app:assembleRelease --no-daemon
+
 
       - name: Upload unsigned release APK artifact
         uses: actions/upload-artifact@v4

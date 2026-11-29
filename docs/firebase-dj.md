@@ -153,3 +153,12 @@ References: [Android reads/writes and transactions](https://firebase.google.com/
 [security rules](https://firebase.google.com/docs/database/security),
 [Admin initialization](https://firebase.google.com/docs/admin/setup),
 [REST authentication](https://firebase.google.com/docs/database/rest/auth).
+
+
+## Configured CI builds
+
+Repository secrets `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_DATABASE_URL`
+and `FIREBASE_PROJECT_ID` can supply the same config. Manually dispatch the build
+workflow with `firebase_enabled=true`. It fails if a required value is missing.
+Normal push builds remain unconfigured. Build configuration is compiled into the
+APK; server-side UID rules still restrict who can control the database.

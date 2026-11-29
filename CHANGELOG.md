@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.13.3] - 2026-11-29
+
+### Added
+- Explicit Firebase-configured CI builds using repository secrets, with required-config validation. Normal push builds stay unconfigured.
+
 ## [3.13.2] - 2026-11-29
 
 ### Added
