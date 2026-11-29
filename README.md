@@ -13,33 +13,16 @@ Built around the sound — Liquid Glass UI, native C++ DSP Automix, halftone Can
   <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-ffffff?style=for-the-badge&labelColor=000000" />
 </p>
 
-AURA is crafted like a fine instrument: true `#000000` AMOLED black across surfaces and glass backdrops, Liquid Glass refraction, spring-physics navigation, three editorial typefaces, seamless beat-aligned **Automix**, and colour drawn strictly from the music you play.
-
 <p align="center">
-  <a href="https://munnighosh965-droid.github.io/AURA/">Project Website</a> ·
-  <a href="https://github.com/munnighosh965-droid/AURA/releases/latest">Releases</a> ·
-  <a href="#screenshots">Screenshots</a> ·
-  <a href="#highlights">Features</a>
+  <img src="docs/images/listen.jpg" width="24%" alt="AURA Listen home screen in halftone over pure AMOLED black">
+  <img src="docs/images/now-playing.jpg" width="24%" alt="AURA Now Playing screen with full-bleed artwork, OPUS 48 kHz readout, DJ Desk pill and arc transport dial">
+  <img src="docs/images/dj-desk.jpg" width="24%" alt="AURA Pro Dual-Deck DJ Desk with waveforms, vinyl platters, 3-band EQ, filter, echo and 16B mix crossfader">
+  <img src="docs/images/library.jpg" width="24%" alt="AURA Library screen with Playlists, Kept offline downloads and frosted glass folders">
 </p>
 
-## Screenshots
+AURA is crafted like a fine instrument: true `#000000` AMOLED black across surfaces and glass backdrops, Liquid Glass refraction, spring-physics navigation, three editorial typefaces, seamless beat-aligned **Automix**, and colour drawn strictly from the music you play.
 
-<table>
-  <tr>
-    <td align="center">
-      <a href="docs/screenshots/aura-listen.jpg"><img src="docs/screenshots/aura-listen.jpg" width="210" alt="AURA Listen home screen" /></a>
-    </td>
-    <td align="center">
-      <a href="docs/screenshots/aura-now-playing.jpg"><img src="docs/screenshots/aura-now-playing.jpg" width="210" alt="AURA Now Playing screen" /></a>
-    </td>
-    <td align="center">
-      <a href="docs/screenshots/aura-dj-desk.jpg"><img src="docs/screenshots/aura-dj-desk.jpg" width="210" alt="AURA Pro Dual-Deck DJ Desk" /></a>
-    </td>
-    <td align="center">
-      <a href="docs/screenshots/aura-library.jpg"><img src="docs/screenshots/aura-library.jpg" width="210" alt="AURA Library screen" /></a>
-    </td>
-  </tr>
-</table>
+<p align="center"><a href="https://munnighosh965-droid.github.io/AURA/">Website</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/munnighosh965-droid/AURA/releases/latest">Releases</a></p>
 
 ## Download
 
