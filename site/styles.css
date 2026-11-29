@@ -1,4 +1,4 @@
-/* AETHER. The app's own world on the web: #000, white, greys, and one red. */
+/* AURA. The app's own world on the web: #000, white, greys, and one red. */
 
 @font-face { font-family: 'Pinyon Script'; src: url(assets/fonts/pinyon-script.woff2) format('woff2'); font-display: block; }
 @font-face { font-family: 'EB Garamond'; src: url(assets/fonts/eb-garamond.woff2) format('woff2'); font-weight: 400 800; font-style: normal; font-display: swap; }
@@ -152,7 +152,7 @@ img, video, canvas { display: block; }
 .plate__name { font-family: var(--script); font-size: clamp(54px, 5.1vw, 96px); line-height: 1.2; font-weight: 400; white-space: nowrap; }
 .plate__line { font-size: clamp(22px, 1.9vw, 30px); font-style: italic; }
 .plate__text { color: var(--grey); font-size: clamp(17px, 1.3vw, 20px); margin-top: 8px; }
-.phone { --h: min(86vh, 800px); position: relative; height: var(--h); aspect-ratio: 1080 / 2287; border-radius: calc(var(--h) * .06); padding: calc(var(--h) * .009); background: linear-gradient(145deg, #2c2c2e, #0b0b0c 38%, #1a1a1c 70%, #050505); box-shadow: 0 50px 120px rgba(0, 0, 0, .9), inset 0 0 0 1px rgba(255, 255, 255, .13); }
+.phone { --h: min(86vh, 800px); position: relative; height: var(--h); aspect-ratio: 720 / 1600; border-radius: calc(var(--h) * .06); padding: calc(var(--h) * .009); background: linear-gradient(145deg, #2c2c2e, #0b0b0c 38%, #1a1a1c 70%, #050505); box-shadow: 0 50px 120px rgba(0, 0, 0, .9), inset 0 0 0 1px rgba(255, 255, 255, .13); }
 .phone__screen { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: calc(var(--h) * .052); background: #000; }
 .phone__screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .phone__screen::after { content: ''; position: absolute; inset: 0; background: linear-gradient(112deg, rgba(255, 255, 255, .06), transparent 34%); pointer-events: none; }

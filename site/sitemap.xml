@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://munnighosh965-droid.github.io/AURA/</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/listen.jpg</image:loc>
+      <image:title>AURA Listen home screen</image:title>
+      <image:caption>AURA Android music player Listen screen with halftone artwork and frosted glass mini-player</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/now-playing.jpg</image:loc>
+      <image:title>AURA Now Playing screen</image:title>
+      <image:caption>AURA Now Playing screen with full-bleed cover art, codec readout and radial arc dial</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/dj-desk.jpg</image:loc>
+      <image:title>AURA Pro Dual-Deck DJ Desk</image:title>
+      <image:caption>AURA Dual-Deck DJ Desk with waveforms, platters, 3-band EQ, filter, echo and 16B mix crossfader</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/library.jpg</image:loc>
+      <image:title>AURA Library screen</image:title>
+      <image:caption>AURA Library view with Playlists, Kept offline tracks and local phone audio</image:caption>
+    </image:image>
+  </url>
+</urlset>

@@ -1,38 +1,68 @@
 <h1 align="center">AURA</h1>
 
 <p align="center">
-<b>Pure AMOLED black music player for Android.</b><br>
-Built around the sound — Liquid Glass, Pro Dual-Deck Manual DJ Booth, Spotify login &amp; library sync, and full looping Canvas cover videos.
+<b>Open-source pure AMOLED black music player for Android with native LoopMix Automix &amp; Pro Dual-Deck DJ Booth.</b><br>
+Built around the sound — Liquid Glass UI, native C++ DSP Automix, halftone Canvas &amp; poster particle transitions, Spotify login &amp; library sync, YouTube Music streaming, and synced lyrics.
 </p>
 
 <p align="center">
   <a href="https://github.com/munnighosh965-droid/AURA/releases/latest/download/AURA.apk"><img alt="Download AURA APK" src="https://img.shields.io/badge/Download-APK-ffffff?style=for-the-badge&labelColor=000000" /></a>
   <a href="https://github.com/munnighosh965-droid/AURA/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/munnighosh965-droid/AURA?style=for-the-badge&labelColor=000000&color=ffffff" /></a>
+  <a href="https://munnighosh965-droid.github.io/AURA/"><img alt="AURA Website" src="https://img.shields.io/badge/Website-GitHub%20Pages-ffffff?style=for-the-badge&labelColor=000000" /></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-ffffff?style=for-the-badge&labelColor=000000" /></a>
   <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-ffffff?style=for-the-badge&labelColor=000000" />
 </p>
 
-AURA is crafted like a fine instrument: true `#000000` AMOLED black across surfaces and glass backdrops, Liquid Glass refraction, spring-physics navigation, three editorial typefaces, and colour drawn strictly from the music you play.
+AURA is crafted like a fine instrument: true `#000000` AMOLED black across surfaces and glass backdrops, Liquid Glass refraction, spring-physics navigation, three editorial typefaces, seamless beat-aligned **Automix**, and colour drawn strictly from the music you play.
 
-<p align="center"><a href="https://github.com/munnighosh965-droid/AURA/releases/latest">Releases</a></p>
+<p align="center">
+  <a href="https://munnighosh965-droid.github.io/AURA/">Project Website</a> ·
+  <a href="https://github.com/munnighosh965-droid/AURA/releases/latest">Releases</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#highlights">Features</a>
+</p>
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="docs/screenshots/aura-listen.jpg"><img src="docs/screenshots/aura-listen.jpg" width="210" alt="AURA Listen home screen with halftone statue art, mood pills, frosted glass mini-player and navigation bar" /></a><br>
+      <sub><b>Listen</b> — Halftone editorial home gallery</sub>
+    </td>
+    <td align="center">
+      <a href="docs/screenshots/aura-now-playing.jpg"><img src="docs/screenshots/aura-now-playing.jpg" width="210" alt="AURA Now Playing screen featuring full-bleed artwork, OPUS 48 kHz readout, DJ Desk shortcut and arc transport dial" /></a><br>
+      <sub><b>Now Playing</b> — Radial dial &amp; live format telemetry</sub>
+    </td>
+    <td align="center">
+      <a href="docs/screenshots/aura-dj-desk.jpg"><img src="docs/screenshots/aura-dj-desk.jpg" width="210" alt="AURA Pro Dual-Deck DJ Desk with stacked waveforms, spinning vinyl jog platters, 3-band EQ, filter, echo and 16B crossfader" /></a><br>
+      <sub><b>DJ Desk</b> — Dual-deck booth &amp; C++ DSP mixer</sub>
+    </td>
+    <td align="center">
+      <a href="docs/screenshots/aura-library.jpg"><img src="docs/screenshots/aura-library.jpg" width="210" alt="AURA Library screen with Playlists, Kept offline downloads, On This Phone local folders and frosted glass playlist cards" /></a><br>
+      <sub><b>Library</b> — Playlists, Kept offline &amp; local audio</sub>
+    </td>
+  </tr>
+</table>
 
 ## Download
 
-1. Download **[AURA.apk](https://github.com/munnighosh965-droid/AURA/releases/latest/download/AURA.apk)** from the latest release.
-2. Open it on your phone. Android asks once to allow installs from your browser or file manager.
-3. Open AURA and press play.
+1. Download **[AURA.apk](https://github.com/munnighosh965-droid/AURA/releases/latest/download/AURA.apk)** from the [latest release](https://github.com/munnighosh965-droid/AURA/releases/latest).
+2. Open it on your Android phone. Android asks once to allow installs from your browser or file manager.
+3. Open **AURA** and press play.
 
-Requires Android 10 or later. Every release is signed consistently so new releases update cleanly in place while preserving your library.
+Requires **Android 10 or later** (`minSdk 29`). Releases are consistently signed so upgrades install cleanly in place while preserving your library, Kept downloads, and settings.
 
 ## Highlights
 
 - **Pure `#000000` AMOLED Palette & Liquid Glass.** Zero-glow `#000000` canvas, surfaces, widget placeholders, and frosted liquid glass enabled out of the box with full-screen edge-to-edge layout.
+- **Native LoopMix Automix & Beat-Aligned Blending.** Built-in C++ `LoopMix` engine (`libaether_loopmix.so`) and `TransitionPlanner` align downbeats, protect sung vocals using synced lyric timing, match incoming track loudness smoothly across ReplayGain or un-tagged streams, and blend endings cleanly into the next intro.
 - **Halftone Particle Dispersion Across Canvas & Posters.** While Automix blends two tracks, halftone particles lift from the bottom of the outgoing cover or Canvas video, arc upward while morphing into the incoming track's artwork colors, and settle top-down to complete the next album image — timed automatically to your **Crossfade** duration across Android 10+ (GPU programmable meshes on Android 14+ and Canvas dispersion on Android 10–13).
 - **Pro Dual-Deck Manual DJ Desk (Pure On-Device C++ DSP).** Real-time dual-player DJ booth with 60–120 fps stacked 3-band scrolling waveforms & beat grids, sub-beat phase meter, interactive vinyl jog platters, `-16%..+16%` pitch faders with octave-aware tempo Sync & pitch bend nudge, CDJ CUE + 4 hot cues, quantized `1/4–16` beat loops, Linkwitz-Riley 4th-order 3-band Isolator EQ + band kills, bipolar LPF/HPF filter, BPM-synced echo, channel faders with live VU meters, hardware crossfader (`Smooth`, `Blend`, `Cut`), and manual timed phrase Auto-Blend — powered purely by deterministic on-device C++ DSP BPM/key/phrase analysis with optional AI control through Claude or an OpenAI-compatible API.
 - **Precision Search & Harmonic Recommendations.** Studio-master search ranking prioritizes official recordings cleanly over unintended slowed/nightcore/karaoke uploads unless queried, while continuous play merges Up Next radio, Related shelves, listener taste affinity, and Camelot/BPM flow.
 - **Spotify Account Sign-In & Library.** Dedicated in-app Spotify login page (`accounts.spotify.com` with Keystore AES-256-GCM sealed `sp_dc` session and optional manual cookie entry) so you can browse and play your Spotify **Liked Songs** and personal playlists directly or import them into your Library.
 - **Multi-Source Song Cover Videos.** Looping Canvas cover playback across **Apple Music Motion Artwork**, **Spotify Canvas** (with priority toggle when signed in), **Tidal 1280px looping covers**, and the community index.
-- **YouTube Music, Local Audio & Open Addons.** Stream YouTube Music, browse local FLAC/ALAC/WAV folders, sync playlists with zero duplicates, and connect custom media addons.
+- **YouTube Music, Local Lossless Audio & Open Addons.** Stream YouTube Music, play local FLAC/ALAC/WAV/OPUS libraries, use 39 measured AutoEq headphone curves, sync playlists without duplicates, and connect custom media addons.
 - **Lyrics & Visuals.** Seven lyrics sources (including word-by-word timing), rendered as Verse, Constellations, or Continuous Line with offline Romanisation, plus Google Cast receiver support and home-screen widgets.
 
 ## AI DJ and Automix
@@ -41,7 +71,7 @@ Open **DJ Desk → AI DJ**, choose **Claude** or **OpenAI compatible**, and ente
 
 The bot can select from up to 100 queue, liked and on-phone tracks and control transport, master deck, pitch, sync, cues, loops, EQ, filters, echo, faders and blends. Autopilot checks again 15 seconds after each reply; it is network-dependent, not a real-time beat scheduler. The local audio engine performs the actual blends. No key or provider connection is bundled.
 
-**Settings → Sound → Automix** restores automatic queue transitions without AI or an API key. Queue Automix stands down while the DJ Desk is open and respects bit-perfect output restrictions.
+**Settings → Sound → Automix** provides automatic queue transitions without AI or an API key. Queue Automix stands down while the DJ Desk is open and respects bit-perfect output restrictions.
 
 ## Privacy
 
@@ -49,10 +79,10 @@ YouTube Music and Spotify sessions are sealed on-device with the Android Keystor
 
 ## Building
 
-Requires JDK 17+, Android SDK API 37, NDK `28.2.13676358`, and CMake `3.22.1`.
+Requires JDK 17+ (CI uses JDK 21), Android SDK API 37, NDK `28.2.13676358`, and CMake `3.22.1`.
 
 ```sh
-./gradlew :sources:canvas:test :core:model:test :core:lyrics:test :core:transfer:test :core:automix:test :app:testDebugUnitTest
+./gradlew :sources:canvas:test :core:model:test :core:lyrics:test :core:transfer:test :core:automix:test :ytmusic:test :core:designsystem:testDebugUnitTest :player:testDebugUnitTest :app:testDebugUnitTest
 ./gradlew :app:assembleRelease
 ```
 
