@@ -18,6 +18,9 @@ output-metadata.json
 *.keystore
 keystore.properties
 signing.properties
+# Firebase remote DJ control: local config only, never commit (docs/firebase-dj.md).
+firebase.properties
+google-services.json
 .env
 .env.*
 !.env.example

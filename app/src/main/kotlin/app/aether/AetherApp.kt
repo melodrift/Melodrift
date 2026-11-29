@@ -45,6 +45,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import app.aether.sources.youtube.YouTubeSource
 import app.aether.sources.youtube.YouTubeStreamResolver
 import app.aether.ui.common.Catalog
+import app.aether.ui.dj.DjFirebaseController
 import app.aether.ytmusic.YouTubeMusic
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -251,9 +252,20 @@ class Container(app: Application) {
         }
     }
 
+    /** Remote DJ control over Firebase (docs/firebase-dj.md). Off without config. */
+    val firebaseDj = DjFirebaseController(
+        app, scope, playback.dj,
+        tracks = {
+            (playback.state.value.queue + (library.likedNow().orEmpty()) +
+                (local.songs.value.orEmpty().map { it.track })).distinctBy { it.id }.take(100)
+        },
+        setAutomix = settings::setAutomix,
+    )
+
     init {
         // The listener's own sources, reconnected by their addresses, and again until each answers.
         reconnectAddons()
+        firebaseDj.start()
         scope.launch { online.now.collect { up -> if (up) reconnectAddons() } }
         scope.launch {
             while (true) {

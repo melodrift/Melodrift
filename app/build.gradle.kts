@@ -15,6 +15,15 @@ val signing = Properties().apply {
 fun secret(key: String, env: String): String? = signing.getProperty(key) ?: System.getenv(env)
 val releaseStore = secret("storeFile", "AETHER_KEYSTORE_FILE")
 
+// Firebase remote DJ control (docs/firebase-dj.md): values live outside git, in
+// firebase.properties (ignored) or FIREBASE_* environment variables, exactly like the
+// release keystore above. Without them the Firebase fields below are empty strings
+// and the DJ listener stays off, so CI builds without any Firebase config.
+val firebaseProps = Properties().apply {
+    rootProject.file("firebase.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+fun firebaseSecret(key: String, env: String): String? = firebaseProps.getProperty(key) ?: System.getenv(env)
+
 // A release build installed beside the phone's own: -Paether.applicationIdSuffix=.rc. Testing one
 // then needs no uninstall, which would wipe the listener's data.
 val sideBySide = providers.gradleProperty("aether.applicationIdSuffix").orNull
@@ -27,8 +36,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // major * 1,000,000 + minor * 1,000 + patch, so it only ever rises.
-        versionCode = 3_013_001
-        versionName = "3.13.1"
+        versionCode = 3_013_002
+        versionName = "3.13.2"
         // The TV's receiver: AETHER's own (site/cast/, once registered with Google Cast and its id
         // given here as -Paether.castReceiverId=XXXXXXXX or in gradle.properties), or Google's standard
         // one, which plays the music on its own plain screen. docs/cast.md says how.
@@ -68,7 +77,13 @@ android {
     buildFeatures {
         compose = true
         resValues = true
+        buildConfig = true
     }
+    // Firebase config, when supplied (see firebaseSecret above). Empty = Firebase DJ off.
+    buildConfigField("String", "FIREBASE_API_KEY", "\"${firebaseSecret("apiKey", "FIREBASE_API_KEY") ?: ""}\"")
+    buildConfigField("String", "FIREBASE_APP_ID", "\"${firebaseSecret("appId", "FIREBASE_APP_ID") ?: ""}\"")
+    buildConfigField("String", "FIREBASE_DATABASE_URL", "\"${firebaseSecret("databaseUrl", "FIREBASE_DATABASE_URL") ?: ""}\"")
+    buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${firebaseSecret("projectId", "FIREBASE_PROJECT_ID") ?: ""}\"")
 }
 
 tasks.withType<KotlinCompile>().configureEach {
@@ -105,6 +120,12 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
+    // Firebase remote DJ control (docs/firebase-dj.md): Realtime Database command
+    // channel + anonymous auth for the locked database rules. Inactive without config.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.database.ktx)
+    implementation(libs.firebase.auth.ktx)
+
     // The releases GitHub lists, for AETHER's own updates.
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.profileinstaller)
