@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.1] - 2026-11-29
+
+### Fixed
+- Wired native `LoopMix` ports, loop regions, synced lyrics gating, ReplayGain loudness metadata, and stream readiness checks into `PlaybackService.startAutomix()`.
+- Isolated 15s provisional head-preview analysis from exit/outro estimates and prioritized decoded `containerDurationSeconds` (`> 1.0`) to prevent false short-decode strikeouts on streamed tracks.
+- Bounded background Automix stream staging (`FETCH_CONCURRENCY = 2`) with immediate local-file fast-path routing.
+- Aligned `same-beat` incoming downbeat cues in `TransitionPlanner`, switched Automix arming triggers to smoothed `PositionClock` polling (`16ms` fine window / `12ms` trigger lead), and added transition entry loudness attenuation for hot un-tagged incoming tracks.
+
 ## [3.14.0] - 2026-11-29
 
 ### Added
