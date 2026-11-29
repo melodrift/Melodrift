@@ -281,7 +281,14 @@ fun HomeScreen() {
         arrival.homeScroll = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else null }
         onDispose { arrival.homeScroll = null }
     }
-    // A finger anywhere on the page, watched without being taken: the figures wait while one is down.
+    val heroPosters = remember(recent, playlists, feed) {
+        heroPostersForHome(
+            recentArtworks = recent.map { it.artwork },
+            playlistArtworks = playlists.flatMap { p -> p.preview.map { it.artwork } },
+            feedArtworks = feed?.sections?.flatMap { it.items }?.map { it.artwork }.orEmpty(),
+        )
+    }
+    // A finger anywhere on the page, watched without being taken: the posters wait while one is down.
     var touching by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize().pointerInput(Unit) {
@@ -295,14 +302,6 @@ fun HomeScreen() {
         state = list,
         contentPadding = PaddingValues(bottom = 0.dp),
     ) {
-        val feedItems = (load as? Load.Ready<Feed>)?.value?.sections?.flatMap { it.items }.orEmpty()
-        val heroPosters = remember(recent, playlists, feedItems) {
-            heroPostersForHome(
-                recentArtworks = recent.map { it.artwork },
-                playlistArtworks = playlists.flatMap { p -> p.preview.map { it.artwork } },
-                feedArtworks = feedItems.map { it.artwork },
-            )
-        }
         // Full-colour song & album artwork particles across the full-screen Listen hero.
         item(key = "masthead") { Masthead(Modifier.separate(), posters = heroPosters, onScreen = { list.firstVisibleItemIndex == 0 }, scrolling = { touching || list.isScrollInProgress }) }
         // Every row keeps its place in the list even while it's empty (the library's rows arrive a
