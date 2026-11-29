@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.0] - 2026-11-29
+
+### Added
+- Smooth halftone particle dispersion transitions on album posters and Canvas/video artwork across Automix, manual Crossfade, and natural track advances.
+
+### Changed
+- Enabled ending-only Automix by default (`lCutRemix` mid-song jumping defaults to off) with S-curve gain shaping, spectral vocal feathering on fallback blends, and `smart-short-crossfade` support for shorter tracks.
+
 ## [3.13.3] - 2026-11-29
 
 ### Added
