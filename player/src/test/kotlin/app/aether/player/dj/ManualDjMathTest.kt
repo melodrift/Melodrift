@@ -3,10 +3,10 @@ package app.aether.player.dj
 import app.aether.player.automix.TransitionFilterProcessor
 import kotlin.math.abs
 import kotlin.math.sqrt
-import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.junit.Test
 
 class ManualDjMathTest {
 

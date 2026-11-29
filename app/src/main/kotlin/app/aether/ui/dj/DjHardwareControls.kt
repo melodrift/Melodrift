@@ -52,6 +52,7 @@ import app.aether.core.designsystem.theme.Ink
 import app.aether.core.designsystem.theme.Mono
 import app.aether.core.designsystem.theme.Sans
 import app.aether.core.model.Track
+import app.aether.player.dj.DeckState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2

@@ -374,7 +374,7 @@ fun Shell() {
             keeps.visible -> keeps.hide()
             menu.visible -> menu.hide()
             djDesk.visible -> {
-                playback.dj.close()
+                container.playback.dj.close()
                 djDesk.hide()
             }
             player.visible -> player.hide()
