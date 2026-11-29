@@ -27,20 +27,16 @@ AURA is crafted like a fine instrument: true `#000000` AMOLED black across surfa
 <table>
   <tr>
     <td align="center">
-      <a href="docs/screenshots/aura-listen.jpg"><img src="docs/screenshots/aura-listen.jpg" width="210" alt="AURA Listen home screen with halftone statue art, mood pills, frosted glass mini-player and navigation bar" /></a><br>
-      <sub><b>Listen</b> — Halftone editorial home gallery</sub>
+      <a href="docs/screenshots/aura-listen.jpg"><img src="docs/screenshots/aura-listen.jpg" width="210" alt="AURA Listen home screen" /></a>
     </td>
     <td align="center">
-      <a href="docs/screenshots/aura-now-playing.jpg"><img src="docs/screenshots/aura-now-playing.jpg" width="210" alt="AURA Now Playing screen featuring full-bleed artwork, OPUS 48 kHz readout, DJ Desk shortcut and arc transport dial" /></a><br>
-      <sub><b>Now Playing</b> — Radial dial &amp; live format telemetry</sub>
+      <a href="docs/screenshots/aura-now-playing.jpg"><img src="docs/screenshots/aura-now-playing.jpg" width="210" alt="AURA Now Playing screen" /></a>
     </td>
     <td align="center">
-      <a href="docs/screenshots/aura-dj-desk.jpg"><img src="docs/screenshots/aura-dj-desk.jpg" width="210" alt="AURA Pro Dual-Deck DJ Desk with stacked waveforms, spinning vinyl jog platters, 3-band EQ, filter, echo and 16B crossfader" /></a><br>
-      <sub><b>DJ Desk</b> — Dual-deck booth &amp; C++ DSP mixer</sub>
+      <a href="docs/screenshots/aura-dj-desk.jpg"><img src="docs/screenshots/aura-dj-desk.jpg" width="210" alt="AURA Pro Dual-Deck DJ Desk" /></a>
     </td>
     <td align="center">
-      <a href="docs/screenshots/aura-library.jpg"><img src="docs/screenshots/aura-library.jpg" width="210" alt="AURA Library screen with Playlists, Kept offline downloads, On This Phone local folders and frosted glass playlist cards" /></a><br>
-      <sub><b>Library</b> — Playlists, Kept offline &amp; local audio</sub>
+      <a href="docs/screenshots/aura-library.jpg"><img src="docs/screenshots/aura-library.jpg" width="210" alt="AURA Library screen" /></a>
     </td>
   </tr>
 </table>
