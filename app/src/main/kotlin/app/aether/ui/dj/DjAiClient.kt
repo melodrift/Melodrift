@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -14,26 +15,61 @@ import java.util.concurrent.TimeUnit
 
 internal data class DjAiConfig(val claude: Boolean, val endpoint: String, val model: String, val key: String)
 
-internal class DjAiClient {
-    private val http = OkHttpClient.Builder().callTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false).build()
+/** A versioned base URL or an existing full endpoint; custom gateway prefixes stay intact. */
+internal fun djApiUrl(config: DjAiConfig): HttpUrl {
+    val url = config.endpoint.trim().toHttpUrl()
+    require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null) {
+        "Use an HTTPS base URL without credentials, query parameters or fragments."
+    }
+    val path = url.encodedPath.trimEnd('/')
+    val suffix = if (config.claude) "/messages" else "/chat/completions"
+    require(!(config.claude && path.endsWith("/chat/completions")) && !(!config.claude && path.endsWith("/messages"))) {
+        "The endpoint does not match the selected API format."
+    }
+    val endpoint = when {
+        path.endsWith(suffix) -> path
+        path.isEmpty() -> "/v1$suffix"
+        else -> "$path$suffix"
+    }
+    return url.newBuilder().encodedPath(endpoint).build()
+}
 
-    suspend fun ask(config: DjAiConfig, context: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+internal class DjAiClient(
+    private val http: OkHttpClient = OkHttpClient.Builder().callTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(false).followSslRedirects(false).build(),
+) {
+    suspend fun checkApi(config: DjAiConfig) {
+        val answer = request(config, "Connection test only. Return exactly this JSON object: {\"ok\":true}. Do not issue DJ commands.",
+            JSONObject().put("request", "Check API connection."))
+        check(answer.opt("ok") == true) { "API responded, but the model did not return the required JSON. Check the model's structured-response support." }
+    }
+
+    suspend fun ask(config: DjAiConfig, context: JSONObject): JSONObject = request(config, instructions, context)
+
+
+    private suspend fun request(config: DjAiConfig, system: String, context: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         require(config.model.isNotBlank() && config.key.isNotBlank()) { "Enter a model and API key." }
-        val url = config.endpoint.trim().toHttpUrl()
-        require(url.isHttps && url.username.isEmpty() && url.password.isEmpty()) { "Use an HTTPS endpoint without embedded credentials." }
+        val url = djApiUrl(config)
         val messages = JSONArray()
         val body = JSONObject().put("model", config.model.trim())
             .put(if (!config.claude && url.host == "api.openai.com") "max_completion_tokens" else "max_tokens", 2048)
-        if (config.claude) body.put("system", instructions) else
-            messages.put(JSONObject().put("role", "system").put("content", instructions))
+        if (config.claude) body.put("system", system) else
+            messages.put(JSONObject().put("role", "system").put("content", system))
         messages.put(JSONObject().put("role", "user").put("content", context.toString()))
         body.put("messages", messages)
         val request = Request.Builder().url(url).post(body.toString().toRequestBody("application/json".toMediaType()))
         if (config.claude) request.header("x-api-key", config.key.trim()).header("anthropic-version", "2023-06-01")
         else request.header("Authorization", "Bearer ${config.key.trim()}")
         http.newCall(request.build()).await().use { response ->
-            check(response.isSuccessful) { "AI provider returned HTTP ${response.code}. Check endpoint, model, key and quota." }
+            check(response.isSuccessful) {
+                when (response.code) {
+                    401 -> "API key rejected (HTTP 401). Check your third-party provider's key."
+                    403 -> "API access denied (HTTP 403). Check key permissions and model access."
+                    404 -> "API endpoint or model not found (HTTP 404). Check base URL and model ID."
+                    429 -> "Provider rate limit or quota reached (HTTP 429). Check your account or retry later."
+                    else -> "AI provider returned HTTP ${response.code}. Check base URL, API format, model and quota."
+                }
+            }
             val source = response.body?.source() ?: error("Empty AI response")
             source.request(131073)
             check(source.buffer.size <= 131072) { "AI response is too large." }

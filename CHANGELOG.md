@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.13.1] - 2026-11-29
+
+### Added
+- Third-party API base URL resolution and a Check API button that validates authentication, model access and JSON replies without touching playback.
+- Reset DJ button that cancels AI and blends, pauses both decks and resets performance controls while retaining loaded tracks.
+
 ## [3.13.0] - 2026-11-29
 
 ### Added

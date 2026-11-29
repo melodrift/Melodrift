@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.aether.ui.dj
 
 import androidx.compose.foundation.background
@@ -27,6 +29,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,13 +43,14 @@ internal fun DjAiPanel() {
     val store = remember { DjAiSettings(context) }
     val saved = remember { runCatching { JSONObject(store.read() ?: "{}") }.getOrDefault(JSONObject()) }
     var claude by remember { mutableStateOf(saved.optBoolean("claude", false)) }
-    var endpoint by remember { mutableStateOf(saved.optString("endpoint", "https://api.openai.com/v1/chat/completions")) }
+    var endpoint by remember { mutableStateOf(saved.optString("endpoint", "https://api.openai.com/v1")) }
     var model by remember { mutableStateOf(saved.optString("model", "")) }
     var key by remember { mutableStateOf(saved.optString("key", "")) }
     var prompt by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Tell the DJ what to do, or start autopilot with your mixing instructions.") }
     var job by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var checkingApi by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val client = remember { DjAiClient() }
     val automix by container.settings.automix.collectAsStateWithLifecycle()
@@ -53,12 +59,14 @@ internal fun DjAiPanel() {
     val latestLiked by rememberUpdatedState(liked)
     val latestLocal by rememberUpdatedState(local)
 
-    val latestBusy by rememberUpdatedState(busy)
+    val latestBusy by rememberUpdatedState(busy && !checkingApi)
     DisposableEffect(dj) {
         onDispose {
-            if (latestBusy) dj.cancelAutoBlend()
-            dj.setCueAction(app.aether.player.dj.DeckId.A, false)
-            dj.setCueAction(app.aether.player.dj.DeckId.B, false)
+            if (latestBusy) {
+                dj.cancelAutoBlend()
+                dj.setCueAction(app.aether.player.dj.DeckId.A, false)
+                dj.setCueAction(app.aether.player.dj.DeckId.B, false)
+            }
         }
     }
 
@@ -66,19 +74,30 @@ internal fun DjAiPanel() {
         job?.cancel()
         job = null
         busy = false
-        dj.cancelAutoBlend()
-        dj.setCueAction(app.aether.player.dj.DeckId.A, false)
-        dj.setCueAction(app.aether.player.dj.DeckId.B, false)
-        status = "AI stopped. Manual controls are yours."
+        if (!checkingApi) {
+            dj.cancelAutoBlend()
+            dj.setCueAction(app.aether.player.dj.DeckId.A, false)
+            dj.setCueAction(app.aether.player.dj.DeckId.B, false)
+        }
+        status = if (checkingApi) "API check cancelled." else "AI stopped. Manual controls are yours."
+        checkingApi = false
     }
-    fun start(autopilot: Boolean) {
+    LaunchedEffect(dj) {
+        dj.state.map { it.resetGeneration }.distinctUntilChanged().drop(1).collect {
+            stop()
+            status = "DJ reset. AI stopped; decks paused and controls restored."
+        }
+    }
+
+    fun start(autopilot: Boolean, testOnly: Boolean = false) {
         if (busy) return
-        if (model.isBlank() || key.isBlank() || prompt.isBlank()) {
-            status = "Enter a model, API key and DJ instructions first."
+        if (model.isBlank() || key.isBlank() || (!testOnly && prompt.isBlank())) {
+            status = if (testOnly) "Enter a base URL, model and API key first." else "Enter a model, API key and DJ instructions first."
             return
         }
         val config = DjAiConfig(claude, endpoint, model, key)
         val instruction = prompt
+        checkingApi = testOnly
         busy = true
         job = scope.launch(start = CoroutineStart.LAZY) {
             val runningJob = currentCoroutineContext()[Job]
@@ -86,6 +105,15 @@ internal fun DjAiPanel() {
             try {
                 store.save(JSONObject().put("claude", claude).put("endpoint", endpoint)
                     .put("model", model).put("key", key).toString())
+                if (testOnly) {
+                    status = "Checking API key, model and JSON response…"
+                    val began = System.nanoTime()
+                    client.checkApi(config)
+                    ensureActive()
+                    val elapsedMs = (System.nanoTime() - began) / 1_000_000
+                    status = "API ready · ${config.model} · ${elapsedMs} ms. Settings saved. No DJ commands sent."
+                    return@launch
+                }
                 do {
                     ensureActive()
                     dispatched = 0
@@ -103,7 +131,7 @@ internal fun DjAiPanel() {
                         .put("blendActive", before.autoBlendActive).put("tracks", catalog))
                     ensureActive()
                     val now = dj.state.value
-                    check(now.active && now.deckA.track?.id == before.deckA.track?.id && now.deckB.track?.id == before.deckB.track?.id &&
+                    check(now.active && now.resetGeneration == before.resetGeneration && now.deckA.track?.id == before.deckA.track?.id && now.deckB.track?.id == before.deckB.track?.id &&
                         now.crossfader == before.crossfader && now.deckA.isPlaying == before.deckA.isPlaying && now.deckB.isPlaying == before.deckB.isPlaying &&
                         now.masterDeck == before.masterDeck && now.autoBlendActive == before.autoBlendActive &&
                         deckControlSnapshot(now.deckA) == deckControlSnapshot(before.deckA) &&
@@ -121,9 +149,10 @@ internal fun DjAiPanel() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                status = "${error.message?.replace(config.key, "[hidden]")?.take(240) ?: "AI request failed."}\n$dispatched commands sent before stopping."
+                status = "${error.message?.replace(config.key, "[hidden]")?.take(240) ?: "AI request failed."}" +
+                    if (testOnly) "\nAPI check failed. No DJ commands sent." else "\n$dispatched commands sent before stopping."
             } finally {
-                if (job === runningJob) { busy = false; job = null }
+                if (job === runningJob) { busy = false; checkingApi = false; job = null }
             }
         }
         job?.start()
@@ -135,26 +164,32 @@ internal fun DjAiPanel() {
         GlassPill(if (automix) "Queue Automix: On" else "Queue Automix: Off", small = true, lit = automix,
             onClick = { container.settings.setAutomix(!automix) })
         Txt("Queue Automix resumes when you close the DJ Desk. AI autopilot runs the open booth.", Type.Meta, color = Ink.Grey)
-        GlassSegments(listOf("OpenAI compatible", "Claude"), if (claude) 1 else 0, onSelect = {
+        GlassSegments(listOf("OpenAI / Third-party", "Claude"), if (claude) 1 else 0, onSelect = {
             if (!busy) {
                 claude = it == 1
-                endpoint = if (claude) "https://api.anthropic.com/v1/messages" else "https://api.openai.com/v1/chat/completions"
+                endpoint = if (claude) "https://api.anthropic.com/v1" else "https://api.openai.com/v1"
                 model = ""
                 key = ""
             }
         })
-        AiField("Full HTTPS API endpoint", endpoint, { endpoint = it }, enabled = !busy)
+        Txt("Third-party providers: enter their base URL, API key and model ID. Select the API format they support. Full endpoints also work.", Type.Meta, color = Ink.Grey)
+        AiField("HTTPS base URL", endpoint, { endpoint = it }, enabled = !busy)
+        runCatching { djApiUrl(DjAiConfig(claude, endpoint, model, key)).toString() }.getOrNull()?.let {
+            Txt("Request URL: $it", Type.Meta, color = Ink.Grey)
+        }
         AiField("Model ID", model, { model = it }, enabled = !busy)
-        AiField("API key", key, { key = it }, secret = true, enabled = !busy)
+        AiField("Provider API key", key, { key = it }, secret = true, enabled = !busy)
         AiField("DJ instructions", prompt, { prompt = it }, enabled = !busy)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (busy) GlassPill("Stop AI", small = true, onClick = ::stop)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (busy) GlassPill(if (checkingApi) "Cancel check" else "Stop AI", small = true, onClick = ::stop)
             else {
+                GlassPill("Check API", small = true, onClick = { start(false, testOnly = true) })
                 GlassPill("Send", small = true, onClick = { start(false) })
                 GlassPill("Autopilot", small = true, onClick = { start(true) })
                 GlassPill("Forget key", small = true, onClick = { store.clear(); key = ""; status = "Saved AI configuration cleared." })
             }
         }
+        Txt("Check API makes one small model request; your provider may charge for it. Reset DJ pauses both decks, clears cues and restores the mixer while keeping tracks loaded.", Type.Meta, color = Ink.Grey)
         Txt(status, Type.Meta)
     }
 }

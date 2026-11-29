@@ -169,6 +169,7 @@ fun ManualDjConsole(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlassPill("Reset DJ", small = true, onClick = { dj.reset() })
                     GlassPill(
                         text = "M: ${state.masterDeck.name}",
                         small = true,

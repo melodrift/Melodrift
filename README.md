@@ -37,7 +37,7 @@ Requires Android 10 or later. Every release is signed consistently so new releas
 
 ## AI DJ and Automix
 
-Open **DJ Desk → AI DJ**, choose **Claude** or **OpenAI compatible**, and enter the full HTTPS request endpoint, model ID and API key. Enter an instruction and tap **Send**, or **Autopilot** for repeated control while the AI tab stays open. **Stop AI** cancels the pending request and blend; leaving the tab stops further AI requests. The key and configuration are encrypted with Android Keystore. **Forget key** clears them.
+Open **DJ Desk → AI DJ**, choose **Claude** or **OpenAI compatible**, and enter the provider’s HTTPS base URL (or full endpoint), model ID and API key. Third-party gateways are supported with either API format. Tap **Check API** to verify credentials, model access and JSON responses without sending track metadata or changing playback. Enter an instruction and tap **Send**, or **Autopilot** for repeated control while the AI tab stays open. **Stop AI** cancels the pending request and blend; leaving the tab stops further AI requests. The key and configuration are encrypted with Android Keystore. **Forget key** clears them. **Reset DJ** in the booth header stops AI, pauses both decks, resets mixer/EQ/effects/pitch/loops/cues and keeps the tracks loaded at their current positions.
 
 The bot can select from up to 100 queue, liked and on-phone tracks and control transport, master deck, pitch, sync, cues, loops, EQ, filters, echo, faders and blends. Autopilot checks again 15 seconds after each reply; it is network-dependent, not a real-time beat scheduler. The local audio engine performs the actual blends. No key or provider connection is bundled.
 

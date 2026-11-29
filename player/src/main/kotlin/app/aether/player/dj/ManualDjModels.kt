@@ -116,6 +116,7 @@ data class DeckState(
 /** Console-wide dual-deck state observed by UI components. */
 data class ManualDjState(
     val active: Boolean = false,
+    val resetGeneration: Long = 0L,
     val deckA: DeckState = DeckState(DeckId.A),
     val deckB: DeckState = DeckState(DeckId.B),
     val masterDeck: DeckId = DeckId.A,
@@ -317,3 +318,16 @@ object DjMath {
         return if (f < 0.0) f + 1.0 else f
     }
 }
+
+
+/** Reset performance controls without discarding loaded media or its analysis. */
+internal fun DeckState.resetControls(positionMs: Long, nowNanos: Long): DeckState = copy(
+    isPlaying = false, clock = DeckClock(positionMs, nowNanos, 1f, false),
+    pitchPercent = 0f, syncEnabled = false,
+    eqLow = 1f, eqMid = 1f, eqHigh = 1f,
+    killLow = false, killMid = false, killHigh = false,
+    filterPos = 0f, echoWet = 0f, echoBeats = 0.75,
+    trimGain = 1f, channelFader = 1f, cuePointMs = 0L,
+    isCuePreviewing = false, hotCues = emptyMap(), loop = BeatLoopState(),
+    meterPeak = 0f, meterRms = 0f,
+)

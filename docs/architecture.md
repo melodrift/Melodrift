@@ -870,3 +870,8 @@ The DJ Desk has an optional AI tab using a user-configured HTTPS Claude Messages
 The persistent Sound → Automix toggle now reaches `PlaybackEnvironment.automix` through `AetherApp`. The existing service/controller retains ownership of queue mixing, suspending it while the manual booth is active or bit-perfect output prevents processing.
 
 Protocol references: [Claude Messages](https://platform.claude.com/docs/en/api/messages/create) and [OpenAI Chat Completions](https://developers.openai.com/api/reference/python/resources/chat/subresources/completions/methods/create).
+
+
+### API setup and DJ reset (v3.13.1)
+
+AI DJ accepts versioned HTTPS base URLs and existing full endpoints, preserving gateway path prefixes. Check API sends only a small connection prompt through the chosen protocol and reports model/JSON success, latency or errors; it never dispatches DJ actions. The booth Reset DJ button pauses players, clears performance controls and restores configured crossfader curve while preserving media and analysis. A reset generation cancels AI work and rejects replies captured before reset.

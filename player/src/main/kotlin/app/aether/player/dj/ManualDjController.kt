@@ -297,6 +297,45 @@ internal class ManualDjController(
         ManualDjBus._state.value = ManualDjState(active = false)
     }
 
+    override fun reset() {
+        if (!ManualDjBus.isEngaged) return
+        cancelAutoBlend()
+        scrubWasPlaying.clear()
+        scrubTargetMs.clear()
+        lastScrubSeekUptime.clear()
+        for (deck in DeckId.entries) {
+            // Prevent pending analysis from moving a deliberately reset deck to its auto-cue.
+            userTouchedSeek.add(deck)
+            nudgePercent[deck] = 0f
+            smoothMeterPeak[deck] = 0f
+            smoothMeterRms[deck] = 0f
+            lastLoopJumpUptime[deck] = 0L
+            peerFor(deck)?.let { peer ->
+                peer.player.pause()
+                peer.player.playbackParameters = PlaybackParameters.DEFAULT
+                peer.isolator.resetFlat()
+                peer.filter.open()
+                peer.filter.parkEcho()
+            }
+        }
+        val now = System.nanoTime()
+        updateState { st ->
+            val master = if (st.deckA.track == null && st.deckB.track != null) DeckId.B else DeckId.A
+            enrichComparison(st.copy(
+                resetGeneration = st.resetGeneration + 1,
+                deckA = st.deckA.resetControls(leftPeer?.player?.currentPosition?.coerceAtLeast(0L) ?: 0L, now),
+                deckB = st.deckB.resetControls(rightPeer?.player?.currentPosition?.coerceAtLeast(0L) ?: 0L, now),
+                masterDeck = master, crossfader = if (master == DeckId.A) -1f else 1f,
+                crossfaderCurve = CrossfaderCurve.fromCode(crossfaderCurveSetting.value),
+                autoBlendActive = false, autoBlendProgress = 0f,
+                autoBlendBars = st.defaultBlendBars,
+                autoBlendTargetDeck = if (master == DeckId.A) DeckId.B else DeckId.A,
+                statusNote = "DJ reset. Decks paused; mixer, effects, pitch, loops and cues reset.",
+            ))
+        }
+        applyMixerState(ManualDjBus._state.value)
+    }
+
     override fun setMaster(deck: DeckId) {
         updateState { enrichComparison(it.copy(masterDeck = deck)) }
     }

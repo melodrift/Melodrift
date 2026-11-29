@@ -24,6 +24,7 @@ internal object ManualDjBus {
 internal interface DjControlsBackend {
     fun open(initialDeckB: Track? = null)
     fun close()
+    fun reset()
     fun setMaster(deck: DeckId)
     fun loadTrack(deck: DeckId, track: Track)
     fun togglePlay(deck: DeckId)
@@ -63,6 +64,7 @@ class DjControls {
 
     fun open(initialDeckB: Track? = null) { ManualDjBus.handler?.open(initialDeckB) }
     fun close() { ManualDjBus.handler?.close() }
+    fun reset() { ManualDjBus.handler?.reset() }
     fun setMaster(deck: DeckId) { ManualDjBus.handler?.setMaster(deck) }
     fun loadTrack(deck: DeckId, track: Track) { ManualDjBus.handler?.loadTrack(deck, track) }
     fun togglePlay(deck: DeckId) { ManualDjBus.handler?.togglePlay(deck) }
