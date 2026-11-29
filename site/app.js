@@ -80,29 +80,31 @@ requestAnimationFrame((now) => { last = now; frame(now) })
   document.querySelector('.grain').style.backgroundImage = `url(${c.toDataURL('image/png')})`
 }
 
-// --- The statues ------------------------------------------------------------------------------------
+// --- The Weeknd discography posters -----------------------------------------------------------------
 
 const FIGURES = [
-  ['statue', 'The Listener', 'Made for AURA, MMXXVI'],
-  ['zeus', 'Zeus', 'Bronze from Cape Artemision, c. 460 BC'],
-  ['hera', 'Hera', 'The Barberini type'],
-  ['apollo', 'Apollo', 'The Belvedere, after Leochares'],
-  ['nike', 'Nike', 'Samothrace, c. 190 BC'],
-  ['smyrna', 'Zeus', 'From Smyrna, the Louvre'],
-  ['artemis', 'Artemis', 'Versailles, after Leochares'],
-  ['poseidon', 'Poseidon', 'Parian marble from Melos'],
-  ['athena', 'Athena', 'The Giustiniani, the Vatican'],
-  ['hermes', 'Hermes', 'Olympia, with the infant Dionysus'],
-  ['aphrodite', 'Aphrodite', 'Milo, c. 100 BC'],
-  ['dionysus', 'Dionysus', 'The Richelieu, the Louvre'],
+  ['starboy', 'Starboy', 'The Weeknd · MMXVI', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e2/61/f8/e261f8c1-73db-9a7a-c89e-1068f19970e0/16UMGIM67863.rgb.jpg/900x900bb.jpg'],
+  ['after-hours', 'After Hours', 'The Weeknd · MMXX', 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/6f/bc/e6/6fbce6c4-c38c-72d8-4fd0-66cfff32f679/20UMGIM12176.rgb.jpg/900x900bb.jpg'],
+  ['dawn-fm', 'Dawn FM', 'The Weeknd · MMXXII', 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/2f/22/a9/2f22a9a6-5af1-5846-a44e-ba016724ed69/21UM1IM58860.rgb.jpg/900x900bb.jpg'],
+  ['hurry-up-tomorrow', 'Hurry Up Tomorrow', 'The Weeknd · MMXXV', 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/49/9b/6e/499b6e2d-648f-1a4e-31b8-fb7f06a8123c/25UMGIM09490.rgb.jpg/900x900bb.jpg'],
+  ['bbtm', 'Beauty Behind the Madness', 'The Weeknd · MMXV', 'https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/40/cd/1a/40cd1a65-7948-eb96-74c6-1c4b3497456c/15UMGIM36513.rgb.jpg/900x900bb.jpg'],
+  ['mdm', 'My Dear Melancholy,', 'The Weeknd · MMXVIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/2a/aa/b4/2aaab42a-a4cb-a600-4a25-d78961495960/18UMGIM17204.rgb.jpg/900x900bb.jpg'],
+  ['kiss-land', 'Kiss Land', 'The Weeknd · MMXIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/f1/7f/7a/f17f7a98-1e96-b29d-2916-df7fcf63f34e/13UAAIM69533.rgb.jpg/900x900bb.jpg'],
+  ['house-of-balloons', 'House of Balloons', 'The Weeknd · MMXI', 'https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/31/18/fa/3118fab0-90ea-2ae5-cf6c-bc64054ab9e3/21UMGIM21449.rgb.jpg/900x900bb.jpg'],
+  ['thursday', 'Thursday', 'The Weeknd · MMXI', 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/42/e0/1a/42e01a95-6558-37d5-8527-bcce7072279e/21UMGIM61407.rgb.jpg/900x900bb.jpg'],
+  ['echoes-of-silence', 'Echoes of Silence', 'The Weeknd · MMXI', 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/ec/57/34/ec573456-7d5a-4a48-018c-2b252ec2d825/21UM1IM44288.rgb.jpg/900x900bb.jpg'],
+  ['trilogy', 'Trilogy', 'The Weeknd · MMXII', 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/66/d5/13/66d513dd-3cb0-b86b-4d11-1fbab2e6a639/12UMGIM54989.rgb.jpg/900x900bb.jpg'],
+  ['sofi', 'Live At SoFi Stadium', 'The Weeknd · MMXXIII', 'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/ad/8e/da/ad8eda90-c2f5-7488-042d-4b09bd2c9c05/23UMGIM20832.rgb.jpg/900x900bb.jpg'],
 ]
 const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
 
 const VERTEX = `
 attribute vec2 a_from, a_to, a_size, a_mix;
+attribute vec3 a_cfrom, a_cto;
 uniform float u_t, u_unit, u_rise, u_time, u_hover;
 uniform vec2 u_res, u_mouse;
 varying float v_r, v_half, v_alpha;
+varying vec3 v_color;
 void main() {
   float u = clamp((u_t / 0.94 - a_mix.x * 0.46) / 0.54, 0.0, 1.0);
   float e = u * u * (3.0 - 2.0 * u);
@@ -112,7 +114,7 @@ void main() {
   c += vec2(sin(c.y / (62.0 * u_unit) + a_mix.y * 6.283 + u_t * 5.0), cos(c.x / (54.0 * u_unit) + a_mix.y * 4.0 + u_t * 4.0)) * lift * 11.0 * u_unit;
   float r = mix(a_size.x, a_size.y, e) * (1.0 - 0.38 * lift);
 
-  // A slow light moving down the figure.
+  // A slow light moving down the poster.
   r *= 1.0 + 0.07 * sin(c.y / (120.0 * u_unit) - u_time * 0.45 + c.x / (300.0 * u_unit));
 
   // The dots part round the pointer, as water round a finger.
@@ -122,12 +124,13 @@ void main() {
   c += normalize(d + 0.001) * push * 30.0 * u_unit;
   r *= 1.0 - push * 0.35;
 
-  // Scrolled away, the figure goes up into the air it's named for.
+  // Scrolled away, the poster rises into dark air.
   float rate = 0.35 + a_mix.y * 0.65;
   c.y -= u_rise * u_rise * u_res.y * 1.15 * rate;
   c.x += sin(a_mix.y * 40.0 + c.y / (90.0 * u_unit)) * u_rise * 70.0 * u_unit;
   r *= 1.0 - u_rise * 0.55;
   v_alpha = 1.0 - smoothstep(0.5, 1.0, u_rise * (0.65 + a_mix.y * 0.55));
+  v_color = mix(a_cfrom, a_cto, e);
 
   v_r = r;
   v_half = r + 1.5;
@@ -138,10 +141,11 @@ void main() {
 const FRAGMENT = `
 precision mediump float;
 varying float v_r, v_half, v_alpha;
+varying vec3 v_color;
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0 * v_half;
   float ink = (1.0 - smoothstep(v_r - 0.75, v_r + 0.75, d)) * v_alpha;
-  gl_FragColor = vec4(ink);
+  gl_FragColor = vec4(v_color * ink, ink);
 }`
 
 const CURVE_SIDE = 1024
@@ -196,7 +200,7 @@ class Dots {
     this.u = {}
     for (const name of ['u_t', 'u_unit', 'u_rise', 'u_time', 'u_hover', 'u_res', 'u_mouse']) this.u[name] = gl.getUniformLocation(p, name)
     this.a = {}
-    for (const name of ['a_from', 'a_to', 'a_size', 'a_mix']) { this.a[name] = gl.getAttribLocation(p, name); gl.enableVertexAttribArray(this.a[name]) }
+    for (const name of ['a_from', 'a_to', 'a_size', 'a_mix', 'a_cfrom', 'a_cto']) { this.a[name] = gl.getAttribLocation(p, name); gl.enableVertexAttribArray(this.a[name]) }
     this.buffer = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
     gl.enable(gl.BLEND)
@@ -213,7 +217,7 @@ class Dots {
     this.next = null
   }
 
-  // The lattice is the app's: the halftone screen at its angle.
+  // The lattice is the app's: the halftone screen at its angle over a square album poster frame.
   layout() {
     const dpr = Math.min(devicePixelRatio || 1, 2)
     const rect = this.canvas.getBoundingClientRect()
@@ -223,87 +227,113 @@ class Dots {
     this.canvas.height = this.h
     this.gl.viewport(0, 0, this.w, this.h)
     this.unit = dpr
-    // The figure stands in a niche the height of the window, or wider on a phone.
-    this.fh = Math.max(this.h, this.w * 1.5 * (this.w < this.h ? 1.05 : 0))
-    this.fw = (this.fh * 2) / 3
-    this.fx = (this.w - this.fw) / 2
-    this.fy = this.h - this.fh
-    this.pitch = Math.max(this.fh / (coarse ? 170 : 215), 3.2 * dpr)
+    const side = Math.min(this.w < this.h ? this.w * 0.92 : this.w * 0.56, this.h * 0.78)
+    this.fw = side
+    this.fh = side
+    this.fx = (this.w - side) / 2
+    this.fy = Math.max(24 * dpr, (this.h - side) * 0.34)
+    this.pitch = Math.max(side / (coarse ? 145 : 190), 3.2 * dpr)
     const s = Math.sin(0.6), k = Math.cos(0.6), pitch = this.pitch
-    const xs = [0, this.w * k, -this.h * s, this.w * k - this.h * s]
-    const ys = [0, this.w * s, this.h * k, this.w * s + this.h * k]
+    const x0 = this.fx - pitch, x1 = this.fx + this.fw + pitch
+    const y0 = this.fy - pitch, y1 = this.fy + this.fh + pitch
+    const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]
+    const xs = corners.map(([px, py]) => k * px - s * py)
+    const ys = corners.map(([px, py]) => s * px + k * py)
     const cells = { x: [], y: [], curve: [], seed: [] }
     for (let i = Math.floor(Math.min(...xs) / pitch); i <= Math.ceil(Math.max(...xs) / pitch); i++) {
       for (let j = Math.floor(Math.min(...ys) / pitch); j <= Math.ceil(Math.max(...ys) / pitch); j++) {
         const rx = (i + 0.5) * pitch, ry = (j + 0.5) * pitch
         const x = k * rx + s * ry, y = -s * rx + k * ry
-        if (x < this.fx - pitch || x > this.fx + this.fw + pitch || y < -pitch || y > this.h + pitch) continue
+        if (x < x0 || x > x1 || y < y0 || y > y1) continue
         cells.x.push(x)
         cells.y.push(y)
-        cells.curve.push(along(Math.min(CURVE_SIDE - 1, Math.max(0, Math.floor(((x - this.fx) / this.fw) * (CURVE_SIDE - 1)))), Math.min(CURVE_SIDE - 1, Math.max(0, Math.floor((y / this.h) * (CURVE_SIDE - 1))))))
+        const cu = Math.min(CURVE_SIDE - 1, Math.max(0, Math.floor(((x - this.fx) / this.fw) * (CURVE_SIDE - 1))))
+        const cv = Math.min(CURVE_SIDE - 1, Math.max(0, Math.floor(((y - this.fy) / this.fh) * (CURVE_SIDE - 1))))
+        cells.curve.push(along(cu, cv))
         const h = (Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) >>> 0
         cells.seed.push(((h ^ (h >>> 13)) & 255) / 255)
       }
     }
     this.cells = cells
-    this.toneCache = new Map()
+    this.sampleCache = new Map()
   }
 
-  async load(name) {
-    if (this.prints.has(name)) return this.prints.get(name)
+  async load(id) {
+    if (this.prints.has(id)) return this.prints.get(id)
+    const entry = FIGURES.find((f) => f[0] === id)
     const img = new Image()
-    img.src = `assets/statues/${name}.jpg`
+    img.crossOrigin = 'anonymous'
+    img.referrerPolicy = 'no-referrer'
+    img.src = entry ? entry[3] : `assets/statues/${id}.jpg`
     await img.decode()
+    const size = 256
     const c = document.createElement('canvas')
-    c.width = img.naturalWidth
-    c.height = img.naturalHeight
+    c.width = size
+    c.height = size
     const g = c.getContext('2d', { willReadFrequently: true })
-    g.drawImage(img, 0, 0)
-    const print = { w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data }
-    this.prints.set(name, print)
+    g.drawImage(img, 0, 0, size, size)
+    const print = { w: size, h: size, data: g.getImageData(0, 0, size, size).data }
+    this.prints.set(id, print)
     return print
   }
 
-  tones(name) {
-    if (this.toneCache.has(name)) return this.toneCache.get(name)
-    const p = this.prints.get(name)
+  sample(id) {
+    if (this.sampleCache.has(id)) return this.sampleCache.get(id)
+    const p = this.prints.get(id)
+    const d = p.data
     const { x, y } = this.cells
-    const out = new Float32Array(x.length)
+    const toneOut = new Float32Array(x.length)
+    const rgbOut = new Float32Array(x.length * 3)
     for (let i = 0; i < x.length; i++) {
       const u = (x[i] - this.fx) / this.fw, v = (y[i] - this.fy) / this.fh
       const px = Math.floor(clamp(u, 0, 0.9999) * p.w), py = Math.floor(clamp(v, 0, 0.9999) * p.h)
-      const l = p.data[(py * p.w + px) * 4] / 255
-      let tone = clamp((l - 0.5) * 1.45 + 0.5)
-      // The niche's edges and foot go to black, so the figure stands out of the wall.
-      const ex = (u - 0.5) / 0.56, ey = (v - 0.36) / 0.72
-      tone *= 1 - ramp(Math.sqrt(ex * ex + ey * ey), 0.6, 1)
-      tone *= 1 - 0.97 * ramp(y[i] / this.h, 0.48, 0.88)
-      out[i] = tone
+      const idx = (py * p.w + px) * 4
+      const r = d[idx] / 255, g = d[idx + 1] / 255, b = d[idx + 2] / 255
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+      const maxC = Math.max(r, g, b)
+      let tone = clamp((Math.max(lum, maxC * 0.78) - 0.04) * 1.16)
+      // Gently feather poster edges and the footer behind the script wordmark into #000000.
+      const ax = Math.abs(u - 0.5) * 2, ay = Math.abs(v - 0.5) * 2
+      const edge = Math.pow(ax * ax * ax * ax + ay * ay * ay * ay, 0.25)
+      tone *= 1 - ramp(edge, 0.80, 1.03)
+      tone *= 1 - 0.58 * ramp(v, 0.80, 1.0)
+      toneOut[i] = tone
+      const avg = (r + g + b) / 3
+      rgbOut[i * 3] = clamp(avg + (r - avg) * 1.18)
+      rgbOut[i * 3 + 1] = clamp(avg + (g - avg) * 1.18)
+      rgbOut[i * 3 + 2] = clamp(avg + (b - avg) * 1.18)
     }
-    this.toneCache.set(name, out)
+    const out = { tone: toneOut, rgb: rgbOut }
+    this.sampleCache.set(id, out)
     return out
   }
 
-  // From scattered points of light, or from one statue, to the next.
-  prepare(fromName, toName) {
+  // From scattered points of light, or from one album poster, to the next.
+  prepare(fromId, toId) {
     const { x, y, curve, seed } = this.cells
     const n = x.length
-    const reach = this.pitch * 0.66
-    const b = this.tones(toName)
-    const stars = !fromName
-    const a = stars ? null : this.tones(fromName)
-    const orderA = stars ? null : ranked(a, curve)
-    const orderB = ranked(b, curve)
-    const v = new Float32Array(n * 8)
+    const reach = this.pitch * 0.64
+    const b = this.sample(toId)
+    const stars = !fromId
+    const a = stars ? null : this.sample(fromId)
+    const orderA = stars ? null : ranked(a.tone, curve)
+    const orderB = ranked(b.tone, curve)
+    const v = new Float32Array(n * 14)
     let w = 0
     for (let q = 0; q < n; q++) {
       const g = orderB[q]
       const c = stars ? q : orderA[q]
-      const ra = stars ? 0.5 + seed[q] * this.unit * 0.8 : Math.sqrt(a[c]) * reach
-      const rb = Math.sqrt(b[g]) * reach
+      const ra = stars ? 0.5 + seed[q] * this.unit * 0.8 : Math.sqrt(a.tone[c]) * reach
+      const rb = Math.sqrt(b.tone[g]) * reach
       if (Math.max(ra, rb) < 0.35 || (stars && rb < 0.35)) continue
       const fromX = stars ? Math.random() * this.w : x[c]
       const fromY = stars ? Math.random() * this.h : y[c]
+      let r1 = b.rgb[g * 3], g1 = b.rgb[g * 3 + 1], b1 = b.rgb[g * 3 + 2]
+      let r0 = stars ? 0.88 : a.rgb[c * 3], g0 = stars ? 0.88 : a.rgb[c * 3 + 1], b0 = stars ? 0.90 : a.rgb[c * 3 + 2]
+      if (!stars) {
+        if (ra < 0.08) { r0 = r1; g0 = g1; b0 = b1 }
+        if (rb < 0.08) { r1 = r0; g1 = g0; b1 = b0 }
+      }
       v[w++] = fromX
       v[w++] = fromY
       v[w++] = x[g]
@@ -312,15 +342,23 @@ class Dots {
       v[w++] = rb
       v[w++] = clamp(0.72 * (1 - fromY / this.h) + 0.28 * seed[stars ? q : c])
       v[w++] = seed[stars ? q : c]
+      v[w++] = r0
+      v[w++] = g0
+      v[w++] = b0
+      v[w++] = r1
+      v[w++] = g1
+      v[w++] = b1
     }
     const gl = this.gl
     gl.bufferData(gl.ARRAY_BUFFER, v.subarray(0, w), gl.DYNAMIC_DRAW)
-    const stride = 32
+    const stride = 56
     gl.vertexAttribPointer(this.a.a_from, 2, gl.FLOAT, false, stride, 0)
     gl.vertexAttribPointer(this.a.a_to, 2, gl.FLOAT, false, stride, 8)
     gl.vertexAttribPointer(this.a.a_size, 2, gl.FLOAT, false, stride, 16)
     gl.vertexAttribPointer(this.a.a_mix, 2, gl.FLOAT, false, stride, 24)
-    this.count = w / 8
+    gl.vertexAttribPointer(this.a.a_cfrom, 3, gl.FLOAT, false, stride, 32)
+    gl.vertexAttribPointer(this.a.a_cto, 3, gl.FLOAT, false, stride, 44)
+    this.count = w / 14
   }
 
   draw(time) {
@@ -368,7 +406,27 @@ async function start() {
     return
   }
   dots.layout()
-  await Promise.all([dots.load(FIGURES[0][0]), document.fonts.load('100px "Pinyon Script"'), document.fonts.ready])
+  const loadFirst = dots.load(FIGURES[0][0]).catch(async () => {
+    const fallbackImg = new Image()
+    fallbackImg.src = 'assets/screens/listen.jpg'
+    await fallbackImg.decode().catch(() => {})
+    if (fallbackImg.naturalWidth) {
+      const size = 256, c = document.createElement('canvas')
+      c.width = size; c.height = size
+      const g = c.getContext('2d', { willReadFrequently: true })
+      const side = Math.min(fallbackImg.naturalWidth, fallbackImg.naturalHeight)
+      g.drawImage(fallbackImg, 0, 0, side, side, 0, 0, size, size)
+      dots.prints.set(FIGURES[0][0], { w: size, h: size, data: g.getImageData(0, 0, size, size).data })
+    }
+  })
+  await Promise.all([loadFirst, document.fonts.load('100px "Pinyon Script"'), document.fonts.ready])
+  if (!dots.prints.has(FIGURES[0][0])) {
+    const img = document.querySelector('.hero__fallback')
+    if (img) img.src = 'assets/screens/listen.jpg'
+    document.documentElement.classList.add('no-gl')
+    lift()
+    return
+  }
   dots.prepare(null, FIGURES[0][0])
   dots.shown = 0
   dots.t.target = 1
@@ -388,8 +446,12 @@ async function start() {
   let pending = null
 
   function advance() {
-    const next = (dots.shown + 1) % FIGURES.length
-    if (!dots.prints.has(FIGURES[next][0])) { hold = HOLD - 1; return }
+    let next = -1
+    for (let step = 1; step < FIGURES.length; step++) {
+      const cand = (dots.shown + step) % FIGURES.length
+      if (dots.prints.has(FIGURES[cand][0])) { next = cand; break }
+    }
+    if (next < 0 || next === dots.shown) { hold = HOLD - 1; return }
     dots.prepare(FIGURES[dots.shown][0], FIGURES[next][0])
     dots.t.x = 0
     dots.t.v = 0
@@ -418,6 +480,7 @@ async function start() {
     resizeTimer = setTimeout(() => {
       dots.layout()
       const name = FIGURES[pending ?? dots.shown][0]
+      if (!dots.prints.has(name)) return
       dots.prepare(name, name)
       dots.t.x = 1
       dots.t.v = 0

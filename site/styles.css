@@ -75,7 +75,7 @@ img, video, canvas { display: block; }
 .hero { position: relative; height: 240vh; height: 240svh; }
 .hero__stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
 #dots { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hero__fallback { position: absolute; inset: 0; margin: auto; height: 100%; object-fit: contain; opacity: .8; display: none; }
+.hero__fallback { position: absolute; inset: 0; margin: auto; max-width: min(88vw, 76vh); max-height: min(88vw, 76vh); width: auto; height: auto; object-fit: contain; opacity: .82; display: none; }
 .no-gl #dots { display: none; }
 .no-gl .hero__fallback { display: block; }
 /* Where the figure is as wide as the window, the bar would stand on its dots: the top of the niche goes dark. */
@@ -107,7 +107,7 @@ img, video, canvas { display: block; }
 .hero__hint i { display: block; width: 1px; height: 26px; background: linear-gradient(var(--white), transparent); transform-origin: top; animation: drip 2.8s var(--spring) infinite; }
 @keyframes drip { 0% { transform: scaleY(0); } 55% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
 
-@media (max-width: 760px) {
+@media (max-width: 960px) {
   .label--left { top: auto; bottom: calc(clamp(70px, 13vh, 150px) + 42vw + 16px); transform: none; display: none; }
   .label--right { display: none; }
 }
