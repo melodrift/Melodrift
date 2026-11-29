@@ -146,6 +146,8 @@ interface PlaybackEnvironment {
 
     /** The late copy wouldn't play: it isn't offered again for a while. */
     fun dropLateCopy(id: MediaId) {}
+    /** Line-timed synced lyrics for LoopMix vocal clearance; null or empty falls back to the spectral vocal mask. */
+    suspend fun syncedLyrics(track: Track): List<app.aether.automix.LoopMix.Line>? = null
     fun sessionActivity(): PendingIntent?
 }
 
@@ -516,6 +518,22 @@ class PlaybackService : MediaLibraryService() {
                 active.filter.setBlendTrim(trim)
                 spare?.filter?.setBlendTrim(trim)
             },
+            nextStreamReady = { item -> automixAudio.isReady(item.mediaId) },
+            loopPortOf = { p ->
+                when {
+                    p === active.player -> active.filter.loop
+                    p === spare?.player -> spare?.filter?.loop
+                    else -> null
+                }
+            },
+            loopRegion = { item, _, from, to, sampleRate ->
+                analyzer.loopRegion(item.mediaId, from, to, sampleRate)
+            },
+            syncedLines = { item, _ ->
+                item.toTrack()?.let { env.syncedLyrics(it) }
+            },
+            loudnessGain = ::peerReplayGain,
+            analysedElsewhere = { item -> automixAudio.usesAlternateCopy(item.mediaId) },
             // A carry (or a plain crossfade) holds the session's player; the two never run at once.
             versionSwapActive = { crossfader.busy },
             // One stream at a time: bit-perfect, or a TV playing.
@@ -556,6 +574,14 @@ class PlaybackService : MediaLibraryService() {
             headroomTrimSetting = env.djHeadroomTrim,
             blendBarsSetting = env.djBlendBars,
         )
+    }
+
+    /** The ReplayGain factor currently applied on whichever peer holds [mediaId], or 1f when unknown. */
+    private fun peerReplayGain(mediaId: String): Float {
+        if (active.player.currentMediaItem?.mediaId == mediaId) return active.replayGain.currentGain
+        val other = spare
+        if (other != null && other.player.currentMediaItem?.mediaId == mediaId) return other.replayGain.currentGain
+        return 1f
     }
 
     /** AETHER's rule: never across an album's next track (it's mastered to run into it). */

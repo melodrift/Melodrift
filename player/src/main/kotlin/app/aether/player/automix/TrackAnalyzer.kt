@@ -333,7 +333,7 @@ class TrackAnalyzer(
             } ?: return
             if (features.bpm <= 0.0 || isAborted(trackId)) return
 
-            val dspProvision = provisionalAnalysis(trackId, totalDur, features)
+            val dspProvision = provisionalAnalysis(trackId, totalDur, decodeSpan, features)
             results.putIfAbsent(trackId, dspProvision)
             Log.d(TAG, "Fast C++ DSP head preview $trackId: ${features.bpm} BPM ${features.key} (${decodedSec}s)")
         } catch (t: Throwable) {
@@ -344,45 +344,52 @@ class TrackAnalyzer(
         }
     }
 
-    private fun provisionalAnalysis(trackId: String, duration: Double, features: TrackFeatures.Features): TrackAnalysis {
+    private fun provisionalAnalysis(
+        trackId: String,
+        duration: Double,
+        measuredSpan: Double,
+        features: TrackFeatures.Features,
+    ): TrackAnalysis {
         val beatSec = if (features.beatInterval > 0.0) features.beatInterval else 60.0 / features.bpm
         val first = features.firstBeat.takeIf { it.isFinite() && it >= 0.0 } ?: 0.25
-        val downbeats = if (features.downbeats.isNotEmpty()) {
+        val rawDownbeats = if (features.downbeats.isNotEmpty()) {
             features.downbeats
         } else {
-            generateSequence(first) { it + beatSec * 4.0 }.takeWhile { it < duration - 0.5 }.toList()
+            generateSequence(first) { it + beatSec * 4.0 }.takeWhile { it < measuredSpan + 0.5 }.toList()
         }
-        val allBeats = dspBeatGrid(first, beatSec, duration)
-        val conf = features.beatConfidence.coerceAtLeast(0.58)
+        val downbeats = rawDownbeats.filter { it <= measuredSpan + 0.5 }
+        val allBeats = dspBeatGrid(first, beatSec, minOf(duration, DSP_SIDE_WINDOW_SECONDS))
+        val conf = features.beatConfidence.coerceIn(0.0, 0.85)
         val headEnd = minOf(duration, DSP_SIDE_WINDOW_SECONDS)
-        val tailStart = max(0.0, duration - DSP_SIDE_WINDOW_SECONDS)
+        // Deliberately omit tail/exit anchors: only the opening ~15s was decoded here, so head
+        // analysis informs entry cues only until the whole-track pass lands.
         return TrackAnalysis(
             status = TrackAnalysis.STATUS_READY,
             trackId = trackId,
             duration = duration,
-            contentEndTime = (duration - 1.5).coerceAtLeast(features.contentEndTime),
+            contentEndTime = 0.0,
             bpm = features.bpm,
             beatInterval = beatSec,
             beatConfidence = conf,
             downbeats = downbeats,
             firstBeat = first,
-            phraseBoundaries = features.phraseBoundaries,
+            phraseBoundaries = features.phraseBoundaries.filter { it <= measuredSpan + 0.5 },
             key = features.key,
             keyConfidence = features.keyConfidence,
             audibleStartTime = features.audibleStartTime,
             pickupTime = features.pickupTime,
             introEndTime = features.introEndTime,
-            outroStartTime = features.outroStartTime,
+            outroStartTime = 0.0,
             mixInTime = features.mixInTime.takeIf { it > 0.0 } ?: downbeats.getOrElse(4) { first },
-            mixOutTime = features.mixOutTime,
+            mixOutTime = 0.0,
             mixInCandidates = features.mixInCandidates,
-            mixOutCandidates = features.mixOutCandidates,
+            mixOutCandidates = emptyList(),
             energyCurve = features.energyCurve,
             lowEnergyCurve = features.lowEnergyCurve,
             vocalActivityMask = features.vocalActivityMask.map(::heuristicVocalOnModelScale),
-            vocalProbability = features.vocalProbability,
+            vocalProbability = 0.0,
             headBeats = beatSide(allBeats, downbeats, features.bpm, conf, 0.0, headEnd),
-            tailBeats = beatSide(allBeats, downbeats, features.bpm, conf, tailStart, duration),
+            tailBeats = null,
             vocalWindows = listOfNotNull(dspVocalWindow(features)),
         )
     }
@@ -517,9 +524,12 @@ class TrackAnalyzer(
         triedRenditions.add(copy.key)
         val openSource = copy.open
 
-        var effectiveDuration = durationSeconds
+        val containerDuration = openSource()?.use(AudioDecoder::containerDurationSeconds)?.takeIf { it.isFinite() && it > 1.0 }
+        // Container headers carry the actual encoded audio duration; catalog metadata can drift
+        // by several seconds on streamed uploads and cause valid decodes to strike out as "short".
+        var effectiveDuration = containerDuration ?: durationSeconds
         if (!effectiveDuration.isFinite() || effectiveDuration <= 0) {
-            effectiveDuration = openSource()?.use(AudioDecoder::containerDurationSeconds) ?: 0.0
+            effectiveDuration = durationSeconds
         }
         if (effectiveDuration <= 0) {
             Log.d(TAG, "Skipping $trackId: ${copy.key} has no readable duration")

@@ -27,6 +27,8 @@ import app.aether.player.automix.LocalAudioSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -66,6 +68,21 @@ internal class AutomixAudio(
     private val liveStreams = ConcurrentHashMap<String, Stream>()
     private val fetching = ConcurrentHashMap.newKeySet<String>()
     private val failedAt = ConcurrentHashMap<String, Long>()
+    private val alternateCopy = ConcurrentHashMap.newKeySet<String>()
+    private val fetchGate = Semaphore(FETCH_CONCURRENCY)
+
+    /** True once [trackId]'s audio is locally readable on disk/cache for zero-stall mixing. */
+    fun isReady(trackId: String): Boolean {
+        if (env.keptFile(MediaId(trackId)) != null) return true
+        return when (found[trackId]) {
+            is Found.OnPhone, is Found.Cached -> true
+            else -> false
+        }
+    }
+
+    /** True when analysis read a fallback KEEP copy rather than the active LISTEN stream. */
+    fun usesAlternateCopy(trackId: String): Boolean =
+        trackId in alternateCopy && env.keptFile(MediaId(trackId)) == null
 
     /** The controller is about to ask for [item]'s analysis; [playing] if it's the song heard now. */
     fun know(item: MediaItem, playing: Boolean) {
@@ -129,6 +146,7 @@ internal class AutomixAudio(
     private suspend fun find(id: MediaId): Found? {
         // Kept in the app's store (songs kept before they went to the Music folder).
         if (AudioStore.kept(context, id)) {
+            alternateCopy.remove(id.value)
             val store = AudioStore.cache(context)
             val key = "track:${id.value}"
             return Found.Cached(store, key, ContentMetadata.getContentLength(store.getContentMetadata(key)))
@@ -136,11 +154,18 @@ internal class AutomixAudio(
         val ask = asked[id.value]
         // Prefer LISTEN first so Automix and ExoPlayer share automixCache without downloading twice.
         var stream = streamOf(id, StreamPurpose.LISTEN, ask?.track)
+        if (LocalAudioSource.isLocal(Uri.parse(stream.url))) {
+            alternateCopy.remove(id.value)
+            return Found.OnPhone(Uri.parse(stream.url))
+        }
+        var usedAlternate = false
         if (!wholeAndLight(stream)) {
             stream = runCatching { streamOf(id, StreamPurpose.KEEP, ask?.track) }.getOrNull()
                 ?.takeIf(::wholeAndLight)
                 ?: streamOf(id, StreamPurpose.KEEP, null)
+            usedAlternate = true
         }
+        if (usedAlternate) alternateCopy.add(id.value) else alternateCopy.remove(id.value)
         val uri = Uri.parse(stream.url)
         if (LocalAudioSource.isLocal(uri)) return Found.OnPhone(uri)
         if (!wholeAndLight(stream)) {
@@ -149,12 +174,14 @@ internal class AutomixAudio(
         }
         liveStreams[id.value] = stream
         return try {
-            val began = SystemClock.elapsedRealtime()
-            val cache = AudioStore.automixCache(context)
-            val length = write(cache, stream)
-            if (length <= 0L || !cache.isCached(stream.cacheKey, 0, length)) throw IOException("the cache didn't keep it whole")
-            Log.d(TAG, "fetched ${id.value} for Automix (${stream.cacheKey}, ${length / 1024} KB) in ${SystemClock.elapsedRealtime() - began} ms")
-            Found.Cached(cache, stream.cacheKey, length)
+            fetchGate.withPermit {
+                val began = SystemClock.elapsedRealtime()
+                val cache = AudioStore.automixCache(context)
+                val length = write(cache, stream)
+                if (length <= 0L || !cache.isCached(stream.cacheKey, 0, length)) throw IOException("the cache didn't keep it whole")
+                Log.d(TAG, "fetched ${id.value} for Automix (${stream.cacheKey}, ${length / 1024} KB) in ${SystemClock.elapsedRealtime() - began} ms")
+                Found.Cached(cache, stream.cacheKey, length)
+            }
         } finally {
             liveStreams.remove(id.value)
         }
@@ -193,6 +220,7 @@ internal class AutomixAudio(
         const val RETRY_AFTER_MS = 60_000L
         const val MAX_RATE_HZ = 48_000
         const val MAX_BYTES = 120L * 1024 * 1024
+        const val FETCH_CONCURRENCY = 2
         const val TAG = "AetherAutomix"
     }
 }

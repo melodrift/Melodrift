@@ -516,6 +516,7 @@ class AutomixController(
      * glows on — see [publishBlend]. Fixed at the start, like [render], so a
      * refining pass landing mid-blend cannot move the grid under the glow.
      */
+    private var entryGainMatch: Float = 1f
     private var outgoingAnalysis = TrackAnalysis()
     private var incomingAnalysis = TrackAnalysis()
     private var bailStartedAt = 0L
@@ -779,7 +780,15 @@ class AutomixController(
                 delay(
                     when (phase) {
                         Phase.IDLE -> IDLE_STEP_MS
-                        Phase.ARMING -> ARM_STEP_MS
+                        Phase.ARMING -> {
+                            val out = outgoing
+                            val rem = if (out != null && fadeEndMs > 0L) {
+                                fadeEndMs - outClock.read(out) - fadeMs
+                            } else {
+                                Double.MAX_VALUE
+                            }
+                            if (rem <= ARM_FINE_WINDOW_MS) ARM_FINE_STEP_MS else ARM_STEP_MS
+                        }
                         Phase.FADING -> FADE_STEP_MS
                         Phase.SLEEP_FADE -> FADE_STEP_MS
                         Phase.BAILING -> BAIL_STEP_MS
@@ -810,6 +819,9 @@ class AutomixController(
         listeningTo?.removeListener(listener)
         listeningTo = null
         active().volume = 1f
+        outgoingAnalysis = TrackAnalysis()
+        incomingAnalysis = TrackAnalysis()
+        entryGainMatch = 1f
         AutomixState.smartMixInProgress.value = false
         AutomixState.publishIncoming(null)
         AutomixState.smartMixBlend.value = null
@@ -853,6 +865,9 @@ class AutomixController(
         outgoing = null
         incoming = null
         handedOff = false
+        outgoingAnalysis = TrackAnalysis()
+        incomingAnalysis = TrackAnalysis()
+        entryGainMatch = 1f
         AutomixState.smartMixInProgress.value = false
         AutomixState.publishIncoming(null)
         AutomixState.smartMixBlend.value = null
@@ -1103,7 +1118,7 @@ class AutomixController(
         if (currentItem.isVideoOrigin || nextItem.isVideoOrigin || !mixable(currentItem, nextItem)) {
             AutomixState.smartTransitionWindow.value = null
             AutomixState.smartMixInProgress.value = false
-        AutomixState.publishIncoming(null)
+            AutomixState.publishIncoming(null)
             return
         }
         val nextDuration = nextItemDurationMs(nextIndex, nextItem)
@@ -1486,6 +1501,8 @@ class AutomixController(
         fadeMs = fade
         fadeEndMs = endMs
         smartFadeActive = smart
+        outClock.reset()
+        entryGainMatch = 1f
         incomingCueTimeMs = cueTimeMs.coerceAtLeast(0L)
         incomingPlaybackRate = playbackRate
         outgoingPlaybackRate = outgoingRate
@@ -1692,18 +1709,18 @@ class AutomixController(
         // fade starts — otherwise the incoming track's first seconds are heard
         // unfiltered. The outgoing sink crosses into the blend its lead before
         // the listener does, and its filter has to start moving then.
+        val smoothOutMs = outClock.read(out)
         val outgoingAt = if (fadeMs > 0L && fadeEndMs > 0L) {
-            (out.currentPosition + tracks.outgoingLeadMs() - (fadeEndMs - fadeMs)).toFloat() / fadeMs
+            (smoothOutMs + tracks.outgoingLeadMs() - (fadeEndMs - fadeMs)).toFloat() / fadeMs
         } else {
             0f
         }
         rideFilters(0f, outgoingAt.takeIf { it > 0f }?.coerceAtMost(1f))
         if (rampSteps > 0) rampOutgoing(out)
 
-        // Wait for the track to actually reach the fade point. [fadeEndMs] is
-        // the track's own duration in standard mode, or a Automix plan's
-        // analyzed mix-out anchor when it ends before the file does.
-        val atFadePoint = fadeEndMs <= 0L || fadeEndMs - out.currentPosition <= fadeMs
+        // Wait for the track to actually reach the fade point. Trigger slightly ahead by
+        // [ARM_TRIGGER_LEAD_MS] on the extrapolated clock so AudioTrack wake-up lands on the beat.
+        val atFadePoint = fadeEndMs <= 0L || fadeEndMs - smoothOutMs <= fadeMs + ARM_TRIGGER_LEAD_MS
         if (!atFadePoint) return
         if (ready) startFade()
     }
@@ -1727,7 +1744,6 @@ class AutomixController(
         fadeStartedAt = SystemClock.elapsedRealtime()
         nudgeUntil = 0L
         lockCount = 0
-        outClock.reset()
         inClock.reset()
         // The incoming player's clock is still settling off its start.
         lockQuietUntil = fadeStartedAt + LOCK_START_MS
@@ -1739,6 +1755,24 @@ class AutomixController(
         }
         outgoingAnalysis = out.currentMediaItem?.let(analysisFor) ?: TrackAnalysis()
         incomingAnalysis = into.currentMediaItem?.let(analysisFor) ?: TrackAnalysis()
+        val outId = out.currentMediaItem?.mediaId
+        val inId = into.currentMediaItem?.mediaId
+        val fadeSpanSec = (fadeMs / 1000.0).coerceAtLeast(1.0)
+        val outEndSec = (fadeEndMs / 1000.0).coerceAtLeast(fadeSpanSec)
+        entryGainMatch = if (outId != null && inId != null) {
+            transitionEntryGainRatio(
+                outgoing = outgoingAnalysis,
+                incoming = incomingAnalysis,
+                outStartSec = outEndSec - fadeSpanSec,
+                outEndSec = outEndSec,
+                inStartSec = incomingCueTimeMs / 1000.0,
+                inSpanSec = fadeSpanSec,
+                outgoingReplayGain = loudnessGain(outId),
+                incomingReplayGain = loudnessGain(inId),
+            )
+        } else {
+            1f
+        }
 
         Log.d(TAG, "blend start at cue=${into.currentPosition}ms out=${out.currentPosition}ms")
 
@@ -1906,12 +1940,15 @@ class AutomixController(
         val incomingAt = ((elapsed + tracks.incomingLeadMs()) / wallSpan).coerceIn(0f, 1f)
         val outgoingAt = (progress + tracks.outgoingLeadMs() / span.toFloat()).coerceIn(0f, 1f)
 
-        val rise = mixRise(progress)
+        val rise = mixRise(progress) * entryLevelScale(entryGainMatch, progress)
         val fall = mixFall(progress)
-        player.volume = rise
+        player.volume = rise.coerceIn(0f, 1f)
         out.volume = if (ranOn(out)) 0f else fall
         onBlendHeadroom(
-            headroomFor(mixRise(outgoingAt), outgoingLevel(elapsed / wallSpan + tracks.outgoingLeadMs() / span.toFloat(), wallSpan)),
+            headroomFor(
+                (mixRise(outgoingAt) * entryLevelScale(entryGainMatch, outgoingAt)).coerceIn(0f, 1f),
+                outgoingLevel(elapsed / wallSpan + tracks.outgoingLeadMs() / span.toFloat(), wallSpan),
+            ),
         )
         if (render.phaseLock) holdPhase(out, player, progress)
 
@@ -3315,6 +3352,7 @@ class AutomixController(
         rampSteps = 0
         outgoingAnalysis = TrackAnalysis()
         incomingAnalysis = TrackAnalysis()
+        entryGainMatch = 1f
         phase = Phase.IDLE
         if (wasTransitioning) onSettled()
     }
@@ -4574,6 +4612,9 @@ class AutomixController(
          * is ready, not about a control loop's step size.
          */
         const val ARM_STEP_MS = 40L
+        const val ARM_FINE_STEP_MS = 16L
+        const val ARM_FINE_WINDOW_MS = 500.0
+        const val ARM_TRIGGER_LEAD_MS = 12.0
         const val FADE_STEP_MS = 30L
 
         /** A new position report landed somewhere in the last fade tick; half of one is the best guess. */
@@ -4613,3 +4654,55 @@ class AutomixController(
 /** AETHER: anything but a song (a video, an episode) is never mixed. */
 internal val MediaItem.isVideoOrigin: Boolean
     get() = toTrack()?.kind?.let { it != MediaKind.SONG } ?: false
+
+/**
+ * Computes an incoming entry gain multiplier in `0.62f..1.0f` when [incoming] reads noticeably
+ * louder around its entry than [outgoing] around its exit, taking active ReplayGain factors into
+ * account so the incoming track enters seamlessly at matched loudness before gently opening to unity.
+ */
+internal fun transitionEntryGainRatio(
+    outgoing: TrackAnalysis,
+    incoming: TrackAnalysis,
+    outStartSec: Double,
+    outEndSec: Double,
+    inStartSec: Double,
+    inSpanSec: Double,
+    outgoingReplayGain: Float = 1f,
+    incomingReplayGain: Float = 1f,
+): Float {
+    val outWindow = outgoing.levelWindows.firstOrNull() ?: return 1f
+    val inWindow = incoming.levelWindows.firstOrNull() ?: return 1f
+    val outRms = windowActiveRms(outWindow, (outStartSec - 4.0).coerceAtLeast(0.0), outEndSec) ?: return 1f
+    val inRms = windowActiveRms(inWindow, inStartSec.coerceAtLeast(0.0), inStartSec + max(inSpanSec, 8.0)) ?: return 1f
+    val outRg = outgoingReplayGain.takeIf { it.isFinite() && it > 0f }?.toDouble() ?: return 1f
+    val inRg = incomingReplayGain.takeIf { it.isFinite() && it > 0f }?.toDouble() ?: return 1f
+    val outEff = outRms * outRg
+    val inEff = inRms * inRg
+    if (outEff <= 1e-4 || inEff <= outEff * 1.15) return 1f
+    return (outEff / inEff).toFloat().coerceIn(0.62f, 1.0f)
+}
+
+private fun windowActiveRms(window: CurveWindow, fromSec: Double, toSec: Double): Double? {
+    if (window.values.isEmpty() || window.frameRate <= 0.0 || toSec <= fromSec) return null
+    val a = kotlin.math.ceil((fromSec - window.startTime) * window.frameRate).toInt().coerceIn(0, window.values.size)
+    val b = kotlin.math.floor((toSec - window.startTime) * window.frameRate).toInt().coerceIn(a, window.values.size)
+    if (b <= a) return null
+    var sumSq = 0.0
+    var count = 0
+    for (i in a until b) {
+        val rms = rmsFromLevel(window.values[i].toDouble())
+        if (rms > 0.015) {
+            sumSq += rms * rms
+            count++
+        }
+    }
+    return if (count >= 4) kotlin.math.sqrt(sumSq / count) else null
+}
+
+/** Smoothly opens an entry loudness trim ([entryGain]..1f) over the closing tail (`0.55..1.0`). */
+internal fun entryLevelScale(entryGain: Float, progress: Float): Float {
+    if (entryGain >= 0.999f) return 1f
+    val u = ((progress - 0.55f) / 0.45f).coerceIn(0f, 1f)
+    val s = u * u * (3f - 2f * u)
+    return entryGain + (1f - entryGain) * s
+}

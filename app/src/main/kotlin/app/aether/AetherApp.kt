@@ -63,7 +63,9 @@ import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import app.aether.automix.LoopMix
 import app.aether.core.lyrics.FileLyricsCache
+import app.aether.core.lyrics.Lyrics
 import app.aether.core.lyrics.LrclibProvider
 import app.aether.core.lyrics.LyricsHttp
 import app.aether.core.lyrics.LyricsRepository
@@ -477,6 +479,18 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
     override fun hearingCopy(id: MediaId, hearing: Boolean) = if (hearing) container.sources.hearing(id) else container.sources.notHearing(id)
     override fun adoptCopy(id: MediaId): Boolean = container.sources.adopt(id)
     override fun dropLateCopy(id: MediaId) = container.sources.dropLate(id)
+
+    override suspend fun syncedLyrics(track: Track): List<LoopMix.Line>? {
+        if (track.isVideo) return null
+        val local = runCatching { container.localLyrics.of(track)?.lyrics }.getOrNull()
+        val fetched = local ?: withTimeoutOrNull(2_500L) {
+            (container.lyrics.lyrics(
+                LyricsRequest(track.id.toString(), track.title, track.artistLine, track.album?.title, track.durationMs),
+            ) as? LyricsResult.Found)?.lyrics
+        }
+        val synced = (fetched as? Lyrics.Synced)?.takeIf { !it.estimated } ?: return null
+        return synced.lines.map { LoopMix.Line(it.startMs, it.sungUntilMs, it.text.isBlank()) }
+    }
 
     override fun widgetsChanged() = app.aether.widget.MediaWidget.refresh(this)
 

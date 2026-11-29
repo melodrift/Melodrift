@@ -1828,14 +1828,20 @@ private fun mixPlan(
     val maxIncomingHandoff = nextLength - MIN_INCOMING_CLEARANCE_SECONDS
     val incomingHandoffTime =
         if (maxIncomingHandoff >= incomingDropTime) {
-            min(requestedIncomingHandoff, maxIncomingHandoff)
+            val capped = min(requestedIncomingHandoff, maxIncomingHandoff)
+            if (sameBeatBlend && alignedIncomingBpm > 0) {
+                onDownbeatBefore(nextAnalysis, capped, 4 * (60.0 / alignedIncomingBpm))
+                    .coerceAtLeast(incomingDropTime)
+            } else {
+                capped
+            }
         } else {
             incomingDropTime
         }
     val rawIncomingCueTime = incomingStartPoint(nextAnalysis)
 
-    val finalIncomingCueTime: Double
-    val transitionStart: Double
+    var finalIncomingCueTime: Double
+    var transitionStart: Double
 
     if (sameBeatBlend && beatSeconds > 0) {
         val introDropTime = incomingHandoffTime / max(0.8, incomingPlaybackRate)
@@ -1850,8 +1856,34 @@ private fun mixPlan(
             preferEarlier = true,
             minimum = earliestTransitionStart,
         )
+        val inBeat = if (alignedIncomingBpm > 0) 60.0 / alignedIncomingBpm else beatSeconds
+        val cueFloor = nextAnalysis.downbeats.firstOrNull {
+            it >= rawIncomingCueTime - 0.05 && (nextLength <= 0.0 || it <= nextLength - MIN_INCOMING_CLEARANCE_SECONDS)
+        } ?: rawIncomingCueTime
+        val computedCue = incomingHandoffTime - (mixEnd - transitionStart) * incomingPlaybackRate
+        if (computedCue < cueFloor - 0.05 && incomingHandoffTime > cueFloor + inBeat * 2.0) {
+            val maxFitOutSpan = (incomingHandoffTime - cueFloor) / max(0.8, incomingPlaybackRate)
+            val narrowedTarget = (mixEnd - maxFitOutSpan).coerceIn(earliestTransitionStart, mixEnd - min(4.0, maxFitOutSpan * 0.5))
+            transitionStart = alignedTransitionStart(
+                analysis,
+                narrowedTarget,
+                mixEnd - 0.05,
+                preferEarlier = false,
+                minimum = earliestTransitionStart,
+            )
+        }
+        val rawComputedCue = incomingHandoffTime - (mixEnd - transitionStart) * incomingPlaybackRate
         finalIncomingCueTime =
-            max(0.0, incomingHandoffTime - (mixEnd - transitionStart) * incomingPlaybackRate)
+            if (rawComputedCue >= rawIncomingCueTime - 0.05) {
+                nearestTimedValue(
+                    nextAnalysis.downbeats,
+                    rawComputedCue,
+                    tolerance = inBeat * 1.5,
+                    minimum = max(0.0, rawIncomingCueTime - 0.05),
+                ) ?: max(rawIncomingCueTime, rawComputedCue)
+            } else {
+                cueFloor
+            }
     } else {
         val clamped = clamp(overlap, min(handoffSeconds, maximumOverlap), maximumOverlap)
         val actualOverlap = if (traits != null) wholeBars(clamped, beatSeconds, maximumOverlap) else clamped

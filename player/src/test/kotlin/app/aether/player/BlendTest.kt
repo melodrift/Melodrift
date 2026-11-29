@@ -1,5 +1,9 @@
 package app.aether.player
 
+import app.aether.automix.CurveWindow
+import app.aether.automix.LEVEL_FRAME_RATE
+import app.aether.automix.TrackAnalysis
+import app.aether.automix.levelFromRms
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -65,5 +69,49 @@ class BlendTest {
         assertTrue(autoSpan.started)
         assertEquals(0.25f, autoSpan.progress, 1e-4f)
         assertEquals(8f, autoSpan.durationSec, 1e-4f)
+    }
+
+    @Test
+    fun transitionLoudnessTrimAttenuatesHotIncomingAndRespectsReplayGain() {
+        fun levelled(id: String, rms: Double): TrackAnalysis {
+            val lvl = levelFromRms(rms).toFloat()
+            return TrackAnalysis(
+                status = TrackAnalysis.STATUS_READY,
+                trackId = id,
+                duration = 180.0,
+                bpm = 120.0,
+                levelWindows = listOf(CurveWindow(0.0, LEVEL_FRAME_RATE, FloatArray(1800) { lvl })),
+            )
+        }
+
+        val quietOut = levelled("q", 0.12)
+        val hotIn = levelled("h", 0.24)
+        val ratio = transitionEntryGainRatio(
+            outgoing = quietOut,
+            incoming = hotIn,
+            outStartSec = 160.0,
+            outEndSec = 172.0,
+            inStartSec = 2.0,
+            inSpanSec = 10.0,
+        )
+        assertEquals(0.62f, ratio, 0.01f, "2x hotter incoming should be gently capped to safe floor")
+
+        // When ReplayGain already halved the hotter incoming track, no extra trim is applied.
+        val rgNormalized = transitionEntryGainRatio(
+            outgoing = quietOut,
+            incoming = hotIn,
+            outStartSec = 160.0,
+            outEndSec = 172.0,
+            inStartSec = 2.0,
+            inSpanSec = 10.0,
+            outgoingReplayGain = 1f,
+            incomingReplayGain = 0.5f,
+        )
+        assertEquals(1f, rgNormalized, 1e-4f)
+
+        // Entry trim holds cleanly early in the fade and opens smoothly to 1.0 by the end.
+        assertEquals(ratio, entryLevelScale(ratio, 0.2f), 1e-4f)
+        assertTrue(entryLevelScale(ratio, 0.8f) in ratio..1f)
+        assertEquals(1f, entryLevelScale(ratio, 1f), 1e-4f)
     }
 }

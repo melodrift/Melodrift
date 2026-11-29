@@ -487,4 +487,56 @@ class DjRemixTest {
         assertEquals("before-smart-short-crossfade-window", shortPlan.reason)
         assertTrue(shortPlan.fadeSeconds in 4.0..8.0)
     }
+
+    @Test
+    fun `same-beat blend preserves incoming downbeat cue alignment above audible start`() {
+        fun gridTrack(id: String, bpm: Double): TrackAnalysis {
+            val beat = 60.0 / bpm
+            val downbeats = generateSequence(0.5) { it + 4 * beat }.takeWhile { it < 199.0 }.toList()
+            val energy = (0 until 400).map { EnergySample(it / 2.0, 1.0) }
+            return TrackAnalysis(
+                status = TrackAnalysis.STATUS_READY,
+                trackId = id,
+                duration = 200.0,
+                bpm = bpm,
+                beatInterval = beat,
+                beatConfidence = 0.9,
+                downbeats = downbeats,
+                phraseBoundaries = downbeats.filterIndexed { index, _ -> index % 8 == 0 },
+                firstBeat = 0.5,
+                key = "C major",
+                keyConfidence = 0.9,
+                audibleStartTime = 0.5,
+                contentEndTime = 198.0,
+                mixInTime = downbeats[4],
+                energyCurve = energy,
+                vocalProbability = 0.1,
+            )
+        }
+
+        val current = gridTrack("out", 120.0)
+        val next = gridTrack("in", 111.0)
+        val plan = planTransition(
+            analysis = current,
+            nextAnalysis = next,
+            currentTrack = TransitionTrackInfo("out", 200_000),
+            nextTrack = TransitionTrackInfo("in", 200_000),
+            currentTime = 10.0,
+            duration = 200.0,
+            mode = CrossfadeMode.SMART,
+            advanced = true,
+            mixWindow = true,
+            lCutAnywhere = false,
+        )
+        assertEquals(TransitionStyle.DJ_BLEND, plan.transitionStyle)
+        assertTrue(plan.incomingCueTime >= 0.45, "cue should not drop into pre-beat silence: ${plan.incomingCueTime}")
+        assertTrue(
+            next.downbeats.any { kotlin.math.abs(it - plan.incomingCueTime) < 0.02 },
+            "expected incomingCueTime ${plan.incomingCueTime} on a downbeat",
+        )
+        assertTrue(
+            current.downbeats.any { kotlin.math.abs(it - plan.transitionStart) < 0.02 },
+            "expected transitionStart ${plan.transitionStart} on a downbeat",
+        )
+    }
 }
