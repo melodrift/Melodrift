@@ -81,9 +81,9 @@ class ManualDjMathTest {
         val pct = DjMath.syncedPitchPercent(128.0, 124.0)
         assertEquals(((128.0 / 124.0) - 1.0).toFloat() * 100f, pct, 0.02f)
 
-        // Extreme gap clamps safely within +/-16%.
+        // Extreme gap clamps safely within +/-16% (unambiguous octave selection).
         assertEquals(DjMath.MAX_PITCH_PERCENT, DjMath.syncedPitchPercent(160.0, 110.0))
-        assertEquals(DjMath.MIN_PITCH_PERCENT, DjMath.syncedPitchPercent(90.0, 120.0))
+        assertEquals(DjMath.MIN_PITCH_PERCENT, DjMath.syncedPitchPercent(96.0, 120.0))
     }
 
     @Test

@@ -11,6 +11,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.round
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -60,7 +61,7 @@ data class DeckClock(
     fun positionAt(nowNanos: Long, durationMs: Long = Long.MAX_VALUE): Long {
         val safeDur = if (durationMs > 0L) durationMs else Long.MAX_VALUE
         if (!isPlaying || anchorNanos <= 0L) return anchorPositionMs.coerceIn(0L, safeDur)
-        val dtMs = ((nowNanos - anchorNanos).coerceAtLeast(0L) / 1_000_000.0 * speed).toLong()
+        val dtMs = ((nowNanos - anchorNanos).coerceAtLeast(0L) / 1_000_000.0 * speed).roundToLong()
         return (anchorPositionMs + dtMs).coerceIn(0L, safeDur)
     }
 }
