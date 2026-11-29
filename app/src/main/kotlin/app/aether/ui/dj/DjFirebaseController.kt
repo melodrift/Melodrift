@@ -15,37 +15,14 @@ import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import com.google.firebase.database.MutableData
+import com.google.firebase.database.Transaction
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Remote DJ control over Firebase Realtime Database (docs/firebase-dj.md).
- *
- * A trusted sender (Muse, via the Firebase Admin SDK / REST) writes a command to
- * `dj/commands/{id}` in the `dj-control` project. This controller listens for it,
- * runs it through the same validated [prepareDjActions] path the built-in AI DJ
- * uses, then writes the result to `dj/ack/{id}` and the fresh deck state to
- * `dj/status`. Nothing here invents a second DJ API: the ops, ranges and limits
- * are exactly the AI DJ's (`DjAiClient.instructions`).
- *
- * Command shape — either a batch, or one action on its own:
- * ```
- * {"id": "-Nxxx", "message": "Play Soni on Deck B, then blend",
- *  "actions": [{"op": "load", "deck": "B", "trackId": "ytm:abc"},
- *              {"op": "play", "deck": "B"},
- *              {"op": "blend", "value": 8}]}
- * ```
- * `load` takes a `track` index (as in the AI DJ), a `trackId`, or a `title`
- * matched against the same 100-track catalogue the AI DJ sees (queue + liked
- * + on-phone). Firebase-only extras, handled here before [prepareDjActions]:
- * `open`, `close`, `reset` and `status` (publish deck state, run nothing).
- *
- * Inactive by default: it starts only when `firebase.properties` supplied the
- * Firebase config at build time (see `app/build.gradle.kts`). With no config
- * the app builds and runs exactly as before, and CI needs nothing extra.
- * The database is in locked mode; the app signs in anonymously and its UID is
- * published to `dj/device` so the owner can lock the rules to that UID.
- */
+/** Optional private Firebase command channel. See docs/firebase-dj.md for provisioning and
+ * delivery semantics. All ordinary actions use the existing AI DJ batch validator. */
 class DjFirebaseController(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -55,31 +32,37 @@ class DjFirebaseController(
 ) {
     private var commandsRef: DatabaseReference? = null
     private var listener: ChildEventListener? = null
-    private val processed = HashSet<String>()
+    private var generation = 0
+    private var started = false
 
     fun start() {
         if (BuildConfig.FIREBASE_DATABASE_URL.isBlank() ||
             BuildConfig.FIREBASE_API_KEY.isBlank() ||
-            BuildConfig.FIREBASE_APP_ID.isBlank()
+            BuildConfig.FIREBASE_APP_ID.isBlank() || BuildConfig.FIREBASE_PROJECT_ID.isBlank()
         ) {
-            Log.i(TAG, "Firebase DJ off: no Firebase config in this build (docs/firebase-dj.md).")
             return
         }
-        scope.launch {
-            runCatching { initFirebase() }.onFailure { error ->
-                Log.w(TAG, "Firebase DJ could not start: ${error.message}")
+        if (started) return
+        started = true
+        val session = ++generation
+        scope.launch(Dispatchers.Main.immediate) {
+            runCatching { initFirebase(session) }.onFailure { error ->
+                started = false
+                Log.w(TAG, "Firebase DJ could not start (${error.javaClass.simpleName}).")
             }
         }
     }
 
     fun stop() {
+        started = false
+        generation++
         listener?.let { commandsRef?.removeEventListener(it) }
         listener = null
         commandsRef = null
     }
 
-    private fun initFirebase() {
-        val app = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(
+    private fun initFirebase(session: Int) {
+        val app = FirebaseApp.getApps(context).firstOrNull { it.name == "aura-dj" } ?: FirebaseApp.initializeApp(
             context,
             FirebaseOptions.Builder()
                 .setApplicationId(BuildConfig.FIREBASE_APP_ID)
@@ -87,92 +70,89 @@ class DjFirebaseController(
                 .setDatabaseUrl(BuildConfig.FIREBASE_DATABASE_URL)
                 .apply { if (BuildConfig.FIREBASE_PROJECT_ID.isNotBlank()) setProjectId(BuildConfig.FIREBASE_PROJECT_ID) }
                 .build(),
+            "aura-dj",
         )
         val db = FirebaseDatabase.getInstance(app)
         commandsRef = db.reference.child("dj").child("commands")
         FirebaseAuth.getInstance(app).signInAnonymously()
             .addOnSuccessListener { result ->
+                if (session != generation || !started) return@addOnSuccessListener
                 val uid = result.user?.uid ?: return@addOnSuccessListener
                 db.reference.child("dj").child("device").setValue(
                     mapOf("uid" to uid, "appId" to BuildConfig.FIREBASE_APP_ID,
                         "version" to BuildConfig.VERSION_NAME, "at" to System.currentTimeMillis()),
-                )
-                attachListener(db)
+                ).addOnFailureListener { Log.w(TAG, "Firebase DJ device registration denied; check UID rules.") }
+                attachListener(db, session)
                 Log.i(TAG, "Firebase DJ listening as $uid")
             }
             .addOnFailureListener { error ->
-                Log.w(TAG, "Firebase DJ anonymous sign-in failed: ${error.message}")
+                if (session == generation) started = false
+                Log.w(TAG, "Firebase DJ anonymous sign-in failed (${error.javaClass.simpleName}).")
             }
     }
 
-    private fun attachListener(db: FirebaseDatabase) {
+    private fun attachListener(db: FirebaseDatabase, session: Int) {
         val ref = commandsRef ?: return
-        val listener = object : ChildEventListener {
-            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+        val callback = object : ChildEventListener {
+            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) = accept(snapshot)
+            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) = accept(snapshot)
+            private fun accept(snapshot: DataSnapshot) {
+                if (session != generation || !started || snapshot.child("status").value != "pending") return
                 val id = snapshot.key ?: return
-                if (!processed.add(id)) return
-                // Only act on commands still marked pending (or with no status yet).
-                val status = snapshot.child("status").getValue(String::class.java)
-                if (status != null && status != "pending") return
-                scope.launch { runCommand(db, id, snapshot) }
+                // Claim before execution: reconnects/restarts must not replay non-idempotent DJ actions.
+                ref.child(id).runTransaction(object : Transaction.Handler {
+                    override fun doTransaction(data: MutableData): Transaction.Result {
+                        if (data.child("status").value != "pending") return Transaction.abort()
+                        data.child("status").value = "processing"
+                        return Transaction.success(data)
+                    }
+                    override fun onComplete(error: DatabaseError?, committed: Boolean, current: DataSnapshot?) {
+                        if (error != null) Log.w(TAG, "Firebase DJ command claim failed (${error.code}).")
+                        if (!committed || current == null || session != generation || !started) return
+                        scope.launch(Dispatchers.Main.immediate) {
+                            if (session == generation && started) runCommand(db, id, current)
+                        }
+                    }
+                }, false)
             }
-
-            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) = Unit
             override fun onChildRemoved(snapshot: DataSnapshot) = Unit
             override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
             override fun onCancelled(error: DatabaseError) {
-                Log.w(TAG, "Firebase DJ listener cancelled: ${error.message}")
+                Log.w(TAG, "Firebase DJ listener cancelled (${error.code}); check UID rules and restart the app.")
+                stop()
             }
         }
-        this.listener = listener
-        ref.addChildEventListener(listener)
+        listener = callback
+        ref.addChildEventListener(callback)
     }
 
     private fun runCommand(db: FirebaseDatabase, id: String, snapshot: DataSnapshot) {
-        val djRef = db.reference.child("dj")
+        var dispatched = 0
+        var result = "done"
+        var message = "Commands dispatched."
         try {
             val raw = snapshot.value as? Map<*, *> ?: error("Command is not a JSON object.")
             val json = JSONObject(raw.mapKeys { it.key.toString() })
-            val actions = normalizeFirebaseDjCommand(json, tracks())
-            var dispatched = 0
-            for (action in actions) {
-                val op = (action as JSONObject).optString("op")
-                when (op) {
-                    "open" -> dj.open()
-                    "close" -> dj.close()
-                    "reset" -> dj.reset()
-                    "status" -> Unit // publish below; runs nothing.
-                    else -> {
-                        val single = JSONArray().put(action)
-                        prepareDjActions(single, dj, tracks(), setAutomix).single()()
-                    }
+            val catalogue = tracks().distinctBy { it.id }.take(100)
+            val actions = normalizeFirebaseDjCommand(json, catalogue)
+            val commands = prepareFirebaseDjActions(actions, dj, catalogue, setAutomix)
+            commands.forEach { command ->
+                if (command != null) {
+                    check(dj.available) { "Playback service is not ready. Open AURA and try a new command." }
+                    command(); dispatched++
                 }
-                dispatched++
             }
-            publishStatus(db)
-            djRef.child("commands").child(id).child("status").setValue("done")
-            djRef.child("ack").child(id).setValue(
-                mapOf("status" to "done", "dispatched" to dispatched,
-                    "message" to json.optString("message", "Commands dispatched."),
-                    "at" to System.currentTimeMillis()),
-            )
         } catch (error: Exception) {
-            Log.w(TAG, "Firebase DJ command $id failed: ${error.message}")
-            publishStatus(db)
-            djRef.child("commands").child(id).child("status").setValue("error")
-            djRef.child("ack").child(id).setValue(
-                mapOf("status" to "error",
-                    "message" to (error.message ?: "Command failed").take(240),
-                    "at" to System.currentTimeMillis()),
-            )
+            result = "error"
+            message = (error.message ?: "Command failed").take(240)
         }
-    }
-
-    private fun publishStatus(db: FirebaseDatabase) {
-        runCatching {
-            // Firebase setValue takes plain Maps/Lists, not org.json types.
-            db.reference.child("dj").child("status").setValue(firebaseDjStatus(dj).toPlainMap())
-        }.onFailure { error -> Log.w(TAG, "Firebase DJ status publish failed: ${error.message}") }
+        // Atomic result: a sender never sees done without the matching ack and deck snapshot.
+        db.reference.child("dj").updateChildren(mapOf(
+            "status" to firebaseDjStatus(dj).toPlainMap(),
+            "commands/$id/status" to result,
+            "ack/$id" to mapOf("status" to result, "dispatched" to dispatched,
+                "message" to message, "at" to System.currentTimeMillis()),
+        )).addOnFailureListener { Log.w(TAG, "Firebase DJ acknowledgement write failed; command will not be replayed.") }
     }
 
     companion object {
@@ -209,6 +189,25 @@ class DjFirebaseController(
             }
         }
 
+        /** Validate every ordinary action together before even Firebase-only actions can run. */
+        internal fun prepareFirebaseDjActions(actions: List<JSONObject>, dj: DjControls,
+            tracks: List<Track>, automix: (Boolean) -> Unit): List<(() -> Unit)?> {
+            require(actions.size in 1..16) { "Expected 1 to 16 actions." }
+            val extras = setOf("open", "close", "reset", "status")
+            val ordinary = JSONArray()
+            actions.filter { it.optString("op") !in extras }.forEach { ordinary.put(it) }
+            val validated = prepareDjActions(ordinary, dj, tracks, automix).iterator()
+            return actions.map { action ->
+                when (action.getString("op")) {
+                    "open" -> ({ dj.open() })
+                    "close" -> ({ dj.close() })
+                    "reset" -> ({ dj.reset() })
+                    "status" -> null
+                    else -> validated.next()
+                }
+            }
+        }
+
         /** Deck state for `dj/status`, in the AI DJ's own shape plus booth-level fields. */
         internal fun firebaseDjStatus(dj: DjControls): JSONObject {
             val state = dj.state.value
@@ -233,6 +232,7 @@ class DjFirebaseController(
         private fun Any?.toPlainValue(): Any? = when (this) {
             is JSONObject -> toPlainMap()
             is JSONArray -> (0 until length()).map { get(it).toPlainValue() }
+            JSONObject.NULL -> null
             else -> this
         }
     }

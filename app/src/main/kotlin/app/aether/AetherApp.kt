@@ -45,6 +45,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import app.aether.sources.youtube.YouTubeSource
 import app.aether.sources.youtube.YouTubeStreamResolver
 import app.aether.ui.common.Catalog
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import app.aether.ui.dj.DjFirebaseController
 import app.aether.ytmusic.YouTubeMusic
 import coil3.ImageLoader
@@ -253,10 +255,11 @@ class Container(app: Application) {
     }
 
     /** Remote DJ control over Firebase (docs/firebase-dj.md). Off without config. */
+    private val firebaseLiked = library.liked.stateIn(scope, SharingStarted.Eagerly, emptyList())
     val firebaseDj = DjFirebaseController(
         app, scope, playback.dj,
         tracks = {
-            (playback.state.value.queue + (library.likedNow().orEmpty()) +
+            (playback.state.value.queue + firebaseLiked.value +
                 (local.songs.value.orEmpty().map { it.track })).distinctBy { it.id }.take(100)
         },
         setAutomix = settings::setAutomix,

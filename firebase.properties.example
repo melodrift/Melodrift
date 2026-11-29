@@ -1,10 +1,10 @@
 # Firebase remote DJ control — copy to firebase.properties (gitignored, never commit)
 # and fill in the values from the dj-control project in the Firebase console.
 # The values also live in google-services.json, if you downloaded it:
-#   apiKey       = client[0].api_key.current_key
-#   appId        = client[0].client_info.mobilesdk_app_id  (1:1075296736438:android:...)
-#   databaseUrl  = https://dj-control-ae747-default-rtdb.asia-southeast1.firebasedatabase.app
-#   projectId    = dj-control-ae747
+#   apiKey       = client[0].api_key[0].current_key
+#   appId        = client[0].client_info.mobilesdk_app_id
+#   databaseUrl  = project_info.firebase_url; for this project https://dj-control-ae747-default-rtdb.asia-southeast1.firebasedatabase.app
+#   projectId    = project_info.project_id (dj-control-ae747)
 # Or set the FIREBASE_API_KEY / FIREBASE_APP_ID / FIREBASE_DATABASE_URL /
 # FIREBASE_PROJECT_ID environment variables instead. Without any of these the
 # app builds and runs normally, with Firebase DJ off.

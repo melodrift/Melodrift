@@ -60,6 +60,7 @@ internal interface DjControlsBackend {
 
 /** Public dual-deck DJ control surface exposed via [app.aether.player.PlaybackConnection.dj]. */
 class DjControls {
+    val available: Boolean get() = ManualDjBus.handler != null
     val state: StateFlow<ManualDjState> get() = ManualDjBus.state
 
     fun open(initialDeckB: Track? = null) { ManualDjBus.handler?.open(initialDeckB) }

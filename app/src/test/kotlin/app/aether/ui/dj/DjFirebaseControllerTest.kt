@@ -7,6 +7,7 @@ import app.aether.player.dj.DjControls
 import app.aether.ui.dj.DjFirebaseController.Companion.firebaseDjStatus
 import app.aether.ui.dj.DjFirebaseController.Companion.normalizeFirebaseDjCommand
 import app.aether.ui.dj.DjFirebaseController.Companion.toPlainMap
+import app.aether.ui.dj.DjFirebaseController.Companion.prepareFirebaseDjActions
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -75,5 +76,40 @@ class DjFirebaseControllerTest {
             .toPlainMap()
         val deck = plain["A"] as Map<*, *>
         assertEquals(listOf(1, 1, 1), deck["eq"])
+    }
+
+    @Test fun indexResolutionAndBoundsUseExistingValidator() {
+        val dj = DjControls()
+        val actions = normalizeFirebaseDjCommand(JSONObject("""{"op":"load","deck":"B","track":1}"""), tracks)
+        assertEquals(1, actions.single().getInt("track"))
+        assertEquals(1, prepareFirebaseDjActions(actions, dj, tracks) {}.size)
+        for (index in listOf(-1, 2, 0.5)) {
+            val bad = normalizeFirebaseDjCommand(JSONObject().put("op", "load").put("deck", "A").put("track", index), tracks)
+            assertThrows(Exception::class.java) { prepareFirebaseDjActions(bad, dj, tracks) {} }
+        }
+    }
+
+    @Test fun invalidLaterActionPreventsWholeBatchIncludingExtras() {
+        var changed = false
+        val actions = normalizeFirebaseDjCommand(JSONObject("""{"actions":[{"op":"open"},{"op":"automix","enabled":true},{"op":"crossfader","value":9}]}"""), tracks)
+        assertThrows(Exception::class.java) {
+            prepareFirebaseDjActions(actions, DjControls(), tracks) { changed = it }.forEach { it?.invoke() }
+        }
+        assertFalse(changed)
+    }
+
+    @Test fun statusDispatchesNothingAndNullConvertsToFirebaseNull() {
+        val actions = normalizeFirebaseDjCommand(JSONObject("""{"op":"status"}"""), tracks)
+        assertNull(prepareFirebaseDjActions(actions, DjControls(), tracks) {}.single())
+        assertNull(JSONObject().put("missing", JSONObject.NULL).toPlainMap()["missing"])
+    }
+
+    @Test fun acceptsSixteenAndRejectsEmptyBatch() {
+        val actions = JSONArray()
+        repeat(16) { actions.put(JSONObject().put("op", "status")) }
+        assertEquals(16, normalizeFirebaseDjCommand(JSONObject().put("actions", actions), tracks).size)
+        assertThrows(Exception::class.java) { normalizeFirebaseDjCommand(JSONObject().put("actions", JSONArray()), tracks) }
+        val status = firebaseDjStatus(DjControls()).toPlainMap()
+        assertTrue(status.keys.containsAll(listOf("A", "B", "active", "crossfader", "master", "blendActive", "updatedAt")))
     }
 }
