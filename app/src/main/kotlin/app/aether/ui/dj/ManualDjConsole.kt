@@ -226,7 +226,7 @@ fun ManualDjConsole(
 
             // 4. Center Control Bay Tabs (Mixer EQ/FX | Cues & Loops | Transition)
             GlassSegments(
-                options = listOf("Mixer", "Cues & Loops", "Blend"),
+                options = listOf("Mixer", "Cues & Loops", "Blend", "AI DJ"),
                 selected = bayTab,
                 onSelect = { bayTab = it },
                 modifier = Modifier.fillMaxWidth(),
@@ -242,7 +242,8 @@ fun ManualDjConsole(
                 when (bayTab) {
                     0 -> MixerBay(state = state, dj = dj)
                     1 -> CuesLoopsBay(state = state, dj = dj)
-                    else -> TransitionBay(state = state, dj = dj)
+                    2 -> TransitionBay(state = state, dj = dj)
+                    else -> DjAiPanel()
                 }
             }
 

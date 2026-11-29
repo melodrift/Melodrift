@@ -107,6 +107,7 @@ fun SettingsScreen() {
     val timedLyrics by settings.timedLyrics.collectAsStateWithLifecycle()
     val artistArt by settings.artistArt.collectAsStateWithLifecycle()
     val lyricsStyle by settings.lyricsStyle.collectAsStateWithLifecycle()
+    val automix by settings.automix.collectAsStateWithLifecycle()
     val crossfade by settings.crossfade.collectAsStateWithLifecycle()
     val replayGain by settings.replayGain.collectAsStateWithLifecycle()
     val bitPerfect by settings.bitPerfect.collectAsStateWithLifecycle()
@@ -269,6 +270,7 @@ fun SettingsScreen() {
         item {
             Section("IV", "Sound") {
                 Toggle("Data saver", "Lower-bitrate streams for metered networks. Off plays the best the source has.", efficient) { settings.setEfficient(!efficient) }
+                Toggle("Automix", "Automatically plan beat-aware transitions through the queue. Pauses while the DJ Desk is open; bit-perfect output is left untouched.", automix) { settings.setAutomix(!automix) }
                 Choice(
                     title = "Crossfade",
                     detail = "The end of one song and the start of the next play together for this many seconds, one going down as the other comes up. Never between an album's songs that run into each other, nor while a DAC plays bit-perfect.",

@@ -440,6 +440,7 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
     override val recorder: PlayRecorder get() = container.library
     override val http: OkHttpClient get() = container.http
     override val equaliser: StateFlow<EqProfile?> get() = container.equaliser.shaping
+    override val automix: StateFlow<Boolean> get() = container.settings.automix
     override val crossfadeSeconds: StateFlow<Int> get() = container.settings.crossfade
     override val djCrossfaderCurve: StateFlow<Int> get() = container.settings.djCrossfaderCurve
     override val djAutoCue: StateFlow<Boolean> get() = container.settings.djAutoCue

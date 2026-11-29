@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-11-29
+
+### Added
+- Optional AI DJ with Claude and OpenAI-compatible endpoints, encrypted API settings, validated deck commands and stoppable autopilot.
+
+### Fixed
+- Restored the persistent Automix setting and its connection to the queue transition engine.
+
 ## [3.12.1] - 2026-11-29
 
 ### Fixed

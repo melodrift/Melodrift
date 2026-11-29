@@ -861,3 +861,12 @@ vocal analysis runs purely in deterministic native C++ DSP (no bundled neural mo
 - **The menu** is the shell's (`Actions.choices`), drawn above the frost and the dock like the page's ⋯ menu,
   so its glass samples the page and the touches round it only close it: it grows from the key's place on the
   screen, under it or, near the foot, over it.
+
+
+## AI DJ and restored Automix (2026-11-29)
+
+The DJ Desk has an optional AI tab using a user-configured HTTPS Claude Messages or OpenAI-compatible Chat Completions endpoint. Configuration is sealed through `DjAiSettings` and Android Keystore. Requests send instructions, deck state, and up to 100 queue/liked/local track names and artists, never audio. `DjAiClient` bounds replies and disables redirects; `prepareDjActions` validates whole batches before main-thread dispatch through `DjControls`. Autopilot runs only while the tab is open, with a 15-second delay after each reply, cancellation and explicit Stop. Network latency means it does not replace the local beat clock. Model actions cannot call arbitrary URLs or execute code.
+
+The persistent Sound → Automix toggle now reaches `PlaybackEnvironment.automix` through `AetherApp`. The existing service/controller retains ownership of queue mixing, suspending it while the manual booth is active or bit-perfect output prevents processing.
+
+Protocol references: [Claude Messages](https://platform.claude.com/docs/en/api/messages/create) and [OpenAI Chat Completions](https://developers.openai.com/api/reference/python/resources/chat/subresources/completions/methods/create).

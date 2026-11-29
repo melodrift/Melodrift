@@ -28,16 +28,24 @@ Requires Android 10 or later. Every release is signed consistently so new releas
 
 - **Pure `#000000` AMOLED Palette & Liquid Glass.** Zero-glow `#000000` canvas, surfaces, widget placeholders, and frosted liquid glass enabled out of the box with full-screen edge-to-edge layout.
 - **Halftone Particle Dispersion Across Canvas & Posters.** While Automix blends two tracks, halftone particles lift from the bottom of the outgoing cover or Canvas video, arc upward while morphing into the incoming track's artwork colors, and settle top-down to complete the next album image — timed automatically to your **Crossfade** duration across Android 10+ (GPU programmable meshes on Android 14+ and Canvas dispersion on Android 10–13).
-- **Pro Dual-Deck Manual DJ Desk (Pure On-Device C++ DSP).** Real-time dual-player DJ booth with 60–120 fps stacked 3-band scrolling waveforms & beat grids, sub-beat phase meter, interactive vinyl jog platters, `-16%..+16%` pitch faders with octave-aware tempo Sync & pitch bend nudge, CDJ CUE + 4 hot cues, quantized `1/4–16` beat loops, Linkwitz-Riley 4th-order 3-band Isolator EQ + band kills, bipolar LPF/HPF filter, BPM-synced echo, channel faders with live VU meters, hardware crossfader (`Smooth`, `Blend`, `Cut`), and manual timed phrase Auto-Blend — powered purely by deterministic on-device C++ DSP BPM/key/phrase analysis with zero AI models or external AI APIs.
+- **Pro Dual-Deck Manual DJ Desk (Pure On-Device C++ DSP).** Real-time dual-player DJ booth with 60–120 fps stacked 3-band scrolling waveforms & beat grids, sub-beat phase meter, interactive vinyl jog platters, `-16%..+16%` pitch faders with octave-aware tempo Sync & pitch bend nudge, CDJ CUE + 4 hot cues, quantized `1/4–16` beat loops, Linkwitz-Riley 4th-order 3-band Isolator EQ + band kills, bipolar LPF/HPF filter, BPM-synced echo, channel faders with live VU meters, hardware crossfader (`Smooth`, `Blend`, `Cut`), and manual timed phrase Auto-Blend — powered purely by deterministic on-device C++ DSP BPM/key/phrase analysis with optional AI control through Claude or an OpenAI-compatible API.
 - **Precision Search & Harmonic Recommendations.** Studio-master search ranking prioritizes official recordings cleanly over unintended slowed/nightcore/karaoke uploads unless queried, while continuous play merges Up Next radio, Related shelves, listener taste affinity, and Camelot/BPM flow.
 - **Spotify Account Sign-In & Library.** Dedicated in-app Spotify login page (`accounts.spotify.com` with Keystore AES-256-GCM sealed `sp_dc` session and optional manual cookie entry) so you can browse and play your Spotify **Liked Songs** and personal playlists directly or import them into your Library.
 - **Multi-Source Song Cover Videos.** Looping Canvas cover playback across **Apple Music Motion Artwork**, **Spotify Canvas** (with priority toggle when signed in), **Tidal 1280px looping covers**, and the community index.
 - **YouTube Music, Local Audio & Open Addons.** Stream YouTube Music, browse local FLAC/ALAC/WAV folders, sync playlists with zero duplicates, and connect custom media addons.
 - **Lyrics & Visuals.** Seven lyrics sources (including word-by-word timing), rendered as Verse, Constellations, or Continuous Line with offline Romanisation, plus Google Cast receiver support and home-screen widgets.
 
+## AI DJ and Automix
+
+Open **DJ Desk → AI DJ**, choose **Claude** or **OpenAI compatible**, and enter the full HTTPS request endpoint, model ID and API key. Enter an instruction and tap **Send**, or **Autopilot** for repeated control while the AI tab stays open. **Stop AI** cancels the pending request and blend; leaving the tab stops further AI requests. The key and configuration are encrypted with Android Keystore. **Forget key** clears them.
+
+The bot can select from up to 100 queue, liked and on-phone tracks and control transport, master deck, pitch, sync, cues, loops, EQ, filters, echo, faders and blends. Autopilot checks again 15 seconds after each reply; it is network-dependent, not a real-time beat scheduler. The local audio engine performs the actual blends. No key or provider connection is bundled.
+
+**Settings → Sound → Automix** restores automatic queue transitions without AI or an API key. Queue Automix stands down while the DJ Desk is open and respects bit-perfect output restrictions.
+
 ## Privacy
 
-YouTube Music and Spotify sessions are sealed on-device with the Android Keystore and never leave the phone except to authenticate requests to their own services. AURA includes zero telemetry or analytics SDKs. Canvas, lyrics, and artwork lookups can each be toggled independently in Settings.
+YouTube Music and Spotify sessions are sealed on-device with the Android Keystore and never leave the phone except to authenticate requests to their own services. AURA includes zero telemetry or analytics SDKs. Using AI DJ sends your instructions, deck metadata and up to 100 track names/artists to the endpoint you configure; audio and API keys are not included in prompts. The API key is sent only as authentication to that endpoint. Canvas, lyrics, and artwork lookups can each be toggled independently in Settings.
 
 ## Building
 

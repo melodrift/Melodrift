@@ -395,6 +395,10 @@ class Settings(context: Context) {
     val fullScreen: StateFlow<Boolean> = _fullScreen.asStateFlow()
     fun setFullScreen(on: Boolean) = set(FULL_SCREEN, on, _fullScreen)
 
+    private val _automix = flag("automix", false)
+    val automix: StateFlow<Boolean> = _automix.asStateFlow()
+    fun setAutomix(on: Boolean) = set("automix", on, _automix)
+
     private val _crossfade = MutableStateFlow(prefs.getInt(CROSSFADE, 0))
     /** Seconds the end of one song and the start of the next overlap; 0 is off. */
     val crossfade: StateFlow<Int> = _crossfade.asStateFlow()
