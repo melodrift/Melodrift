@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.4] - 2026-12-01
+
+### Changed
+- Upgraded song search ranking (`SearchRanking`, `SearchSongs`, `Search`, `YouTubeMusicParser`) with stronger logarithmic play-count weighting, separated artist-intent vs title-intent scoring, resolved Top Result song/artist context signals, contraction/spacing/1-edit typo resilience, novelty/parody/genre-cover demotion, duplicate recording collapse, and ranked autocomplete song suggestions.
+
 ## [3.14.3] - 2026-11-30
 
 ### Changed
