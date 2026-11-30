@@ -17,14 +17,28 @@ internal fun listedSongs(mixed: List<MediaEntity>, alone: List<Track>): List<Tra
     return (first + alone.filter { it.kind == MediaKind.SONG }).distinctBy { it.id }
 }
 
-/** Query-scored song ranking: keeps studio masters above slowed/karaoke/cover derivatives unless queried. */
+/**
+ * Query-scored song ranking with catalogue context from [mixed] (resolved top artist / top song):
+ * brings the most accurate and popular studio masters first while keeping slowed/karaoke/cover
+ * derivatives below unless queried.
+ */
 internal fun listedSongs(query: String, mixed: List<MediaEntity>, alone: List<Track>): List<Track> =
-    SearchRanking.rankSongs(query, listedSongs(mixed, alone))
+    SearchRanking.rankSongs(
+        query = query,
+        tracks = listedSongs(mixed, alone),
+        context = SearchRanking.SearchContext.fromEntities(mixed, query),
+    )
 
 /** This copy of a song with what [other], another copy of it, says and this one doesn't. */
 internal fun Track.filledFrom(other: Track): Track = copy(
-    // The fuller credit: "PinkPantheress" from a card, "PinkPantheress & Ice Spice" from its own row.
-    artists = if (other.artists.size > artists.size) other.artists else artists,
+    // Prefer the richer artist list, or the copy carrying linked artist ids.
+    artists = if (other.artists.size > artists.size ||
+        (other.artists.size == artists.size && other.artists.count { it.id != null } > artists.count { it.id != null })
+    ) {
+        other.artists
+    } else {
+        artists
+    },
     album = album ?: other.album,
     durationMs = durationMs ?: other.durationMs,
     artwork = if (artwork.isEmpty) other.artwork else artwork,

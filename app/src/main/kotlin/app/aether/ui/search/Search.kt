@@ -285,7 +285,7 @@ fun SearchScreen() {
                     item(key = "results:$q:$filter") { Box(Modifier.animateItem(ItemFade, ItemPlace, ItemFade)) { Results(q, filter, onFilter = { filter = it }) } }
                     item(key = "sources:$q") { Box(Modifier.animateItem(ItemFade, ItemPlace, ItemFade)) { FromSources(q) } }
                 }
-                query.isNotEmpty() -> item(key = "suggest") { Box(Modifier.animateItem(ItemFade, ItemPlace, ItemFade)) { SuggestionList(suggestions, onQuery = ::submit) } }
+                query.isNotEmpty() -> item(key = "suggest") { Box(Modifier.animateItem(ItemFade, ItemPlace, ItemFade)) { SuggestionList(query, suggestions, onQuery = ::submit) } }
                 else -> {
                     if (recent.isNotEmpty()) item(key = "recent") { RecentSearches(recent, onQuery = ::submit, onForget = { scope.launch { container.library.forgetSearch(it) } }) }
                     when (explore) {
@@ -399,7 +399,7 @@ private fun RecentSearches(recent: List<String>, onQuery: (String) -> Unit, onFo
 }
 
 @Composable
-private fun SuggestionList(suggestions: Suggestions?, onQuery: (String) -> Unit) {
+private fun SuggestionList(query: String, suggestions: Suggestions?, onQuery: (String) -> Unit) {
     val actions = LocalActions.current
     if (suggestions == null || (suggestions.queries.isEmpty() && suggestions.items.isEmpty())) return
     GlassPanel(Modifier.padding(top = 20.dp, start = Space.edge, end = Space.edge)) {
@@ -411,8 +411,15 @@ private fun SuggestionList(suggestions: Suggestions?, onQuery: (String) -> Unit)
         }
         suggestions.items.takeIf { it.isNotEmpty() }?.let { items ->
             Spacer(Modifier.height(16.dp))
-            // Songs first here too, as in the results; otherwise in the catalogue's order.
-            items.sortedBy { if (it is Track && it.kind == MediaKind.SONG) 0 else 1 }.forEach { item ->
+            // Songs first here too, ranked by relevance & popularity; otherwise in the catalogue's order.
+            val songItems = items.filterIsInstance<Track>().filter { it.kind == MediaKind.SONG }
+            val rankedSongs = SearchRanking.rankSongs(
+                query = query,
+                tracks = songItems,
+                context = SearchRanking.SearchContext.fromEntities(items, query),
+            )
+            val others = items.filterNot { it is Track && it.kind == MediaKind.SONG }
+            (rankedSongs + others).forEach { item ->
                 when (item) {
                     is Track -> app.aether.core.designsystem.component.TrackRow(item, onClick = { actions.play(listOf(item)) }, onLongClick = { actions.openMenu(item) })
                     else -> EntityLine(item, onClick = { actions.open(item) })
@@ -548,7 +555,13 @@ private fun Results(query: String, filter: String?, onFilter: (String?) -> Unit)
                                         asking = true
                                         scope.launch {
                                             (source.searchSongs(query, token) as? app.aether.core.model.Outcome.Ok)?.value?.let { page ->
-                                                further = further + page.items.filter { it.kind == MediaKind.SONG }
+                                                val context = SearchRanking.SearchContext.fromEntities(items, query)
+                                                val rankedPage = SearchRanking.rankSongs(
+                                                    query = query,
+                                                    tracks = page.items.filter { it.kind == MediaKind.SONG },
+                                                    context = context,
+                                                )
+                                                further = further + rankedPage
                                                 next = page.next
                                             }
                                             asking = false

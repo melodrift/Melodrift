@@ -436,6 +436,7 @@ internal object YouTubeMusicParser {
         val thumbs = thumbnails(r.at("thumbnail", "musicThumbnailRenderer", "thumbnail", "thumbnails"))
         val endpoint = titleRun.at("navigationEndpoint") ?: r.at("onTap")
         endpoint.at("watchEndpoint", "videoId").str?.let { videoId ->
+            val watch = endpoint.at("watchEndpoint")
             val (artists, album) = songPages(r, detail, label)
             return Song(
                 videoId = videoId,
@@ -445,8 +446,11 @@ internal object YouTubeMusicParser {
                 durationMs = detail.firstOrNull { DURATION.matches(it.runText().trim()) }?.runText()?.let(::parseDuration),
                 thumbnails = thumbs,
                 explicit = isExplicit(r),
-                kind = kindOf(endpoint.findFirst("musicVideoType").str, label, Hint.NONE),
+                kind = kindOf(endpoint.findFirst("musicVideoType").str ?: r.findFirst("musicVideoType").str, label, Hint.NONE),
                 subtitle = line(detail),
+                plays = playsIn(detail),
+                playlistId = watch.at("playlistId").str,
+                playParams = watch.at("params").str,
             )
         }
         val browse = endpoint.at("browseEndpoint") ?: return null
@@ -705,8 +709,14 @@ internal object YouTubeMusicParser {
     /** The detail line as the service writes it. */
     private fun line(runs: List<JsonObject>): String? = runs.joinToString("") { it.runText() }.trim().takeIf { it.isNotEmpty() }
 
+    private fun isPlayCount(text: String): Boolean {
+        val trimmed = text.trim()
+        return trimmed.endsWith(" plays", ignoreCase = true) || trimmed.endsWith(" views", ignoreCase = true)
+    }
+
     private fun playsIn(runs: List<JsonObject>): String? =
-        runs.map { it.runText().trim() }.firstOrNull { it.endsWith(" plays") || it.endsWith(" views") }
+        plainParts(runs, label = null).firstOrNull(::isPlayCount)
+            ?: runs.map { it.runText().trim() }.firstOrNull(::isPlayCount)
 
     /** The artists named in a detail line: linked artist runs, else the plain words before the album. */
     private fun artistsIn(runs: List<JsonObject>, label: String?): List<Ref> {
@@ -778,7 +788,7 @@ internal object YouTubeMusicParser {
     }
 
     private fun isNotAName(text: String) =
-        DURATION.matches(text) || YEAR.matches(text) || text.endsWith(" views") || text.endsWith(" plays")
+        DURATION.matches(text) || YEAR.matches(text) || isPlayCount(text)
 
     /** "A & B", "A, B", "A x B", "A feat. B": a line naming more than one artist. */
     private fun namesSeveral(text: String) = SEVERAL.containsMatchIn(text)

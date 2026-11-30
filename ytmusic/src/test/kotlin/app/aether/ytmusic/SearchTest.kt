@@ -85,6 +85,19 @@ class SearchTest {
         val liar = songs.first { it.title == "Boy's a liar Pt. 2" }
         assertEquals(listOf("PinkPantheress", "Ice Spice"), liar.artists.map { it.name })
         assertEquals(132_000L, liar.durationMs)
+        assertEquals("519M plays", liar.plays)
         assertNotNull(liar.album)
+    }
+
+    @Test
+    fun `espresso mixed and songs fixtures preserve play counts and explicitness`() {
+        val mixed = YouTubeMusicParser.search(fixture("search_mixed_espresso")).items
+        val songs = YouTubeMusicParser.search(fixture("search_songs_espresso")).items.filterIsInstance<Song>()
+        val cardSong = mixed.first() as Song
+        val firstSong = songs.first()
+        assertEquals("Espresso", cardSong.title)
+        assertEquals(cardSong.videoId, firstSong.videoId)
+        assertEquals("1.6B plays", firstSong.plays)
+        assertTrue(firstSong.explicit)
     }
 }
