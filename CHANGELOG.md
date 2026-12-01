@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.5] - 2026-12-01
+
+### Added
+- **Keep screen on** (`KeepScreenOnEffect`, `KeepScreenCoordinator`, `Settings.keepScreenOn`): keeps the display awake while playback is active on **Now Playing** or the **Lyrics** page, configurable via **Settings → Now Playing → Keep screen on** (on by default).
+
 ## [3.14.4] - 2026-12-01
 
 ### Changed
