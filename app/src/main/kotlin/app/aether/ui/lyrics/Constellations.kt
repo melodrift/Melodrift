@@ -116,6 +116,10 @@ fun LyricsStage(track: Track, pane: DragState, following: androidx.compose.runti
     val words = rememberWords(track)
     val position = container.playback.position.collectAsStateWithLifecycle()
     val playback by container.playback.state.collectAsStateWithLifecycle()
+    val keepScreenOn by container.settings.keepScreenOn.collectAsStateWithLifecycle()
+    app.aether.ui.common.KeepScreenOnEffect(
+        app.aether.ui.common.shouldKeepScreenOn(keepScreenOn, pane.visible, playback.status),
+    )
     val style by container.settings.lyricsStyle.collectAsStateWithLifecycle()
     val romanise by container.settings.romanise.collectAsStateWithLifecycle()
     val latinFirst by container.settings.latinFirst.collectAsStateWithLifecycle()

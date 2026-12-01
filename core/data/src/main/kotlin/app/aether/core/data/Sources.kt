@@ -395,6 +395,11 @@ class Settings(context: Context) {
     val fullScreen: StateFlow<Boolean> = _fullScreen.asStateFlow()
     fun setFullScreen(on: Boolean) = set(FULL_SCREEN, on, _fullScreen)
 
+    private val _keepScreenOn = flag(KEEP_SCREEN_ON, true)
+    /** Keep the screen awake while playback is active on Now Playing or the lyrics page. */
+    val keepScreenOn: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
+    fun setKeepScreenOn(on: Boolean) = set(KEEP_SCREEN_ON, on, _keepScreenOn)
+
     private val _automix = flag("automix", true)
     val automix: StateFlow<Boolean> = _automix.asStateFlow()
     fun setAutomix(on: Boolean) = set("automix", on, _automix)
@@ -537,5 +542,6 @@ class Settings(context: Context) {
         const val PRIORITIZE_SPOTIFY_CANVAS = "prioritize_spotify_canvas"
         const val SONG_ORDERS = "song_orders"
         const val FULL_SCREEN = "full_screen"
+        const val KEEP_SCREEN_ON = "keep_screen_on"
     }
 }

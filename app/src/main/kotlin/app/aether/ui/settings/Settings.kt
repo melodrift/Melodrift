@@ -112,6 +112,7 @@ fun SettingsScreen() {
     val replayGain by settings.replayGain.collectAsStateWithLifecycle()
     val bitPerfect by settings.bitPerfect.collectAsStateWithLifecycle()
     val fullScreen by settings.fullScreen.collectAsStateWithLifecycle()
+    val keepScreenOn by settings.keepScreenOn.collectAsStateWithLifecycle()
     val songVideo by settings.songVideo.collectAsStateWithLifecycle()
     val spotifyCanvas by settings.spotifyCanvas.collectAsStateWithLifecycle()
     val prioritizeSpotifyCanvas by settings.prioritizeSpotifyCanvas.collectAsStateWithLifecycle()
@@ -423,6 +424,11 @@ fun SettingsScreen() {
                         prioritizeSpotifyCanvas,
                     ) { settings.setPrioritizeSpotifyCanvas(!prioritizeSpotifyCanvas) }
                 }
+                Toggle(
+                    "Keep screen on",
+                    "Keep the phone's display awake while music is playing on Now Playing or the lyrics page.",
+                    keepScreenOn,
+                ) { settings.setKeepScreenOn(!keepScreenOn) }
                 Choice(
                     title = "The cover",
                     detail = "How the print is shown on Now Playing. A song that has a music video plays it in the cover's place when you press the video key there.",

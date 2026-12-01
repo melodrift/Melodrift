@@ -103,9 +103,11 @@ import app.aether.core.model.RepeatMode
 import app.aether.core.model.Track
 import app.aether.ui.LocalActions
 import app.aether.ui.Route
+import app.aether.ui.common.KeepScreenOnEffect
 import app.aether.ui.common.Load
 import app.aether.ui.common.LocalContainer
 import app.aether.ui.common.rememberLoad
+import app.aether.ui.common.shouldKeepScreenOn
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.foundation.layout.RowScope
@@ -217,6 +219,8 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     val djSheet = actions.djDesk
     val cast by CastController.state.collectAsStateWithLifecycle()
     val lyricsPane = rememberDragState(give = Pull.Give, flick = Pull.Flick)
+    val keepScreenOn by container.settings.keepScreenOn.collectAsStateWithLifecycle()
+    KeepScreenOnEffect(shouldKeepScreenOn(keepScreenOn, shown || lyricsPane.visible, state.status))
     val songVideo by container.settings.songVideo.collectAsStateWithLifecycle()
     val films = remember { mutableStateListOf(FilmSlot(track)) }
     // One key, kept: on, a song has its cover and then the cover's film, and a music video plays as
