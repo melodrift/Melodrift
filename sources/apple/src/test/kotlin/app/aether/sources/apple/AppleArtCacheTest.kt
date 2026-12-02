@@ -3,14 +3,17 @@ package app.aether.sources.apple
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.File
+import java.net.URLDecoder
 import kotlin.io.path.createTempDirectory
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AppleArtCacheTest {
 
-    private fun fakeGenreJson(genre: String) =
-        """{"results":[{"artistName":"Artist","primaryGenreName":"$genre"}]}"""
+    private fun fakeGenreJson(url: String, genre: String): String {
+        val term = URLDecoder.decode(url.substringAfter("term=").substringBefore("&"), "UTF-8")
+        return """{"results":[{"artistName":"$term","primaryGenreName":"$genre"}]}"""
+    }
 
     @Test
     fun `disk cache evicts oldest entries past limit and clearCache removes everything`() = runTest {
@@ -18,9 +21,9 @@ class AppleArtCacheTest {
         try {
             var calls = 0
             val art = AppleArt(
-                http = ArtHttp {
+                http = ArtHttp { url ->
                     calls++
-                    fakeGenreJson("Electronic")
+                    fakeGenreJson(url, "Electronic")
                 },
                 cacheDir = dir,
                 maxDiskEntries = 2,
@@ -58,7 +61,7 @@ class AppleArtCacheTest {
                 setLastModified(1_000L)
             }
             val art = AppleArt(
-                http = ArtHttp { fakeGenreJson("Ambient") },
+                http = ArtHttp { url -> fakeGenreJson(url, "Ambient") },
                 cacheDir = dir,
                 maxDiskEntries = 10,
             )
