@@ -121,7 +121,6 @@ import app.aether.core.model.Podcast
 import app.aether.core.model.Track
 import app.aether.ui.common.LocalContainer
 import app.aether.ui.common.PageCornerMenu
-import app.aether.ui.dj.ManualDjConsole
 import app.aether.ui.menu.TrackMenu
 import app.aether.update.UpdateSheet
 import app.aether.ui.player.MiniPlayer
@@ -182,7 +181,6 @@ class Actions(
     val nav: Navigator,
     val player: DragState,
     private val menu: DragState,
-    val djDesk: DragState,
     val flight: FolderFlight,
     val keep: KeepFlight,
     val card: CardExport,
@@ -207,15 +205,6 @@ class Actions(
         openFolderPage(nav, flight, preview, route, pose, slot, slotWidth) { go(it) }
 
     fun openNowPlaying() = player.show()
-
-    /** Opens the full-screen Dual-Deck Manual DJ Booth cleanly from Now Playing, Settings, or any track menu. */
-    fun openDjDesk(deckBTrack: Track? = null) {
-        choices.close()
-        if (menu.visible) menu.hide()
-        if (playback.state.value.current != null && !player.visible) player.show()
-        playback.dj.open(deckBTrack)
-        djDesk.show()
-    }
 
     /**
      * Goes to [route] from anywhere. Asked from Now Playing or a menu, they step aside first: the
@@ -291,7 +280,6 @@ fun Shell() {
     // Now Playing grows out of the mini player on Apple's spring: a slight cushion opening, none closing.
     val player = rememberDragState(give = Pull.Give, flick = Pull.Flick, open = PlayerOpens, close = PlayerCloses)
     val menu = rememberDragState()
-    val djDesk = rememberDragState(give = Pull.Give, flick = Pull.Flick)
     val keeps = rememberDragState()
     var keepsInPlayer by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Track?>(null) }
@@ -310,7 +298,7 @@ fun Shell() {
         keepsInPlayer = player.value > 0.5f
         keeps.show()
     }
-    val actions = remember { Actions(container, nav, player, menu, djDesk, FolderFlight(), keep, card) { t -> menuFor = t; menuInPlayer = player.value > 0.5f; menu.show() } }
+    val actions = remember { Actions(container, nav, player, menu, FolderFlight(), keep, card) { t -> menuFor = t; menuInPlayer = player.value > 0.5f; menu.show() } }
     val playback by container.playback.state.collectAsStateWithLifecycle()
     val reduce = LocalReduceMotion.current
     val density = LocalDensity.current
@@ -369,26 +357,11 @@ fun Shell() {
     // Every new page starts with the dock open.
     LaunchedEffect(nav.current) { dock.unfold() }
 
-    // Ensure dragging DJ Desk shut past ShownFrom always releases dual-deck DSP & standby player cleanly.
-    var djWasVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(djDesk.visible) {
-        if (djDesk.visible) {
-            djWasVisible = true
-        } else if (djWasVisible) {
-            djWasVisible = false
-            container.playback.dj.close()
-        }
-    }
-
-    BackHandler(enabled = update.visible || keeps.visible || menu.visible || djDesk.visible || player.visible || nav.canGoBack) {
+    BackHandler(enabled = update.visible || keeps.visible || menu.visible || player.visible || nav.canGoBack) {
         when {
             update.visible -> update.hide()
             keeps.visible -> keeps.hide()
             menu.visible -> menu.hide()
-            djDesk.visible -> {
-                container.playback.dj.close()
-                djDesk.hide()
-            }
             player.visible -> player.hide()
             else -> nav.back()
         }
@@ -400,7 +373,6 @@ fun Shell() {
             val screenWidth = with(density) { maxWidth.toPx() }
             SideEffect {
                 player.travelPx = screen
-                djDesk.travelPx = screen
             }
             // Under a Now Playing that covers the whole screen, the room isn't drawn at all (Android
             // draws what's hidden unless told not to): its pages and its glass cost nothing while the
@@ -452,7 +424,7 @@ fun Shell() {
                     ) {
                         // What moves by itself on a page rests while anything is over it: the blur under
                         // Now Playing and the frost under a sheet are made from a page that holds still.
-                        Pages(nav, actions.flight, dock.watcher, paused = { player.visible || djDesk.visible || menu.visible || keeps.visible || update.visible })
+                        Pages(nav, actions.flight, dock.watcher, paused = { player.visible || menu.visible || keeps.visible || update.visible })
                     }
                 },
                 overlay = {
@@ -581,22 +553,6 @@ fun Shell() {
                     }
                     if (!menuInPlayer || !player.visible) menuSheet()
                     if (!keepsInPlayer || !player.visible) keepsSheet()
-                    // Full-screen Pro Dual-Deck Manual DJ Booth, accessible whether or not a song is playing.
-                    if (djDesk.visible) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { translationY = (1f - djDesk.value.coerceIn(0f, 1f)) * screen },
-                        ) {
-                            ManualDjConsole(
-                                onClose = {
-                                    container.playback.dj.close()
-                                    djDesk.hide()
-                                },
-                                headerDragModifier = Modifier.dragsOpen(djDesk),
-                            )
-                        }
-                    }
                     // Pulled away, an offer comes back another day; a download carries on behind it.
                     DragSheet(update, height = 560.dp, onClosed = { if (container.updates.shown.value) container.updates.dismiss() }) {
                         UpdateSheet(container.updates)

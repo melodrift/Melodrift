@@ -45,9 +45,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import app.aether.sources.youtube.YouTubeSource
 import app.aether.sources.youtube.YouTubeStreamResolver
 import app.aether.ui.common.Catalog
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
-import app.aether.ui.dj.DjFirebaseController
 import app.aether.ytmusic.YouTubeMusic
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -256,21 +253,9 @@ class Container(app: Application) {
         }
     }
 
-    /** Remote DJ control over Firebase (docs/firebase-dj.md). Off without config. */
-    private val firebaseLiked = library.liked.stateIn(scope, SharingStarted.Eagerly, emptyList())
-    val firebaseDj = DjFirebaseController(
-        app, scope, playback.dj,
-        tracks = {
-            (playback.state.value.queue + firebaseLiked.value +
-                (local.songs.value.orEmpty().map { it.track })).distinctBy { it.id }.take(100)
-        },
-        setAutomix = settings::setAutomix,
-    )
-
     init {
         // The listener's own sources, reconnected by their addresses, and again until each answers.
         reconnectAddons()
-        firebaseDj.start()
         scope.launch { online.now.collect { up -> if (up) reconnectAddons() } }
         scope.launch {
             while (true) {
@@ -459,10 +444,6 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
     override val equaliser: StateFlow<EqProfile?> get() = container.equaliser.shaping
     override val automix: StateFlow<Boolean> get() = container.settings.automix
     override val crossfadeSeconds: StateFlow<Int> get() = container.settings.crossfade
-    override val djCrossfaderCurve: StateFlow<Int> get() = container.settings.djCrossfaderCurve
-    override val djAutoCue: StateFlow<Boolean> get() = container.settings.djAutoCue
-    override val djHeadroomTrim: StateFlow<Boolean> get() = container.settings.djHeadroomTrim
-    override val djBlendBars: StateFlow<Int> get() = container.settings.djBlendBars
     override val replayGain: StateFlow<Int> get() = container.settings.replayGain
     override val volumeLevel: StateFlow<Int> get() = container.settings.volumeLevel
     override val bitPerfect: StateFlow<Boolean> get() = container.settings.bitPerfect

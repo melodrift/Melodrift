@@ -433,34 +433,7 @@ class Settings(context: Context) {
      */
     val bitPerfect: StateFlow<Boolean> = _bitPerfect.asStateFlow()
     fun setBitPerfect(on: Boolean) = set(BIT_PERFECT, on, _bitPerfect)
-
-    private val _djCrossfaderCurve = MutableStateFlow(prefs.getInt(DJ_CROSSFADER_CURVE, 0).coerceIn(0, 2))
-    /** Manual DJ console crossfader curve: 0 Smooth (equal power), 1 Blend (linear), 2 Cut (fast scratch). */
-    val djCrossfaderCurve: StateFlow<Int> = _djCrossfaderCurve.asStateFlow()
-    fun setDjCrossfaderCurve(curve: Int) {
-        val clamped = curve.coerceIn(0, 2)
-        prefs.edit().putInt(DJ_CROSSFADER_CURVE, clamped).apply()
-        _djCrossfaderCurve.value = clamped
-    }
-
-    private val _djAutoCue = flag(DJ_AUTO_CUE, true)
-    /** Cue newly loaded Deck B tracks to their first analyzed downbeat / audible onset. */
-    val djAutoCue: StateFlow<Boolean> = _djAutoCue.asStateFlow()
-    fun setDjAutoCue(on: Boolean) = set(DJ_AUTO_CUE, on, _djAutoCue)
-
-    private val _djHeadroomTrim = flag(DJ_HEADROOM_TRIM, true)
-    /** Peak-safe headroom attenuation while blending two active DJ decks near center crossfader. */
-    val djHeadroomTrim: StateFlow<Boolean> = _djHeadroomTrim.asStateFlow()
-    fun setDjHeadroomTrim(on: Boolean) = set(DJ_HEADROOM_TRIM, on, _djHeadroomTrim)
-
-    private val _djBlendBars = MutableStateFlow(prefs.getInt(DJ_BLEND_BARS, 8).let { if (it in listOf(4, 8, 16)) it else 8 })
-    /** Default phrase bar span (4, 8, or 16 bars) used by manual Auto-Blend assist in the DJ deck. */
-    val djBlendBars: StateFlow<Int> = _djBlendBars.asStateFlow()
-    fun setDjBlendBars(bars: Int) {
-        val valid = if (bars in listOf(4, 8, 16)) bars else 8
-        prefs.edit().putInt(DJ_BLEND_BARS, valid).apply()
-        _djBlendBars.value = valid
-    }
+}
 
     private val _spotifyCanvas = flag(SPOTIFY_CANVAS, true)
     /** Whether Spotify's looping Canvas cover videos may be fetched when signed in to Spotify. */
@@ -541,10 +514,6 @@ class Settings(context: Context) {
         const val KEPT_COLLECTIONS = "kept_collections"
         const val CHARTS_COUNTRY = "charts_country"
         const val CROSSFADE = "crossfade"
-        const val DJ_CROSSFADER_CURVE = "dj_crossfader_curve"
-        const val DJ_AUTO_CUE = "dj_auto_cue"
-        const val DJ_HEADROOM_TRIM = "dj_headroom_trim"
-        const val DJ_BLEND_BARS = "dj_blend_bars"
         const val REPLAY_GAIN = "replay_gain"
         const val VOLUME_LEVEL = "volume_level"
         const val BIT_PERFECT = "bit_perfect"

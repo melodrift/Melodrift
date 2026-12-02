@@ -15,19 +15,6 @@ val signing = Properties().apply {
 fun secret(key: String, env: String): String? = signing.getProperty(key) ?: System.getenv(env)
 val releaseStore = secret("storeFile", "AETHER_KEYSTORE_FILE")
 
-// Firebase remote DJ control (docs/firebase-dj.md): values live outside git, in
-// firebase.properties (ignored) or FIREBASE_* environment variables, exactly like the
-// release keystore above. Without them the Firebase fields below are empty strings
-// and the DJ listener stays off, so CI builds without any Firebase config.
-val firebaseProps = Properties().apply {
-    rootProject.file("firebase.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
-}
-fun firebaseSecret(key: String, env: String): String? =
-    firebaseProps.getProperty(key)?.takeIf { it.isNotBlank() } ?: System.getenv(env)
-fun firebaseLiteral(key: String, env: String): String = "\"" +
-    (firebaseSecret(key, env) ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
-        .replace("\n", "\\n").replace("\r", "\\r") + "\""
-
 // A release build installed beside the phone's own: -Paether.applicationIdSuffix=.rc. Testing one
 // then needs no uninstall, which would wipe the listener's data.
 val sideBySide = providers.gradleProperty("aether.applicationIdSuffix").orNull
@@ -42,11 +29,6 @@ android {
         // major * 1,000,000 + minor * 1,000 + patch, so it only ever rises.
         versionCode = 3_014_006
         versionName = "3.14.6"
-        // Firebase config, when supplied (see firebaseSecret above). Empty = Firebase DJ off.
-        buildConfigField("String", "FIREBASE_API_KEY", firebaseLiteral("apiKey", "FIREBASE_API_KEY"))
-        buildConfigField("String", "FIREBASE_APP_ID", firebaseLiteral("appId", "FIREBASE_APP_ID"))
-        buildConfigField("String", "FIREBASE_DATABASE_URL", firebaseLiteral("databaseUrl", "FIREBASE_DATABASE_URL"))
-        buildConfigField("String", "FIREBASE_PROJECT_ID", firebaseLiteral("projectId", "FIREBASE_PROJECT_ID"))
         // The TV's receiver: AETHER's own (site/cast/, once registered with Google Cast and its id
         // given here as -Paether.castReceiverId=XXXXXXXX or in gradle.properties), or Google's standard
         // one, which plays the music on its own plain screen. docs/cast.md says how.
@@ -125,11 +107,6 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
-    // Firebase remote DJ control (docs/firebase-dj.md): Realtime Database command
-    // channel + anonymous auth for the locked database rules. Inactive without config.
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.database.ktx)
-    implementation(libs.firebase.auth.ktx)
 
     // The releases GitHub lists, for AETHER's own updates.
     implementation(libs.kotlinx.serialization.json)

@@ -16,7 +16,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.aether.automix.*
 import app.aether.core.model.MediaKind
 import app.aether.player.automix.*
-import app.aether.player.dj.ManualDjBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -848,36 +847,6 @@ class AutomixController(
      * its way down as the new one starts, and the listener's own seek lands on a
      * player this class has finished with.
      */
-    /** Parks any pending or active automatic blend when manual dual-deck DJ control takes over. */
-    fun parkForExternalMixer() {
-        clearForcedMixPlan()
-        loopBuildJob?.cancel()
-        loopAlignJob?.cancel()
-        loopSession?.let {
-            it.outPort.disarm()
-            it.inPort.disarm()
-            closeLater(it.renderer)
-        }
-        loopSession = null
-        endEase(clickless = false)
-        releaseHold()
-        phase = Phase.IDLE
-        outgoing = null
-        incoming = null
-        handedOff = false
-        outgoingAnalysis = TrackAnalysis()
-        incomingAnalysis = TrackAnalysis()
-        entryGainMatch = 1f
-        AutomixState.smartMixInProgress.value = false
-        AutomixState.publishIncoming(null)
-        AutomixState.smartMixBlend.value = null
-        clearMixView()
-        AutomixState.smartMixPreview.value = null
-        filters.open()
-        filters.parkEchoes()
-        onBlendHeadroom(1f)
-    }
-
     fun onSkipRequested() {
         if (phase != Phase.IDLE) bail()
     }
@@ -885,7 +854,6 @@ class AutomixController(
     // ---- Ticker -------------------------------------------------------------
 
     private fun tick() {
-        if (ManualDjBus.isEngaged) return
         val curActive = active()
         if (listeningTo !== curActive) listenTo(curActive)
         // A pause has to take the other player with it, or one half of the blend

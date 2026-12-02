@@ -216,7 +216,6 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     val queueSheet = rememberDragState()
     // Where the music plays: this phone, or a TV on its Wi-Fi (the cast key, beside the video's).
     val castSheet = rememberDragState()
-    val djSheet = actions.djDesk
     val cast by CastController.state.collectAsStateWithLifecycle()
     val lyricsPane = rememberDragState(give = Pull.Give, flick = Pull.Flick)
     val keepScreenOn by container.settings.keepScreenOn.collectAsStateWithLifecycle()
@@ -256,7 +255,6 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
             lyricsPane.dismiss()
             queueSheet.dismiss()
             castSheet.dismiss()
-            if (djSheet.target == 0f) djSheet.dismiss()
         }
     }
     val insets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
@@ -281,7 +279,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
         val lyricsUp by remember { derivedStateOf { lyricsPane.value >= 0.999f } }
         // While it's being pulled too: the print's grain would have all its glass drawn again under the finger.
         val moving by remember { derivedStateOf { player.value < 0.999f } }
-        val still = queueSheet.visible || castSheet.visible || djSheet.visible || lyricsPane.visible || menu != null || scrubbing || moving
+        val still = queueSheet.visible || castSheet.visible || lyricsPane.visible || menu != null || scrubbing || moving
         val hidden = { lyricsPane.value >= 0.999f && !lyricsPane.holding }
         // Growing out of the mini player ([window]): the window opens and shows what's in it, everything
         // standing where it stands at rest ([Growth]). Read while drawing, so nothing is composed again.
@@ -355,7 +353,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     key(slot) {
                         MusicVideo(
                             slot,
-                            playing = state.isPlaying && !lyricsUp && !queueSheet.visible && !djSheet.visible && shown && !morph.carrying,
+                            playing = state.isPlaying && !lyricsUp && !queueSheet.visible && shown && !morph.carrying,
                             allowed = shown,
                             onGone = { videos.remove(slot) },
                             onFailed = { actions.keep.note("This video won't play here, so its cover stays") },
@@ -458,14 +456,6 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     val on = cast.connectedName
                     if (on != null) Txt("On $on", Type.Meta, color = Ink.Grey, maxLines = 1)
                     else if (state.queue.size > 1) Txt("${state.index + 1} of ${state.queue.size}", Type.Meta, color = Ink.Grey)
-                }
-                Box(Modifier.at(stage.djBadge).bloom(window, player), contentAlignment = Alignment.Center) {
-                    GlassPill(
-                        text = "DJ Desk",
-                        icon = Glyph.Discover,
-                        small = true,
-                        onClick = { actions.openDjDesk() },
-                    )
                 }
                 Song(
                     track = track,
@@ -598,7 +588,6 @@ private class Stage(w: Dp, h: Dp, top: Dp, bottom: Dp) {
 
     /** Centred between the keys either side: as far in on the left as the two keys reach on the right. */
     val heading = Spot(edge + 108.dp, top + 2.dp, w - (edge + 108.dp) * 2, 52.dp)
-    val djBadge = Spot(edge + 24.dp, close.y + close.h + 10.dp, w - (edge + 24.dp) * 2, 30.dp)
     val grabber = Spot(w / 2 - 36.dp, top + 2.dp, 72.dp, 16.dp)
     private val radius = minOf((w - edge * 2) / 2, h * 0.2f)
     val dial = Spot(w / 2 - radius - 14.dp, h - bottom - radius - 20.dp, (radius + 14.dp) * 2, radius + 20.dp)
@@ -636,7 +625,7 @@ private class Stage(w: Dp, h: Dp, top: Dp, bottom: Dp) {
     val cover: Spot
 
     init {
-        val areaTop = djBadge.y + djBadge.h + 10.dp
+        val areaTop = maxOf(close.y + close.h, heading.y + heading.h) + 12.dp
         val areaH = (song.y - 8.dp - areaTop).coerceAtLeast(120.dp)
         val pw = minOf(w - 60.dp, areaH * 0.8f)
         val ph = pw * 1.25f

@@ -72,9 +72,6 @@ class PlaybackConnection(private val context: Context, private val scope: Corout
     /** Reads cached on-device beat/key/vocal analysis for a queued song if already measured. */
     fun cachedAnalysis(trackId: String): app.aether.automix.TrackAnalysis? = AutomixState.cachedAnalysis(trackId)
 
-    /** Dual-deck Manual DJ console control surface and real-time mixer/telemetry state. */
-    val dj: app.aether.player.dj.DjControls = app.aether.player.dj.DjControls()
-
     /** Where the music is this instant, for what's drawn frame by frame ([position] moves four times a second). */
     fun positionNow(): Long = controller?.currentPosition?.coerceAtLeast(0) ?: _position.value
 

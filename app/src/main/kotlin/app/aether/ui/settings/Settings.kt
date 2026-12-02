@@ -124,10 +124,6 @@ fun SettingsScreen() {
     val coverLight by settings.coverLight.collectAsStateWithLifecycle()
     val sourcesOff by settings.lyricsSourcesOff.collectAsStateWithLifecycle()
     val eqShaping by container.equaliser.shaping.collectAsStateWithLifecycle()
-    val djCrossfaderCurve by settings.djCrossfaderCurve.collectAsStateWithLifecycle()
-    val djBlendBars by settings.djBlendBars.collectAsStateWithLifecycle()
-    val djAutoCue by settings.djAutoCue.collectAsStateWithLifecycle()
-    val djHeadroomTrim by settings.djHeadroomTrim.collectAsStateWithLifecycle()
     val updatesAutomatic by container.updates.automatic.collectAsStateWithLifecycle()
     val phoneFolders by container.local.folders.collectAsStateWithLifecycle()
     val phoneChoice by container.local.selection.collectAsStateWithLifecycle()
@@ -272,7 +268,7 @@ fun SettingsScreen() {
         item {
             Section("IV", "Sound") {
                 Toggle("Data saver", "Lower-bitrate streams for metered networks. Off plays the best the source has.", efficient) { settings.setEfficient(!efficient) }
-                Toggle("Automix", "Automatically plan beat-aware transitions through the queue. Pauses while the DJ Desk is open; bit-perfect output is left untouched.", automix) { settings.setAutomix(!automix) }
+                Toggle("Automix", "Automatically plan beat-aware transitions through the queue. Bit-perfect output is left untouched.", automix) { settings.setAutomix(!automix) }
                 Choice(
                     title = "Crossfade",
                     detail = "The end of one song and the start of the next play together for this many seconds, one going down as the other comes up. Never between an album's songs that run into each other, nor while a DAC plays bit-perfect.",
@@ -308,39 +304,6 @@ fun SettingsScreen() {
                     )
                     Spacer(Modifier.width(18.dp))
                     GlassPill("Open", small = true, trailingIcon = Glyph.Forward, onClick = { actions.nav.open(Route.Equaliser) })
-                }
-                Choice(
-                    title = "Manual DJ crossfader",
-                    detail = "How the DJ Desk crossfader shapes Deck A and Deck B volume: Smooth blends at constant power, Blend fades linearly, and Cut holds full level until the rail ends.",
-                    options = listOf("Smooth", "Blend", "Cut"),
-                    selected = djCrossfaderCurve.coerceIn(0, 2),
-                    onSelect = { settings.setDjCrossfaderCurve(it) },
-                )
-                Choice(
-                    title = "DJ blend bars",
-                    detail = "Phrase bar count spanned when triggering manual Auto-Blend assist inside DJ Desk.",
-                    options = listOf("4 bars", "8 bars", "16 bars"),
-                    selected = listOf(4, 8, 16).indexOf(djBlendBars).coerceAtLeast(1),
-                    onSelect = { settings.setDjBlendBars(listOf(4, 8, 16)[it]) },
-                )
-                Toggle(
-                    "Auto-cue Deck B",
-                    "Skip silence and cue newly loaded DJ tracks to their first analyzed downbeat or onset.",
-                    djAutoCue,
-                ) { settings.setDjAutoCue(!djAutoCue) }
-                Toggle(
-                    "DJ headroom trim",
-                    "Trim summed peaks gently when mixing both decks near full volume across center.",
-                    djHeadroomTrim,
-                ) { settings.setDjHeadroomTrim(!djHeadroomTrim) }
-                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Words(
-                        "DJ Desk",
-                        "Dual-deck manual DJ console with 3-band LR4 isolators, LPF/HPF filter, BPM echo, vinyl jog platters, hot cues, beat loops, and stacked waveforms.",
-                        Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(18.dp))
-                    GlassPill("Open", small = true, trailingIcon = Glyph.Forward, onClick = { actions.openDjDesk() })
                 }
                 Rule()
             }
