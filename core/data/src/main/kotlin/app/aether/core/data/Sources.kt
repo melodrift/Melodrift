@@ -433,7 +433,6 @@ class Settings(context: Context) {
      */
     val bitPerfect: StateFlow<Boolean> = _bitPerfect.asStateFlow()
     fun setBitPerfect(on: Boolean) = set(BIT_PERFECT, on, _bitPerfect)
-}
 
     private val _spotifyCanvas = flag(SPOTIFY_CANVAS, true)
     /** Whether Spotify's looping Canvas cover videos may be fetched when signed in to Spotify. */
