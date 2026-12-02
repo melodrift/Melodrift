@@ -1033,3 +1033,49 @@ float v=mix(b,s,silver);gl_FragColor=vec4(v*.985,v*.992,min(v*1.012,1.),1.);}`)
     document.fonts.ready.then(make)
   }
 }
+
+// Questions: spring-timed height expansion on native <details> accordions.
+{
+  const items = $$('.faq__item')
+  const springEase = 'cubic-bezier(.22, 1, .36, 1)'
+  for (const item of items) {
+    const summary = $('.faq__q', item)
+    if (!summary) continue
+    let anim = null
+    summary.addEventListener('click', (e) => {
+      if (reduce || typeof item.animate !== 'function') return
+      e.preventDefault()
+      if (anim) { anim.cancel(); anim = null }
+      if (!item.open || item.classList.contains('is-closing')) {
+        item.classList.remove('is-closing')
+        const start = item.offsetHeight
+        item.open = true
+        const end = item.offsetHeight
+        const current = item.animate(
+          [{ height: `${start}px` }, { height: `${end}px` }],
+          { duration: 420, easing: springEase }
+        )
+        anim = current
+        const done = () => { if (anim === current) anim = null }
+        current.onfinish = done
+        current.oncancel = done
+      } else {
+        item.classList.add('is-closing')
+        const start = item.offsetHeight
+        const end = summary.offsetHeight
+        const current = item.animate(
+          [{ height: `${start}px` }, { height: `${end}px` }],
+          { duration: 320, easing: 'ease' }
+        )
+        anim = current
+        current.onfinish = () => {
+          if (anim !== current) return
+          item.open = false
+          item.classList.remove('is-closing')
+          anim = null
+        }
+        current.oncancel = () => { if (anim === current) anim = null }
+      }
+    })
+  }
+}
