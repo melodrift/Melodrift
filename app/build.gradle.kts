@@ -40,8 +40,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // major * 1,000,000 + minor * 1,000 + patch, so it only ever rises.
-        versionCode = 3_014_005
-        versionName = "3.14.5"
+        versionCode = 3_014_006
+        versionName = "3.14.6"
         // Firebase config, when supplied (see firebaseSecret above). Empty = Firebase DJ off.
         buildConfigField("String", "FIREBASE_API_KEY", firebaseLiteral("apiKey", "FIREBASE_API_KEY"))
         buildConfigField("String", "FIREBASE_APP_ID", firebaseLiteral("appId", "FIREBASE_APP_ID"))

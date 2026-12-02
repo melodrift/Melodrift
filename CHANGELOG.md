@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.6] - 2026-12-02
+
+### Added
+- **Volume level** (`VolumeLevel`, `VolumeLevelProcessor`, `Settings.volumeLevel`): adds selectable **Quiet** (-6 dB), **Normal** (unity reference with bit-exact bypass), and **Loud** (+7.5 dB drive with stereo-linked soft-knee peak limiting below `0.985`) output presets inside `DspChain` and **Settings → IV · Sound**.
+
+### Changed
+- **Volume normalisation** (`ReplayGainProcessor.STANDARD_PREAMP_DB`): calibrated ReplayGain preamp to `+4 dB` (`-14 LUFS` streaming standard instead of `-18 LUFS`) in `PlaybackService`, raising normalized track playback volume cleanly while keeping peak safety intact.
+
 ## [3.14.5] - 2026-12-01
 
 ### Added
