@@ -48,7 +48,24 @@ fun interface ArtHttp {
  * There an album is believed when Apple has one of the same title by an artist of the same name, and
  * that also proves who the artist is, so the album can bring their lettering with it.
  */
-class AppleArt(private val http: ArtHttp, private val cacheDir: File? = null) : ArtistArtProvider, AlbumArtProvider {
+class AppleArt(
+    private val http: ArtHttp,
+    private val cacheDir: File? = null,
+    private val maxDiskEntries: Int = MaxDiskEntries,
+) : ArtistArtProvider, AlbumArtProvider {
+
+    private val diskLock = Any()
+
+    /** Drops cached artist/album/song/genre lookups from memory and disk. */
+    fun clearCache() {
+        synchronized(memory) { memory.clear() }
+        synchronized(albums) { albums.clear() }
+        synchronized(songs) { songs.clear() }
+        synchronized(genres) { genres.clear() }
+        synchronized(diskLock) {
+            cacheDir?.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.forEach { it.delete() }
+        }
+    }
 
     private class Answer(val art: ArtistArt?)
     private class AlbumAnswer(val art: AlbumArt?)
@@ -156,10 +173,10 @@ class AppleArt(private val http: ArtHttp, private val cacheDir: File? = null) : 
 
     private fun genreToDisk(key: String, answer: Genre) {
         val file = fileFor("genre:$key") ?: return
-        runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(buildJsonObject { put("at", System.currentTimeMillis()); answer.name?.let { put("genre", it) } }.toString())
-        }
+        writeDiskFile(
+            file,
+            buildJsonObject { put("at", System.currentTimeMillis()); answer.name?.let { put("genre", it) } }.toString(),
+        )
     }
 
     override fun cachedSongFilm(id: String): String? = synchronized(songs) { songs[id] }?.film
@@ -221,10 +238,10 @@ class AppleArt(private val http: ArtHttp, private val cacheDir: File? = null) : 
 
     private fun songToDisk(id: String, answer: SongAnswer) {
         val file = fileFor("song:$id") ?: return
-        runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(buildJsonObject { put("at", System.currentTimeMillis()); answer.film?.let { put("film", it) } }.toString())
-        }
+        writeDiskFile(
+            file,
+            buildJsonObject { put("at", System.currentTimeMillis()); answer.film?.let { put("film", it) } }.toString(),
+        )
     }
 
     override fun cachedAlbum(id: String): AlbumArt? = synchronized(albums) { albums[id] }?.art
@@ -375,24 +392,22 @@ class AppleArt(private val http: ArtHttp, private val cacheDir: File? = null) : 
 
     private fun toDisk(id: String, answer: Answer) {
         val file = fileFor(id) ?: return
-        runCatching {
-            file.parentFile?.mkdirs()
-            val art = answer.art
-            val size = art?.picture?.sizes?.firstOrNull()
-            file.writeText(
-                buildJsonObject {
-                    put("at", System.currentTimeMillis())
-                    if (art != null && size != null) {
-                        put("portrait", size.url)
-                        put("w", size.width)
-                        put("h", size.height)
-                        art.logo?.let { put("logo", it) }
-                        put("aspect", art.logoAspect)
-                        art.film?.let { put("film", it) }
-                    }
-                }.toString(),
-            )
-        }
+        val art = answer.art
+        val size = art?.picture?.sizes?.firstOrNull()
+        writeDiskFile(
+            file,
+            buildJsonObject {
+                put("at", System.currentTimeMillis())
+                if (art != null && size != null) {
+                    put("portrait", size.url)
+                    put("w", size.width)
+                    put("h", size.height)
+                    art.logo?.let { put("logo", it) }
+                    put("aspect", art.logoAspect)
+                    art.film?.let { put("film", it) }
+                }
+            }.toString(),
+        )
     }
 
     private fun albumFromDisk(id: String): AlbumAnswer? {
@@ -411,17 +426,45 @@ class AppleArt(private val http: ArtHttp, private val cacheDir: File? = null) : 
 
     private fun albumToDisk(id: String, answer: AlbumAnswer) {
         val file = fileFor("album:$id") ?: return
-        runCatching {
-            file.parentFile?.mkdirs()
-            val art = answer.art
-            file.writeText(
-                buildJsonObject {
-                    put("at", System.currentTimeMillis())
-                    art?.film?.let { put("film", it) }
-                    art?.logo?.let { put("logo", it) }
-                    art?.let { put("aspect", it.logoAspect) }
-                }.toString(),
-            )
+        val art = answer.art
+        writeDiskFile(
+            file,
+            buildJsonObject {
+                put("at", System.currentTimeMillis())
+                art?.film?.let { put("film", it) }
+                art?.logo?.let { put("logo", it) }
+                art?.let { put("aspect", it.logoAspect) }
+            }.toString(),
+        )
+    }
+
+    private fun writeDiskFile(file: File, payload: String) {
+        synchronized(diskLock) {
+            runCatching {
+                file.parentFile?.mkdirs()
+                file.writeText(payload)
+                pruneDiskLocked()
+            }
+        }
+    }
+
+    private fun pruneDiskLocked() {
+        val dir = cacheDir ?: return
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return
+        val expiredBefore = System.currentTimeMillis() - MonthMs
+        val surviving = ArrayList<File>(files.size)
+        for (f in files) {
+            if (f.lastModified() < expiredBefore) {
+                f.delete()
+            } else {
+                surviving.add(f)
+            }
+        }
+        val cap = maxDiskEntries.coerceAtLeast(1)
+        if (surviving.size <= cap) return
+        surviving.sortBy { it.lastModified() }
+        for (i in 0 until surviving.size - cap) {
+            surviving[i].delete()
         }
     }
 
@@ -439,6 +482,7 @@ class AppleArt(private val http: ArtHttp, private val cacheDir: File? = null) : 
         const val LogoPx = 1000
         const val WeekMs = 7L * 24 * 60 * 60 * 1000
         const val MonthMs = 30L * 24 * 60 * 60 * 1000
+        const val MaxDiskEntries = 300
 
         /** How many editions of an album are looked at for a film: each is a page of half a megabyte. */
         const val FilmEditions = 2

@@ -14,7 +14,7 @@ import java.io.File
  */
 @OptIn(UnstableApi::class)
 object FilmCache {
-    private const val MaxBytes = 400L * 1024 * 1024
+    private const val MaxBytes = 64L * 1024 * 1024
 
     @Volatile private var cache: SimpleCache? = null
 
@@ -24,5 +24,15 @@ object FilmCache {
             LeastRecentlyUsedCacheEvictor(MaxBytes),
             StandaloneDatabaseProvider(context.applicationContext),
         ).also { cache = it }
+    }
+
+    /** Evicts every cached short film cleanly through Media3's [SimpleCache]. */
+    fun clear(context: Context) {
+        val dir = File(context.applicationContext.cacheDir, "films")
+        if (cache == null && !dir.exists()) return
+        val active = of(context)
+        active.keys.toList().forEach { key ->
+            runCatching { active.removeResource(key) }
+        }
     }
 }

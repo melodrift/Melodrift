@@ -103,7 +103,16 @@ class Library(private val db: AetherDatabase, private val now: () -> Long = Syst
 
     fun recent(limit: Int = 30): Flow<List<Track>> = dao.recent(limit).map { rows -> rows.mapNotNull(::trackFromJson) }
     fun history(limit: Int = 300): Flow<List<Played>> = dao.history(limit).map { rows -> rows.mapNotNull { r -> trackFromJson(r.json)?.let { Played(r.playedAt, it) } } }.flowOn(Dispatchers.Default)
-    suspend fun clearHistory() = dao.clearHistory()
+    suspend fun clearHistory() = db.withWriteTransaction {
+        dao.clearHistory()
+        dao.pruneOrphanTracks()
+    }
+
+    /** Bounds play history and removes track metadata no longer kept, playlist-linked, or liked. */
+    suspend fun optimizeStorage(keepHistory: Int = 1_000) = db.withWriteTransaction {
+        dao.trimHistory(keepHistory)
+        dao.pruneOrphanTracks()
+    }
 
     override suspend fun played(track: Track) {
         remember(listOf(track))

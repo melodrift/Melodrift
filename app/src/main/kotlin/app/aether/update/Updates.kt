@@ -137,7 +137,10 @@ class UpdateCenter internal constructor(
             } catch (e: Exception) {
                 null
             } ?: return@launch
-            if (release.version <= current || release.tag == store.ignoredTag || now() < store.remindAfter) return@launch
+            if (release.version <= current || release.tag == store.ignoredTag || now() < store.remindAfter) {
+                if (release.version <= current) clearDownloadsLocked()
+                return@launch
+            }
             offer(release)
         }
     }
@@ -164,6 +167,7 @@ class UpdateCenter internal constructor(
             }
             val mine = pretend?.let(Version::of) ?: current
             if (release == null || release.version <= mine) {
+                clearDownloadsLocked()
                 _state.value = UpdateState.UpToDate(current)
             } else {
                 offer(release)
@@ -289,6 +293,17 @@ class UpdateCenter internal constructor(
             }
             else -> close()
         }
+    }
+
+    /** Deletes cached installer APKs when no update download or verification is running. */
+    fun clearDownloadsIfIdle() {
+        val active = _state.value
+        if (active is UpdateState.Downloading || active is UpdateState.Verifying || active is UpdateState.Installing) return
+        clearDownloadsLocked()
+    }
+
+    private fun clearDownloadsLocked() {
+        downloads.listFiles()?.forEach { it.delete() }
     }
 
     /** "Stop" while downloading. */

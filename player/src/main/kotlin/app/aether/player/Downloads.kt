@@ -61,6 +61,9 @@ internal object AudioStore {
      * Automix's own audio cache: songs fetched whole for its analysis, the least recently used going
      * first past [AUTOMIX_CACHE_BYTES]. Apart from the keep, which is never evicted.
      */
+    fun hasAutomixCache(context: Context): Boolean =
+        automix != null || File(context.applicationContext.cacheDir, "automix-audio").exists()
+
     fun automixCache(context: Context): SimpleCache = automix ?: synchronized(this) {
         automix ?: SimpleCache(
             File(context.applicationContext.cacheDir, "automix-audio"),
@@ -69,7 +72,7 @@ internal object AudioStore {
         ).also { automix = it }
     }
 
-    private const val AUTOMIX_CACHE_BYTES = 256L * 1024 * 1024
+    private const val AUTOMIX_CACHE_BYTES = 64L * 1024 * 1024
 
     /** Whether the whole of [id]'s audio is kept in the store (a song kept before kept songs went to Music). */
     fun kept(context: Context, id: MediaId): Boolean = runCatching {
@@ -122,6 +125,50 @@ internal object AudioStore {
             CacheDataSource.Factory().setCache(cache(context)).setCacheKeyFactory(::keyOf).setUpstreamDataSourceFactory(upstream(context, StreamPurpose.KEEP)),
             Executors.newFixedThreadPool(2),
         ).apply { maxParallelDownloads = 2 }.also { manager = it }
+    }
+}
+
+/** Cache limits and cleanup helpers exposed by `:player` for `:app` maintenance. */
+@OptIn(UnstableApi::class)
+object PlayerCaches {
+    private const val STALE_SCRATCH_MS = 60L * 60 * 1000
+
+    @Volatile private var activeAnalysisStore: app.aether.automix.AnalysisStore? = null
+
+    internal fun registerAnalysisStore(store: app.aether.automix.AnalysisStore) {
+        activeAnalysisStore = store
+    }
+
+    /** Deletes legacy analysis files previously kept in `filesDir`. */
+    fun pruneLegacyAnalysis(context: Context) {
+        val legacy = File(context.applicationContext.filesDir, app.aether.automix.AnalysisStore.DIRECTORY)
+        if (legacy.exists()) runCatching { legacy.deleteRecursively() }
+    }
+
+    /** Size in bytes of any legacy `filesDir` analysis files waiting to be purged. */
+    fun legacyAnalysisBytes(context: Context): Long {
+        val legacy = File(context.applicationContext.filesDir, app.aether.automix.AnalysisStore.DIRECTORY)
+        if (!legacy.exists()) return 0L
+        return legacy.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    /** Clears Automix's cached audio chunks cleanly through Media3's [SimpleCache]. */
+    fun clearAutomixAudio(context: Context) {
+        if (!AudioStore.hasAutomixCache(context)) return
+        val cache = AudioStore.automixCache(context)
+        cache.keys.toList().forEach { key ->
+            runCatching { cache.removeResource(key) }
+        }
+    }
+
+    /** Clears track analysis cache entries in memory and on disk. */
+    fun clearAnalysisCache(context: Context) {
+        activeAnalysisStore?.clear()
+        val app = context.applicationContext
+        File(app.cacheDir, app.aether.automix.AnalysisStore.DIRECTORY).takeIf { it.exists() }?.let { runCatching { it.deleteRecursively() } }
+        pruneLegacyAnalysis(app)
+        val cutoff = System.currentTimeMillis() - STALE_SCRATCH_MS
+        File(app.cacheDir, "keeping").listFiles { f -> f.isFile && f.lastModified() < cutoff }?.forEach { it.delete() }
     }
 }
 

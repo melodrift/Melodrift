@@ -1,5 +1,6 @@
 package app.aether.ui.settings
 
+import android.text.format.Formatter
 import app.aether.player.CrossfadeRules
 import app.aether.ui.common.rememberPageListState
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +37,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -420,6 +423,14 @@ fun SettingsScreen() {
         }
         item {
             Section("VIII", "Your data") {
+                val context = LocalContext.current
+                var cacheBytes by remember { mutableLongStateOf(-1L) }
+                LaunchedEffect(Unit) { cacheBytes = container.cacheSizeBytes() }
+                val cacheDetail = if (cacheBytes >= 0L) {
+                    "${Formatter.formatShortFileSize(context, cacheBytes)} used right now. Clears artwork, films, lyrics, artist pages, and automix caches, and tidies unused database entries. Likes, playlists, accounts, and kept offline songs stay untouched."
+                } else {
+                    "Clears artwork, films, lyrics, artist pages, and automix caches, and tidies unused database entries. Likes, playlists, accounts, and kept offline songs stay untouched."
+                }
                 Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words(
                         "Your playlists",
@@ -433,6 +444,12 @@ fun SettingsScreen() {
                     }
                 }
                 Rule()
+                Erase("Cache", cacheDetail) {
+                    scope.launch {
+                        container.clearCaches()
+                        cacheBytes = container.cacheSizeBytes()
+                    }
+                }
                 Erase("Listening history", "Everything you've played, gone from this phone.") { scope.launch { container.library.clearHistory() } }
                 Erase("Recent searches", "What you've looked for on Discover.") { scope.launch { container.library.clearSearches() } }
             }

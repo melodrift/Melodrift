@@ -81,6 +81,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
 import app.aether.player.Downloads
+import app.aether.player.PlayerCaches
+import app.aether.ui.FilmCache
 import app.aether.sources.local.LocalSource
 import app.aether.core.data.Account
 import app.aether.ytmusic.WebSession
@@ -94,7 +96,7 @@ import app.aether.update.UpdateCenter
 import app.aether.transfer.Transfer
 
 /** Everything the app is made of, built once. Screens reach it through `LocalContainer`. */
-class Container(app: Application) {
+class Container(private val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -390,6 +392,40 @@ class Container(app: Application) {
 
     /** Every library, in the order it's preferred, for Settings. */
     val lyricsLibraries: List<LyricsProvider> get() = libraries
+
+    /** Bytes currently held across all regenerable caches (excluding user data and kept songs). */
+    suspend fun cacheSizeBytes(): Long = withContext(Dispatchers.IO) {
+        directorySize(app.cacheDir) + PlayerCaches.legacyAnalysisBytes(app)
+    }
+
+    /** Clears all regenerable caches and tidies orphaned database rows; keeps likes, playlists, accounts, and kept songs intact. */
+    suspend fun clearCaches() {
+        withContext(Dispatchers.IO) {
+            val loader = SingletonImageLoader.get(app)
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+            FilmCache.clear(app)
+            PlayerCaches.clearAutomixAudio(app)
+            PlayerCaches.clearAnalysisCache(app)
+            lyrics.clear()
+            appleArt.clearCache()
+            updates.clearDownloadsIfIdle()
+            stationCandidateCache.clear()
+            File(app.cacheDir, "shared").takeIf { it.exists() }?.listFiles()?.forEach { it.deleteRecursively() }
+            app.cacheDir.listFiles { f -> f.isFile && f.name.startsWith("import-") && f.name.endsWith(".zip") }?.forEach { it.delete() }
+            library.optimizeStorage()
+        }
+    }
+
+    private fun directorySize(root: File): Long {
+        if (!root.exists()) return 0L
+        if (root.isFile) return root.length()
+        var total = 0L
+        root.listFiles()?.forEach { child ->
+            total += if (child.isDirectory) directorySize(child) else child.length()
+        }
+        return total
+    }
 }
 
 class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Factory {
@@ -407,6 +443,11 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
         // kept told what's playing.
         app.aether.player.cast.CastController.ensureStarted(this)
         app.aether.cast.CastStage(this, container).start(container.scope)
+        container.scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(4_000)
+            PlayerCaches.pruneLegacyAnalysis(this@AetherApp)
+            container.library.optimizeStorage()
+        }
     }
 
     /**
@@ -490,8 +531,8 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
             add(OkHttpNetworkFetcherFactory(callFactory = { container.http }))
             add(AudioArtFetcher.Factory(context))
         }
-        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.33).build() }
-        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("artwork").toOkioPath()).maxSizeBytes(256L * 1024 * 1024).build() }
+        .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.20).build() }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("artwork").toOkioPath()).maxSizeBytes(64L * 1024 * 1024).build() }
         .crossfade(320)
         .build()
 }

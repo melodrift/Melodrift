@@ -74,4 +74,31 @@ class UpdateCheckTest {
         advanceUntilIdle()
         assertEquals(1, net.asked)
     }
+
+    @Test
+    fun optimizedVersionSuffixMatchesBaseVersionAndPrunesStaleApksWhenUpToDate() = runTest {
+        assertEquals(Version.of("3.14.7"), Version.of("3.14.7-opt"))
+        val dir = kotlin.io.path.createTempDirectory("update-prune").toFile()
+        try {
+            val stale = File(dir, "aether-v2.2.0.apk").apply { writeText("old-apk") }
+            val net = Net("""{"tag_name":"v2.3.0","html_url":"https://github.com/x/y","draft":false,"prerelease":false}""")
+            val updates = UpdateCenter(
+                net = net,
+                store = Store(lastAnswer = null, lastCheckedAt = 0L),
+                installer = Installer,
+                current = Version.of("2.3.0-opt")!!,
+                downloads = dir,
+                scope = this,
+                now = { 10_000L },
+                checksByItself = true,
+                canInstallReleases = false,
+            )
+            updates.checkNow()
+            advanceUntilIdle()
+            assertIs<UpdateState.UpToDate>(updates.state.value)
+            assertEquals(false, stale.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

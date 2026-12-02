@@ -153,8 +153,11 @@ class TrackAnalyzer(
     /** Tracks already looked for on disk this session; see [restoreOnce]. */
     private val restoreAttempted = ConcurrentHashMap.newKeySet<String>()
 
-    /** Results that survive the process, so a track is measured once and stays measured. */
-    private val store = AnalysisStore { context.filesDir }
+    /** Results that survive the process, kept inside cache storage with bounded size. */
+    private val store = AnalysisStore {
+        app.aether.player.PlayerCaches.pruneLegacyAnalysis(context)
+        context.cacheDir
+    }.also { app.aether.player.PlayerCaches.registerAnalysisStore(it) }
 
     /**
      * Cache keys already put through the whole-track pass, whatever came of it.

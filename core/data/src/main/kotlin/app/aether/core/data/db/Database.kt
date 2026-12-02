@@ -101,6 +101,16 @@ interface LibraryDao {
     @Query("SELECT h.playedAt AS playedAt, t.json AS json FROM history h JOIN track t ON t.id = h.trackId ORDER BY h.playedAt DESC LIMIT :limit")
     fun history(limit: Int): Flow<List<HistoryEntry>>
     @Query("DELETE FROM history") suspend fun clearHistory()
+    @Query("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY playedAt DESC LIMIT :keep)")
+    suspend fun trimHistory(keep: Int = 1_000)
+    @Query(
+        "DELETE FROM track WHERE id NOT IN (" +
+            "SELECT id FROM liked " +
+            "UNION SELECT trackId FROM playlist_entry " +
+            "UNION SELECT trackId FROM history" +
+            ")",
+    )
+    suspend fun pruneOrphanTracks()
 
     @Upsert suspend fun save(row: SavedRow)
     @Query("DELETE FROM saved WHERE id = :id") suspend fun unsave(id: String)

@@ -15,16 +15,16 @@ add_library(aether_analysis SHARED
     jni/analysis_jni.cpp
 )
 target_include_directories(aether_analysis PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${AETHER_NATIVE_DIR})
-target_compile_options(aether_analysis PRIVATE -O3 -fvisibility=hidden)
+target_compile_options(aether_analysis PRIVATE -O3 -fvisibility=hidden -ffunction-sections -fdata-sections)
 find_library(log-lib log)
 target_link_libraries(aether_analysis ${log-lib})
 # 16 KB pages (Android 15 and later devices built for them).
-target_link_options(aether_analysis PRIVATE "-Wl,-z,max-page-size=16384")
+target_link_options(aether_analysis PRIVATE "-Wl,--gc-sections" "-Wl,-z,max-page-size=16384")
 
 add_library(aether_loopmix SHARED
     ${AETHER_NATIVE_DIR}/loopmix/loop_mix_renderer.cpp
     jni/loopmix_jni.cpp
 )
 target_include_directories(aether_loopmix PRIVATE ${AETHER_NATIVE_DIR} ${AETHER_NATIVE_DIR}/third_party)
-target_compile_options(aether_loopmix PRIVATE -O3 -ffast-math -fvisibility=hidden -Wno-unused-parameter)
-target_link_options(aether_loopmix PRIVATE "-Wl,-z,max-page-size=16384")
+target_compile_options(aether_loopmix PRIVATE -O3 -ffast-math -fvisibility=hidden -ffunction-sections -fdata-sections -Wno-unused-parameter)
+target_link_options(aether_loopmix PRIVATE "-Wl,--gc-sections" "-Wl,-z,max-page-size=16384")

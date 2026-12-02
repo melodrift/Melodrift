@@ -27,8 +27,12 @@ android {
         minSdk = 29
         targetSdk = 36
         // major * 1,000,000 + minor * 1,000 + patch, so it only ever rises.
-        versionCode = 3_014_007
-        versionName = "3.14.7"
+        versionCode = 3_014_008
+        versionName = "3.14.7-opt"
+        ndk {
+            // Ship native libraries only for physical 64-bit and 32-bit ARM phones (drops emulator x86/x86_64).
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
         // The TV's receiver: AETHER's own (site/cast/, once registered with Google Cast and its id
         // given here as -Paether.castReceiverId=XXXXXXXX or in gradle.properties), or Google's standard
         // one, which plays the music on its own plain screen. docs/cast.md says how.
@@ -52,14 +56,18 @@ android {
             isDebuggable = providers.gradleProperty("aether.debuggable").orNull == "true"
         }
         release {
-            // Not shrunk: what's released is the same code that's tested on the phone every day, and
-            // nothing can go missing that only reflection asks for. The libraries' baseline profiles
-            // are still installed (profileinstaller), so the first run is already compiled.
             sideBySide?.let { applicationIdSuffix = it }
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.findByName("release")
         }
+    }
+    androidResources {
+        localeFilters += "en"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

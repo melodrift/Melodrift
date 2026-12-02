@@ -2,7 +2,7 @@ name: Build AURA Release
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, optimized ]
   workflow_dispatch:
 
 jobs:
@@ -52,6 +52,7 @@ jobs:
       - name: Run unit tests
         run: |
           ./gradlew \
+            :sources:apple:test \
             :sources:canvas:test \
             :core:model:test \
             :core:lyrics:test \

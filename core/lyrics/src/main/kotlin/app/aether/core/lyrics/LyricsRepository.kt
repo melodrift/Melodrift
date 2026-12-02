@@ -119,7 +119,7 @@ class InMemoryLyricsCache : LyricsCache {
  * Answers kept as small JSON files in the app's cache directory (the system may clear it; that only
  * costs a request). Recently used entries also stay in memory. At most [maxEntries] files.
  */
-class FileLyricsCache(private val directory: File, private val maxEntries: Int = 500) : LyricsCache {
+class FileLyricsCache(private val directory: File, private val maxEntries: Int = 250) : LyricsCache {
 
     @Serializable
     private data class Stored(
