@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.14.7] - 2026-12-03
+
+### Removed
+- **Manual DJ Desk, AI DJ & Firebase remote DJ**: Removed the dual-deck Manual DJ console, DJ isolator DSP stage, AI DJ assistant panel/client, and Firebase Realtime DB/Auth dependencies while preserving automatic **Queue Automix** (`Settings → IV · Sound → Automix`) cleanly and shrinking the APK (`58.3 MB` → `54.6 MB`).
+
 ## [3.14.6] - 2026-12-02
 
 ### Added
