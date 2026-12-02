@@ -1,16 +1,20 @@
-<h1 align="center">AURA</h1>
+<h1 align="center">AURA Music Player</h1>
 
 <p align="center">
-<b>Open-source pure AMOLED black music player for Android with native LoopMix Automix &amp; Pro Dual-Deck DJ Booth.</b><br>
+<b>Free, open-source pure AMOLED black Android music player with lossless audio, native LoopMix Automix &amp; Pro Dual-Deck DJ Booth — zero subscriptions.</b><br>
 Built around the sound — Liquid Glass UI, native C++ DSP Automix, halftone Canvas &amp; poster particle transitions, Spotify login &amp; library sync, YouTube Music streaming, and synced lyrics.
 </p>
 
 <p align="center">
+  <a href="https://munnighosh965-droid.github.io/AURA/"><img alt="AURA Official Website" src="https://img.shields.io/badge/Official%20Website-AURA-ffffff?style=for-the-badge&labelColor=000000" /></a>
   <a href="https://github.com/munnighosh965-droid/AURA/releases/latest/download/AURA.apk"><img alt="Download AURA APK" src="https://img.shields.io/badge/Download-APK-ffffff?style=for-the-badge&labelColor=000000" /></a>
   <a href="https://github.com/munnighosh965-droid/AURA/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/munnighosh965-droid/AURA?style=for-the-badge&labelColor=000000&color=ffffff" /></a>
-  <a href="https://munnighosh965-droid.github.io/AURA/"><img alt="AURA Website" src="https://img.shields.io/badge/Website-GitHub%20Pages-ffffff?style=for-the-badge&labelColor=000000" /></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-ffffff?style=for-the-badge&labelColor=000000" /></a>
   <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-ffffff?style=for-the-badge&labelColor=000000" />
+</p>
+
+<p align="center">
+  <b>Official Website:</b> <a href="https://munnighosh965-droid.github.io/AURA/">https://munnighosh965-droid.github.io/AURA/</a>
 </p>
 
 <p align="center">
@@ -22,7 +26,7 @@ Built around the sound — Liquid Glass UI, native C++ DSP Automix, halftone Can
 
 AURA is crafted like a fine instrument: true `#000000` AMOLED black across surfaces and glass backdrops, Liquid Glass refraction, spring-physics navigation, three editorial typefaces, seamless beat-aligned **Automix**, and colour drawn strictly from the music you play.
 
-<p align="center"><a href="https://munnighosh965-droid.github.io/AURA/">Website</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/munnighosh965-droid/AURA/releases/latest">Releases</a></p>
+<p align="center"><a href="https://munnighosh965-droid.github.io/AURA/">AURA Official Website</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/munnighosh965-droid/AURA/releases/latest/download/AURA.apk">Download APK</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/munnighosh965-droid/AURA/releases/latest">Releases</a></p>
 
 ## Download
 
