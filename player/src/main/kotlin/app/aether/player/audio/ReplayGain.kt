@@ -44,12 +44,20 @@ import kotlin.math.min
 internal class ReplayGainProcessor : FloatAudioProcessor {
     @Volatile private var mode = ReplayGainUtil.Mode.None
     @Volatile private var tags: ReplayGainUtil.ReplayGainInfo? = null
+    @Volatile private var preampDb: Int = RG_GAIN_DB
     @Volatile private var gain = 1f
 
     /** From any thread: Off, by song, or by album. */
     fun setMode(mode: ReplayGainUtil.Mode) {
         if (this.mode == mode) return
         this.mode = mode
+        applyGain()
+    }
+
+    /** From any thread: pre-amplification in dB applied over ReplayGain tags (`0` = -18 LUFS, `4` = -14 LUFS). */
+    fun setPreampDb(db: Int) {
+        if (this.preampDb == db) return
+        this.preampDb = db
         applyGain()
     }
 
@@ -73,7 +81,7 @@ internal class ReplayGainProcessor : FloatAudioProcessor {
         }
         // Clipping prevention by peak, always (see the file's notes): the compressor's knee is never asked for.
         val computed = runCatching {
-            ReplayGainUtil.calculateGain(tags, mode, RG_GAIN_DB, reduceGain = true, ratio = ReplayGainUtil.RATIO)?.first
+            ReplayGainUtil.calculateGain(tags, mode, preampDb, reduceGain = true, ratio = ReplayGainUtil.RATIO)?.first
         }.getOrNull()
         // A tag no player would write (a gain of NaN, say) is treated as no tag; and no tag, however it
         // reads, raises a song by more than [MAX_BOOST_DB]: a peak written too low would otherwise let a
@@ -95,9 +103,12 @@ internal class ReplayGainProcessor : FloatAudioProcessor {
 
     override fun reset() = Unit
 
-    private companion object {
-        /** The pre-amp, dB: none, so ReplayGain's own reference level (Gramophone's +4 needs its compressor). */
+    internal companion object {
+        /** The default pre-amp, dB: 0 (-18 LUFS reference) when uncalibrated. */
         const val RG_GAIN_DB = 0
+
+        /** Streaming-calibrated pre-amp, dB: +4 brings ReplayGain from -18 LUFS up to -14 LUFS. */
+        const val STANDARD_PREAMP_DB = 4
 
         /** What a song without tags gets, dB: played as it is. */
         const val NON_RG_GAIN_DB = 0

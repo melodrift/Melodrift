@@ -17,11 +17,12 @@ import app.aether.player.dj.DjIsolatorProcessor
 /**
  * AETHER's processors in their sequence, on [PrecisionAudioSink]'s float blocks:
  *
- * AudioBlock(Float32) -> equaliser -> DJ 3-band isolator -> Automix/DJ filters, echo and blend trim -> ReplayGain -> meter
+ * AudioBlock(Float32) -> equaliser -> DJ 3-band isolator -> Automix/DJ filters, echo and blend trim -> ReplayGain -> volume level -> meter
  *
  * BitChord's order: the listener's equaliser before deck isolator & transition, which belongs to one
  * handoff and has the last word on it; levelling after, per sink on purpose, so each side of a blend
- * is levelled for its own song. The meter last, so it hears what's heard.
+ * is levelled for its own song, followed by [volumeLevel] for listener output loudness + peak limiting.
+ * The meter last, so it hears what's heard.
  *
  * ## Staying out of the way
  *
@@ -36,6 +37,7 @@ internal class DspChain(
     val replayGain: ReplayGainProcessor,
     val meter: AudioMeter,
     val isolator: DjIsolatorProcessor = DjIsolatorProcessor(),
+    val volumeLevel: VolumeLevelProcessor = VolumeLevelProcessor(),
 ) : FloatAudioProcessor {
 
     /** The song about to play, as the decoder hands it over: what ReplayGain reads its tags from. */
@@ -46,6 +48,7 @@ internal class DspChain(
         isolator.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
         replayGain.configure(sampleRate, channelCount)
+        volumeLevel.configure(sampleRate, channelCount)
         meter.configure(sampleRate, channelCount)
     }
 
@@ -65,6 +68,7 @@ internal class DspChain(
         transition.process(block)
         transition.trim(block)
         replayGain.process(block)
+        volumeLevel.process(block)
         meter.process(block)
     }
 
@@ -74,6 +78,7 @@ internal class DspChain(
         isolator.flush()
         transition.flush()
         replayGain.flush()
+        volumeLevel.flush()
         meter.flush()
     }
 
@@ -82,6 +87,7 @@ internal class DspChain(
         isolator.reset()
         transition.reset()
         replayGain.reset()
+        volumeLevel.reset()
         meter.reset()
     }
 }

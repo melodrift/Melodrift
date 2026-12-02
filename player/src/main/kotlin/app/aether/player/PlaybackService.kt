@@ -30,6 +30,8 @@ import app.aether.player.audio.DspChain
 import app.aether.player.audio.OutputRoute
 import app.aether.player.audio.ReplayGainProcessor
 import app.aether.player.audio.ReplayGainUtil
+import app.aether.player.audio.VolumeLevel
+import app.aether.player.audio.VolumeLevelProcessor
 import app.aether.player.audio.bitperfect.BitPerfectOutput
 import app.aether.player.automix.TransitionFilterProcessor
 import app.aether.player.automix.TransitionFilters
@@ -117,6 +119,9 @@ interface PlaybackEnvironment {
     /** ReplayGain (Gramophone's): 0 off, 1 by song, 2 by album. */
     val replayGain: StateFlow<Int> get() = ReplayGainOff
 
+    /** Output volume level: 0 Quiet (-6 dB), 1 Normal (standard reference), 2 Loud (+7.5 dB + limiter). */
+    val volumeLevel: StateFlow<Int> get() = DefaultVolumeLevel
+
     /** Lossless songs to a USB DAC untouched (BitChord's Android 14 bit-perfect output): the listener's choice. */
     val bitPerfect: StateFlow<Boolean> get() = AutomixOff
 
@@ -199,6 +204,7 @@ class PlaybackService : MediaLibraryService() {
         val filter: TransitionFilterProcessor,
         val isolator: app.aether.player.dj.DjIsolatorProcessor,
         val replayGain: ReplayGainProcessor,
+        val volumeLevel: VolumeLevelProcessor,
     )
 
     /** The session's player: everything the listener sees and hears is from it, but a blend's other half. */
@@ -227,7 +233,12 @@ class PlaybackService : MediaLibraryService() {
     private val helperMeter = AudioMeter()
 
     /** And its ReplayGain, so a carried copy is levelled as its song is. */
-    private val helperReplayGain = ReplayGainProcessor()
+    private val helperReplayGain = ReplayGainProcessor().apply {
+        setPreampDb(ReplayGainProcessor.STANDARD_PREAMP_DB)
+    }
+
+    /** And its output volume level, kept in step with the active peers. */
+    private val helperVolumeLevel = VolumeLevelProcessor()
     private lateinit var audio: CacheDataSource.Factory
     private lateinit var chosen: ChosenSources
     private lateinit var crossfader: Crossfader
@@ -315,6 +326,14 @@ class PlaybackService : MediaLibraryService() {
                 active.replayGain.setMode(mode)
                 spare?.replayGain?.setMode(mode)
                 helperReplayGain.setMode(mode)
+            }
+        }
+        scope.launch {
+            env.volumeLevel.collect {
+                val level = VolumeLevel.fromIndex(it)
+                active.volumeLevel.setLevel(level)
+                spare?.volumeLevel?.setLevel(level)
+                helperVolumeLevel.setLevel(level)
             }
         }
         // Automix on, it does every song's ending (a plain crossfade where a pair can't be mixed) and
@@ -452,8 +471,12 @@ class PlaybackService : MediaLibraryService() {
         val meter = AudioMeter()
         val filter = TransitionFilterProcessor()
         val isolator = app.aether.player.dj.DjIsolatorProcessor()
-        val replayGain = ReplayGainProcessor().also { it.setMode(replayGainMode(env.replayGain.value)) }
-        val dsp = DspChain(equaliser, filter, replayGain, meter, isolator)
+        val replayGain = ReplayGainProcessor().also {
+            it.setPreampDb(ReplayGainProcessor.STANDARD_PREAMP_DB)
+            it.setMode(replayGainMode(env.replayGain.value))
+        }
+        val volumeLevel = VolumeLevelProcessor().also { it.setLevel(env.volumeLevel.value) }
+        val dsp = DspChain(equaliser, filter, replayGain, meter, isolator, volumeLevel)
         val renderers = ShapedRenderers(this, dsp, output, BitPerfectOutput.forContext(this)).setEnableAudioFloatOutput(true)
         val built = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(sources)
@@ -462,7 +485,7 @@ class PlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(ownsSession)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        return Peer(built, equaliser, meter, filter, isolator, replayGain)
+        return Peer(built, equaliser, meter, filter, isolator, replayGain, volumeLevel)
     }
 
     private fun standby(): Peer = spare ?: buildPeer(ownsSession = false).also { spare = it }
@@ -800,7 +823,7 @@ class PlaybackService : MediaLibraryService() {
         this,
         // A filter of its own that nothing moves, so its sound path is the players' own; and no
         // bit-perfect output, which is one stream at a time (crossfades stand down for it anyway).
-        ShapedRenderers(this, DspChain(helperEqualiser, TransitionFilterProcessor(), helperReplayGain, helperMeter), output).setEnableAudioFloatOutput(true),
+        ShapedRenderers(this, DspChain(helperEqualiser, TransitionFilterProcessor(), helperReplayGain, helperMeter, volumeLevel = helperVolumeLevel), output).setEnableAudioFloatOutput(true),
     )
         .setMediaSourceFactory(ChosenSources(this, env, DefaultMediaSourceFactory(audio)))
         .setAudioAttributes(Music, false)
@@ -1082,6 +1105,9 @@ private val DefaultBlendBars: StateFlow<Int> = kotlinx.coroutines.flow.MutableSt
 
 /** ReplayGain's setting for an environment that has none. */
 private val ReplayGainOff: StateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+/** Default volume level when the host environment doesn't override it. */
+private val DefaultVolumeLevel: StateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(VolumeLevel.NORMAL.index)
 
 /** The setting's number as Gramophone's mode: 1 by song, 2 by album, anything else off. */
 private fun replayGainMode(setting: Int): ReplayGainUtil.Mode = when (setting) {

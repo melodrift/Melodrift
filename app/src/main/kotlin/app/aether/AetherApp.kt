@@ -464,6 +464,7 @@ class AetherApp : Application(), PlaybackEnvironment, SingletonImageLoader.Facto
     override val djHeadroomTrim: StateFlow<Boolean> get() = container.settings.djHeadroomTrim
     override val djBlendBars: StateFlow<Int> get() = container.settings.djBlendBars
     override val replayGain: StateFlow<Int> get() = container.settings.replayGain
+    override val volumeLevel: StateFlow<Int> get() = container.settings.volumeLevel
     override val bitPerfect: StateFlow<Boolean> get() = container.settings.bitPerfect
     override suspend fun suggestionsAfter(track: Track): List<Track> =
         recommendationCandidatesAfter(track).map { it.track }.distinctBy { it.id }

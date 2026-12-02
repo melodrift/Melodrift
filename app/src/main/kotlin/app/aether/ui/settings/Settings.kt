@@ -110,6 +110,7 @@ fun SettingsScreen() {
     val automix by settings.automix.collectAsStateWithLifecycle()
     val crossfade by settings.crossfade.collectAsStateWithLifecycle()
     val replayGain by settings.replayGain.collectAsStateWithLifecycle()
+    val volumeLevel by settings.volumeLevel.collectAsStateWithLifecycle()
     val bitPerfect by settings.bitPerfect.collectAsStateWithLifecycle()
     val fullScreen by settings.fullScreen.collectAsStateWithLifecycle()
     val keepScreenOn by settings.keepScreenOn.collectAsStateWithLifecycle()
@@ -280,16 +281,23 @@ fun SettingsScreen() {
                     onSelect = { settings.setCrossfade(CrossfadeRules.Choices[it]) },
                 )
                 Choice(
-                    title = "ReplayGain",
-                    detail = "Every song brought to one loudness by the levels its file carries (ReplayGain, or Apple's Sound Check), never louder than its own peaks allow. By album, an album's quiet songs stay quiet. Songs without those levels play as they are.",
+                    title = "Volume normalisation",
+                    detail = "Sets a steady -14 LUFS loudness across songs using ReplayGain or Apple Sound Check metadata, never louder than peaks allow. By album keeps quiet songs quieter on purpose. Untagged tracks keep their natural level.",
                     options = listOf("Off", "By song", "By album"),
                     selected = replayGain.coerceIn(0, 2),
                     onSelect = { settings.setReplayGain(it) },
                 )
+                Choice(
+                    title = "Volume level",
+                    detail = "Adjust output loudness for your environment across all tracks. Quiet lowers level (-6 dB) for late nights, Normal plays at standard reference, and Loud boosts loudness with peak limiting (Loud may reduce dynamic range). Left untouched while a USB DAC plays bit-perfect.",
+                    options = listOf("Quiet", "Normal", "Loud"),
+                    selected = volumeLevel.coerceIn(0, 2),
+                    onSelect = { settings.setVolumeLevel(it) },
+                )
                 // Android 14's bit-perfect mixer: on older phones there's nothing for the switch to do.
                 if (android.os.Build.VERSION.SDK_INT >= 34) Toggle(
                     "Bit-perfect to a USB DAC",
-                    "With a USB DAC plugged in, lossless songs go to it untouched, at their own sample rate and bit depth, without Android's mixer. The DAC then sets the volume, so the phone's volume keys may do nothing, and the equaliser, ReplayGain, crossfade and Automix leave those songs alone. Streams, and anything the DAC can't take as it is, play as usual.",
+                    "With a USB DAC plugged in, lossless songs go to it untouched, at their own sample rate and bit depth, without Android's mixer. The DAC then sets the volume, so the phone's volume keys may do nothing, and the equaliser, Volume normalisation, Volume level, crossfade and Automix leave those songs alone. Streams, and anything the DAC can't take as it is, play as usual.",
                     bitPerfect,
                 ) { settings.setBitPerfect(!bitPerfect) }
                 Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -417,6 +417,15 @@ class Settings(context: Context) {
     val replayGain: StateFlow<Int> = _replayGain.asStateFlow()
     fun setReplayGain(mode: Int) { prefs.edit().putInt(REPLAY_GAIN, mode).apply(); _replayGain.value = mode }
 
+    private val _volumeLevel = MutableStateFlow(prefs.getInt(VOLUME_LEVEL, 1).coerceIn(0, 2))
+    /** Output volume level: 0 Quiet (-6 dB), 1 Normal (0 dB reference), 2 Loud (+7.5 dB + limiter). */
+    val volumeLevel: StateFlow<Int> = _volumeLevel.asStateFlow()
+    fun setVolumeLevel(level: Int) {
+        val clamped = level.coerceIn(0, 2)
+        prefs.edit().putInt(VOLUME_LEVEL, clamped).apply()
+        _volumeLevel.value = clamped
+    }
+
     private val _bitPerfect = flag(BIT_PERFECT, true)
     /**
      * Lossless songs to a USB DAC untouched (BitChord's Android 14 bit-perfect output). The DAC then sets
@@ -537,6 +546,7 @@ class Settings(context: Context) {
         const val DJ_HEADROOM_TRIM = "dj_headroom_trim"
         const val DJ_BLEND_BARS = "dj_blend_bars"
         const val REPLAY_GAIN = "replay_gain"
+        const val VOLUME_LEVEL = "volume_level"
         const val BIT_PERFECT = "bit_perfect"
         const val SPOTIFY_CANVAS = "spotify_canvas"
         const val PRIORITIZE_SPOTIFY_CANVAS = "prioritize_spotify_canvas"

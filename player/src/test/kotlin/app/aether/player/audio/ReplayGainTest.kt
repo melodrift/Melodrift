@@ -129,4 +129,15 @@ class ReplayGainTest {
         rg.setFormat(song(VorbisComment("REPLAYGAIN_TRACK_GAIN", "+40 dB"), VorbisComment("REPLAYGAIN_TRACK_PEAK", "0.0001")))
         assertEquals(15f, db(rg.currentGain), 1e-3f)
     }
+
+    @Test
+    fun standardPreampCalibratesNormalizedTracksFourDecibelsLouderSafely() {
+        val rg = ReplayGainProcessor().apply {
+            setPreampDb(ReplayGainProcessor.STANDARD_PREAMP_DB)
+            setMode(ReplayGainUtil.Mode.Track)
+        }
+        rg.setFormat(song(VorbisComment("REPLAYGAIN_TRACK_GAIN", "-9.00 dB"), VorbisComment("REPLAYGAIN_TRACK_PEAK", "1.0")))
+        // -9 dB + 4 dB standard streaming calibration (-14 LUFS) = -5 dB instead of quiet -9 dB.
+        assertEquals(-5f, db(rg.currentGain), 1e-3f)
+    }
 }
