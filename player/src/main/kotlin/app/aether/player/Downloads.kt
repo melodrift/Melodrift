@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Scheduler
+import app.aether.automix.AnalysisStore
 import app.aether.core.model.MediaId
 import app.aether.core.model.StreamPurpose
 import app.aether.core.model.Track
@@ -133,21 +134,21 @@ internal object AudioStore {
 object PlayerCaches {
     private const val STALE_SCRATCH_MS = 60L * 60 * 1000
 
-    @Volatile private var activeAnalysisStore: app.aether.automix.AnalysisStore? = null
+    @Volatile private var activeAnalysisStore: AnalysisStore? = null
 
-    internal fun registerAnalysisStore(store: app.aether.automix.AnalysisStore) {
+    internal fun registerAnalysisStore(store: AnalysisStore) {
         activeAnalysisStore = store
     }
 
     /** Deletes legacy analysis files previously kept in `filesDir`. */
     fun pruneLegacyAnalysis(context: Context) {
-        val legacy = File(context.applicationContext.filesDir, app.aether.automix.AnalysisStore.DIRECTORY)
+        val legacy = File(context.applicationContext.filesDir, AnalysisStore.DIRECTORY)
         if (legacy.exists()) runCatching { legacy.deleteRecursively() }
     }
 
     /** Size in bytes of any legacy `filesDir` analysis files waiting to be purged. */
     fun legacyAnalysisBytes(context: Context): Long {
-        val legacy = File(context.applicationContext.filesDir, app.aether.automix.AnalysisStore.DIRECTORY)
+        val legacy = File(context.applicationContext.filesDir, AnalysisStore.DIRECTORY)
         if (!legacy.exists()) return 0L
         return legacy.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
@@ -164,11 +165,11 @@ object PlayerCaches {
     /** Clears track analysis cache entries in memory and on disk. */
     fun clearAnalysisCache(context: Context) {
         activeAnalysisStore?.clear()
-        val app = context.applicationContext
-        File(app.cacheDir, app.aether.automix.AnalysisStore.DIRECTORY).takeIf { it.exists() }?.let { runCatching { it.deleteRecursively() } }
-        pruneLegacyAnalysis(app)
+        val appContext = context.applicationContext
+        File(appContext.cacheDir, AnalysisStore.DIRECTORY).takeIf { it.exists() }?.let { runCatching { it.deleteRecursively() } }
+        pruneLegacyAnalysis(appContext)
         val cutoff = System.currentTimeMillis() - STALE_SCRATCH_MS
-        File(app.cacheDir, "keeping").listFiles { f -> f.isFile && f.lastModified() < cutoff }?.forEach { it.delete() }
+        File(appContext.cacheDir, "keeping").listFiles { f -> f.isFile && f.lastModified() < cutoff }?.forEach { it.delete() }
     }
 }
 
