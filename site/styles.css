@@ -34,6 +34,7 @@ img, video, canvas { display: block; }
 
 .caps { font-family: var(--sans); font-weight: 500; font-size: 11px; line-height: 1.5; letter-spacing: .28em; text-transform: uppercase; }
 .aside { font-style: italic; color: var(--grey); }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 /* The grain over everything, as in the app. */
 .grain { position: fixed; inset: 0; z-index: 90; pointer-events: none; opacity: .085; background-size: 220px 220px; mix-blend-mode: overlay; }
@@ -131,6 +132,7 @@ img, video, canvas { display: block; }
 .theta b { position: absolute; left: 11%; right: 19%; top: 50%; height: .024em; min-height: 1px; background: #c4c4c4; margin-top: .02em; }
 .gloss { font-size: clamp(19px, 1.7vw, 26px); color: var(--grey); }
 .gloss .aside { color: var(--white); }
+.gloss--sub { font-size: clamp(16px, 1.2vw, 18.5px); max-width: 44em; line-height: 1.55; color: var(--grey); margin-top: -8px; }
 .meander { width: min(760px, 84vw); height: 22px; margin-top: 3vh; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='38' height='22'%3E%3Cpath d='M0 21.5H38M0 .5H38M31.5 21.5V6.5H9.5V16.5H24.5V11.5H16.5' fill='none' stroke='white' stroke-opacity='.4'/%3E%3C/svg%3E") center / 38px 22px repeat-x; }
 
 /* The creed: lit a word at a time. */
@@ -358,6 +360,7 @@ img, video, canvas { display: block; }
   .name { min-height: 0; padding: 60px var(--gutter) 36px; gap: 12px; }
   .greek { font-size: 22vw; }
   .gloss { font-size: 17px; line-height: 1.35; }
+  .gloss--sub { font-size: 14.5px; line-height: 1.48; margin-top: -2px; }
   .meander { margin-top: 6px; }
 
   .creed { height: 138vh; height: 138svh; }

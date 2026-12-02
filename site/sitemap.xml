@@ -3,9 +3,14 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://munnighosh965-droid.github.io/AURA/</loc>
-    <lastmod>2026-12-02</lastmod>
+    <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://munnighosh965-droid.github.io/AURA/assets/media/share.jpg</image:loc>
+      <image:title>AURA Music Player — AMOLED Android Music Player &amp; Automix DJ</image:title>
+      <image:caption>AURA Music Player free open-source pure AMOLED black Android app with LoopMix Automix and DJ Desk</image:caption>
+    </image:image>
     <image:image>
       <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/listen.jpg</image:loc>
       <image:title>AURA Listen home screen</image:title>

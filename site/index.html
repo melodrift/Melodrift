@@ -16,12 +16,14 @@
 <meta property="og:title" content="AURA Music Player — Free Open-Source AMOLED &amp; Automix DJ for Android">
 <meta property="og:description" content="Free, open-source pure #000000 AMOLED black music player &amp; Automix DJ for Android — ad-free with lossless FLAC, synced lyrics, YouTube Music &amp; Spotify sync.">
 <meta property="og:url" content="https://munnighosh965-droid.github.io/AURA/">
-<meta property="og:image" content="https://munnighosh965-droid.github.io/AURA/assets/screens/listen.jpg">
-<meta property="og:image:alt" content="AURA Music Player free AMOLED black Android home screen">
+<meta property="og:image" content="https://munnighosh965-droid.github.io/AURA/assets/media/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AURA Music Player — free open-source AMOLED black Android music player and LoopMix DJ">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="AURA Music Player — Free Open-Source AMOLED &amp; Automix DJ for Android">
 <meta name="twitter:description" content="Free, open-source pure #000000 AMOLED black music player &amp; Automix DJ for Android — ad-free with lossless FLAC, synced lyrics, YouTube Music &amp; Spotify sync.">
-<meta name="twitter:image" content="https://munnighosh965-droid.github.io/AURA/assets/screens/listen.jpg">
+<meta name="twitter:image" content="https://munnighosh965-droid.github.io/AURA/assets/media/share.jpg">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -29,21 +31,35 @@
   "name": "AURA Music Player",
   "alternateName": ["AURA", "AURA Android Music Player", "AETHER"],
   "operatingSystem": "Android 10+",
+  "softwareRequirements": "Android 10 or later (API 29+)",
   "applicationCategory": "MultimediaApplication",
   "applicationSubCategory": "MusicPlayer",
   "softwareVersion": "3.14.6",
+  "dateModified": "2026-12-02",
   "fileSize": "58273747B",
   "isAccessibleForFree": true,
-  "description": "Free, open-source pure AMOLED black music player and dual-deck Automix DJ app for Android with lossless FLAC playback, synced lyrics, YouTube Music streaming, and Spotify library sync.",
-  "keywords": "AURA music player, free Android music player, open-source music player, AMOLED black music player, Automix DJ, lossless audio, YouTube Music client, Spotify library sync, Spotify alternative, Apple Music alternative",
+  "author": {
+    "@type": "Person",
+    "name": "Smiti Ghosh",
+    "url": "https://github.com/munnighosh965-droid"
+  },
+  "publisher": {
+    "@type": "Person",
+    "name": "Smiti Ghosh",
+    "url": "https://github.com/munnighosh965-droid"
+  },
+  "description": "Free, open-source pure AMOLED black music player and dual-deck Automix DJ app for Android with lossless FLAC playback, Volume normalisation and Quiet/Normal/Loud output levels, synced lyrics, YouTube Music streaming, and Spotify library sync.",
+  "keywords": "AURA music player, free Android music player, open-source music player, AMOLED black music player, Automix DJ, lossless audio, ReplayGain volume level, YouTube Music client, Spotify library sync, Spotify alternative, Apple Music alternative",
   "featureList": [
     "Pure #000000 AMOLED black UI with Liquid Glass refraction",
     "Native C++ LoopMix Automix with beat-aligned transitions",
     "Pro dual-deck manual DJ booth with waveforms, EQ, filter, and echo",
+    "Volume normalisation (-14 LUFS ReplayGain) & Quiet / Normal / Loud peak-limited output",
     "Lossless FLAC, ALAC, WAV, and OPUS local playback",
     "YouTube Music streaming and synced word-by-word lyrics",
     "Spotify library sync for Liked Songs and playlists",
     "39 measured AutoEq headphone correction curves",
+    "Keep screen on while playing on Now Playing and Lyrics",
     "Zero ads, zero tracking, GPL-3.0 open-source"
   ],
   "url": "https://munnighosh965-droid.github.io/AURA/",
@@ -182,13 +198,21 @@
         "@type": "Answer",
         "text": "For listeners looking for an open-source AMOLED music player on Android, AURA Music Player is built on true #000000 pure black AMOLED surfaces and Liquid Glass refraction under the GPL-3.0 licence. It pairs zero-glow pure black design with local lossless playback (FLAC, ALAC, WAV, OPUS), 39 measured AutoEq headphone curves, synced word-by-word lyrics, YouTube Music streaming, Spotify library sync, and native C++ LoopMix Automix with zero ads, zero tracking, and no subscriptions."
       }
+    },
+    {
+      "@type": "Question",
+      "name": "Does AURA support ReplayGain volume normalisation and loud volume boost?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Under Settings → Sound, AURA offers Volume normalisation (Off, By song, or By album targeting a steady -14 LUFS loudness using ReplayGain or Apple Sound Check metadata) and Volume level presets: Quiet (-6 dB) for late-night listening, Normal (unity bit-exact bypass), and Loud (+7.5 dB drive with a stereo-linked soft-knee peak limiter for louder playback across both streamed and local audio without harsh clipping), alongside a Keep screen on toggle on Now Playing and Lyrics."
+      }
     }
   ]
 }
 </script>
 <link rel="preload" href="assets/fonts/pinyon-script.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Cpath d='M16 2l1 12 7 2-7 2-1 12-1-12-7-2 7-2z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 <noscript><style>[data-reveal],.greek .ch{opacity:1;transform:none;filter:none}.veil{display:none}.hero__word{-webkit-mask:none;mask:none}.hero__line{opacity:1}</style></noscript>
 </head>
 <body>
@@ -213,7 +237,7 @@
   <section class="hero" aria-label="AURA">
     <div class="hero__stage">
       <canvas id="dots" aria-hidden="true"></canvas>
-      <img class="hero__fallback" src="https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e2/61/f8/e261f8c1-73db-9a7a-c89e-1068f19970e0/16UMGIM67863.rgb.jpg/900x900bb.jpg" alt="" aria-hidden="true">
+      <img class="hero__fallback" src="https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e2/61/f8/e261f8c1-73db-9a7a-c89e-1068f19970e0/16UMGIM67863.rgb.jpg/900x900bb.jpg" alt="" width="900" height="900" loading="lazy" decoding="async" aria-hidden="true">
       <div class="label label--left" aria-hidden="true">
         <span class="label__fig caps mask"><span id="fig">Fig. I</span></span>
         <span class="label__name mask"><span id="name">Starboy</span></span>
@@ -234,10 +258,12 @@
 
   <section class="name" id="name-of-it" data-chapter="0" data-watch>
     <p class="chapter" data-reveal><i>I</i><span class="caps">The name</span></p>
-    <h2 class="greek" aria-label="Aura, born of aither" data-reveal>
+    <h2 class="sr-only">AURA — Free Open-Source AMOLED Android Music Player &amp; LoopMix DJ</h2>
+    <div class="greek" aria-hidden="true" data-reveal>
       <span class="ch" style="--i:0">A</span><span class="ch" style="--i:1">Y</span><span class="ch theta" style="--i:2">P<b></b></span><span class="ch" style="--i:3">A</span>
-    </h2>
+    </div>
     <p class="gloss" data-reveal><span class="aside">aúra,</span> a gentle breeze in the upper dark air — born from aether, tuned for seamless sound.</p>
+    <p class="gloss gloss--sub" data-reveal>Free, open-source Android 10+ music player combining pure #000000 AMOLED Liquid Glass, lossless FLAC playback, YouTube Music streaming, Spotify library sync, synced lyrics, and a native C++ LoopMix DJ booth — zero ads or telemetry.</p>
     <div class="meander" aria-hidden="true" data-reveal></div>
   </section>
 
@@ -278,10 +304,10 @@
       </div>
       <div class="phone">
         <div class="phone__screen">
-          <img src="assets/screens/listen.jpg" alt="AURA Music Player pure AMOLED black Android Listen home screen with halftone artwork">
-          <img src="assets/screens/now-playing.jpg" alt="AURA Music Player Now Playing AMOLED screen with full-bleed cover art and radial dial" loading="lazy">
-          <img src="assets/screens/dj-desk.jpg" alt="AURA Pro Dual-Deck DJ Booth and Automix mixer on Android" loading="lazy">
-          <img src="assets/screens/library.jpg" alt="AURA Music Player Library screen with offline lossless tracks, playlists, and Spotify sync" loading="lazy">
+          <img src="assets/screens/listen.jpg" width="720" height="1600" decoding="async" alt="AURA Music Player pure AMOLED black Android Listen home screen with halftone artwork">
+          <img src="assets/screens/now-playing.jpg" width="720" height="1600" decoding="async" alt="AURA Music Player Now Playing AMOLED screen with full-bleed cover art and radial dial" loading="lazy">
+          <img src="assets/screens/dj-desk.jpg" width="720" height="1600" decoding="async" alt="AURA Pro Dual-Deck DJ Booth and Automix mixer on Android" loading="lazy">
+          <img src="assets/screens/library.jpg" width="720" height="1600" decoding="async" alt="AURA Music Player Library screen with offline lossless tracks, playlists, and Spotify sync" loading="lazy">
         </div>
       </div>
       <ol class="room__index caps" aria-hidden="true">
@@ -341,7 +367,7 @@
         <canvas id="card-metal" aria-hidden="true"></canvas>
         <div class="card__face">
           <div class="card__top"><span class="card__logo e">Aura</span><span class="card__tier e q">The Patron</span></div>
-          <div class="medal"><svg viewBox="0 0 156 156" aria-hidden="true"><circle class="r" cx="78" cy="78" r="77"/><circle class="r" cx="78" cy="78" r="70"/><g id="milled"></g></svg><img src="assets/statues/apollo.jpg" alt=""></div>
+          <div class="medal"><svg viewBox="0 0 156 156" aria-hidden="true"><circle class="r" cx="78" cy="78" r="77"/><circle class="r" cx="78" cy="78" r="70"/><g id="milled"></g></svg><img src="assets/statues/apollo.jpg" width="460" height="690" loading="lazy" decoding="async" alt=""></div>
           <p class="card__k e q">Most played</p>
           <p class="card__big e">Orpheus</p>
           <hr>
@@ -570,12 +596,23 @@
           <p>For listeners looking for an open-source AMOLED music player on Android, AURA Music Player is built on true <code>#000000</code> pure black AMOLED surfaces and Liquid Glass refraction under the <a href="https://github.com/munnighosh965-droid/AURA/blob/main/LICENSE">GPL-3.0 licence</a>. It pairs zero-glow pure black design with local lossless playback (FLAC, ALAC, WAV, OPUS), 39 measured AutoEq headphone curves, synced word-by-word lyrics, YouTube Music streaming, Spotify library sync, and native C++ LoopMix Automix—with zero ads, zero tracking, and no subscriptions.</p>
         </div>
       </details>
+
+      <details class="faq__item" data-reveal>
+        <summary class="faq__q">
+          <span class="caps faq__num" aria-hidden="true">15</span>
+          <h3>Does AURA support ReplayGain volume normalisation and loud volume boost?</h3>
+          <span class="faq__icon" aria-hidden="true"></span>
+        </summary>
+        <div class="faq__body">
+          <p>Yes. Under <code>Settings &rarr; Sound</code>, AURA provides <strong>Volume normalisation</strong> (Off, By song, or By album targeting a steady &minus;14 LUFS loudness using ReplayGain or Apple Sound Check metadata) alongside <strong>Volume level</strong> presets: <strong>Quiet</strong> (&minus;6 dB) for late-night listening, <strong>Normal</strong> (bit-exact unity passthrough), and <strong>Loud</strong> (+7.5 dB drive with a stereo-linked soft-knee peak limiter so both streamed and local tracks play louder without harsh clipping), plus a <strong>Keep screen on</strong> toggle for Now Playing and Lyrics.</p>
+        </div>
+      </details>
     </div>
   </section>
 </main>
 
 <footer class="foot">
-  <img class="foot__earth" src="assets/media/earth.jpg" alt="" loading="lazy">
+  <img class="foot__earth" src="assets/media/earth.jpg" width="740" height="493" alt="" loading="lazy" decoding="async">
   <div class="foot__words">
     <p>AURA is an independent open-source project building on upstream <a href="https://github.com/GHOSTxASR/AETHER">AETHER</a>, not affiliated with or endorsed by Spotify, YouTube, Google, Apple, Tidal or any headphone maker. Music, artwork and trademarks belong to their owners. <a href="https://github.com/munnighosh965-droid/AURA/blob/main/third_party/STATUE_PHOTOS.md">Statue photographs</a> are credited to their photographers.</p>
     <p class="caps">Album artwork via Apple CDN · Zero tracking or analytics</p>
