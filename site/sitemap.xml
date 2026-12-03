@@ -8,8 +8,8 @@
     <priority>1.0</priority>
     <image:image>
       <image:loc>https://munnighosh965-droid.github.io/AURA/assets/media/share.jpg</image:loc>
-      <image:title>AURA Music Player — AMOLED Android Music Player &amp; Automix DJ</image:title>
-      <image:caption>AURA Music Player free open-source pure AMOLED black Android app with LoopMix Automix and DJ Desk</image:caption>
+      <image:title>AURA Music Player — AMOLED Android Music Player &amp; LoopMix Automix</image:title>
+      <image:caption>AURA Music Player free open-source pure AMOLED black Android app with LoopMix Automix</image:caption>
     </image:image>
     <image:image>
       <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/listen.jpg</image:loc>
@@ -20,11 +20,6 @@
       <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/now-playing.jpg</image:loc>
       <image:title>AURA Now Playing screen</image:title>
       <image:caption>AURA Now Playing screen with full-bleed cover art, codec readout and radial arc dial</image:caption>
-    </image:image>
-    <image:image>
-      <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/dj-desk.jpg</image:loc>
-      <image:title>AURA Pro Dual-Deck DJ Desk</image:title>
-      <image:caption>AURA Dual-Deck DJ Desk with waveforms, platters, 3-band EQ, filter, echo and 16B mix crossfader</image:caption>
     </image:image>
     <image:image>
       <image:loc>https://munnighosh965-droid.github.io/AURA/assets/screens/library.jpg</image:loc>
