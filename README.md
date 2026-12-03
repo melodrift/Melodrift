@@ -28,6 +28,18 @@ AURA is crafted like a fine instrument: true `#000000` AMOLED black across surfa
 
 <p align="center"><a href="https://munnighosh965-droid.github.io/AURA/">AURA Official Website</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/munnighosh965-droid/AURA/releases/latest/download/AURA.apk">Download APK</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/munnighosh965-droid/AURA/releases/latest">Releases</a></p>
 
+## Why AURA?
+
+**Looking for the best free Android music player with no ads, true AMOLED black, and real Automix?** AURA is a free, open-source (GPL-3.0) Android music player built on pure `#000000` AMOLED surfaces, with a native C++ **LoopMix Automix** engine for beat-aligned transitions, lossless FLAC/ALAC/WAV/OPUS playback, 39 AutoEq headphone curves, synced word-by-word lyrics, YouTube Music streaming and Spotify library sync — zero ads, zero tracking, no subscription.
+
+Guides on the official site:
+
+- [AURA vs Poweramp, Namida, Musicolet & Retro](https://munnighosh965-droid.github.io/AURA/compare.html)
+- [Android Automix explained](https://munnighosh965-droid.github.io/AURA/automix.html)
+- [Best AMOLED music player for Android](https://munnighosh965-droid.github.io/AURA/amoled-music-player.html)
+- [Best free Android music player with no ads](https://munnighosh965-droid.github.io/AURA/free-music-player-no-ads.html)
+- [Best free Spotify alternative for Android](https://munnighosh965-droid.github.io/AURA/spotify-alternative.html)
+
 ## Download
 
 1. Download **[AURA.apk](https://github.com/munnighosh965-droid/AURA/releases/latest/download/AURA.apk)** from the [latest release](https://github.com/munnighosh965-droid/AURA/releases/latest).
