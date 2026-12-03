@@ -1,0 +1,6 @@
+AURA is a free, open-source pure-black AMOLED music player for Android with a native C++ LoopMix Automix engine for beat-aligned transitions, lossless FLAC/ALAC/WAV/OPUS playback, 39 measured AutoEq headphone curves, ReplayGain-style volume normalisation, word-by-word synced lyrics, YouTube Music streaming and Spotify library sync.
+
+Zero ads, zero tracking, no subscription. GPL-3.0. Requires Android 10 or later.
+
+Website: https://munnighosh965-droid.github.io/AURA/
+Source: https://github.com/munnighosh965-droid/AURA
