@@ -27,4 +27,22 @@
       <image:caption>AURA Library view with Playlists, Kept offline tracks and local phone audio</image:caption>
     </image:image>
   </url>
+  <url>
+    <loc>https://munnighosh965-droid.github.io/AURA/compare.html</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://munnighosh965-droid.github.io/AURA/automix.html</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://munnighosh965-droid.github.io/AURA/amoled-music-player.html</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
 </urlset>
