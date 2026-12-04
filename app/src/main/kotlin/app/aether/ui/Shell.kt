@@ -323,7 +323,7 @@ fun Shell() {
     val updateState by container.updates.state.collectAsStateWithLifecycle()
     val offered = (updateState as? app.aether.update.UpdateState.Offer)?.release?.version?.toString()
     LaunchedEffect(offered) {
-        if (offered != null && player.visible) keep.note("AURA $offered is out")
+        if (offered != null && player.visible) keep.note("Melodrift $offered is out")
     }
 
     AutoQueue(actions)
@@ -699,7 +699,7 @@ internal fun DayCapsule(modifier: Modifier = Modifier, backdrop: Backdrop? = Loc
     Row(
         modifier
             .height(32.dp)
-            .semantics { contentDescription = "AURA. $day" }
+            .semantics { contentDescription = "Melodrift. $day" }
             .liquidGlass(Corners.Pill, GlassWeight.Key, tint = Ash, backdrop = backdrop)
             .padding(start = 5.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

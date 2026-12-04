@@ -93,7 +93,7 @@ import kotlinx.coroutines.delay
  * The welcome's wordmark: Aether, signed in the script, the size the boot film's resolves to, with
  * a faint halo of its own light so it stands forward of the dark water.
  */
-val MastheadStyle = Type.Inscription.copy(fontSize = 68.sp, lineHeight = 76.sp, shadow = Shadow(Color.White.copy(alpha = 0.24f), blurRadius = 38f))
+val MastheadStyle = Type.Inscription.copy(fontSize = 52.sp, lineHeight = 60.sp, shadow = Shadow(Color.White.copy(alpha = 0.24f), blurRadius = 38f))
 
 /**
  * The first visit: dark water at night, moving slowly, light catching its ripples in silver (a
@@ -153,7 +153,7 @@ fun Onboarding(onDone: () -> Unit, modifier: Modifier = Modifier) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Txt(
-                    "Aura",
+                    "Melodrift",
                     MastheadStyle,
                     modifier = Modifier
                         .onGloballyPositioned { arrival.masthead = it.boundsInRoot() }

@@ -257,7 +257,7 @@ class SpotifyToken(
     }
 
     private companion object {
-        const val BRIDGE_NAME = "AuraSpotifyTokenBridge"
+        const val BRIDGE_NAME = "MelodriftSpotifyTokenBridge"
         const val HARVEST_TIMEOUT_MS = 20_000L
         const val DEFAULT_TOKEN_LIFETIME_MS = 3_600_000L
         const val SPOTIFY_UA =

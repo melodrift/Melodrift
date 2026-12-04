@@ -327,7 +327,7 @@ class UpdateCenter internal constructor(
             // take a release's APK, and only the listener's own AURA looks for one by itself.
             val release = app.packageName == RELEASE_PACKAGE
             return UpdateCenter(
-                net = HttpsUpdateNet("AURA/$name (Android music player; update check)"),
+                net = HttpsUpdateNet("Melodrift/$name (Android music player; update check)"),
                 store = PrefsUpdateStore(app),
                 installer = PackageUpdateInstaller(app),
                 current = Version.of(name) ?: Version(listOf(0), "0"),

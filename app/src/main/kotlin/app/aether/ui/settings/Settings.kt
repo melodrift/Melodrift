@@ -155,7 +155,7 @@ fun SettingsScreen() {
             Column(Modifier.fillMaxWidth().padding(horizontal = Space.edge + 12.dp).padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt("Settings", Type.Monument, align = TextAlign.Center)
                 Spacer(Modifier.height(14.dp))
-                Txt("How AURA sounds, how it moves, and what it keeps.", Type.Aside, color = Ink.Grey, align = TextAlign.Center)
+                Txt("How Melodrift sounds, how it moves, and what it keeps.", Type.Aside, color = Ink.Grey, align = TextAlign.Center)
             }
         }
         item {
@@ -164,7 +164,7 @@ fun SettingsScreen() {
                     Words(
                         "YouTube Music",
                         if (session != null) "Signed in. Home, your library and mixes are your own."
-                        else "Sign in on Google's own page for your Home, library and mixes. AURA never sees your password.",
+                        else "Sign in on Google's own page for your Home, library and mixes. Melodrift never sees your password.",
                         Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(18.dp))
@@ -182,7 +182,7 @@ fun SettingsScreen() {
                     Words(
                         "Spotify",
                         if (spotifySession != null) "Signed in. Your Spotify playlists, Liked Songs and song Canvas videos are active."
-                        else "Sign in on Spotify's own page for your Spotify playlists, Liked Songs and Canvas videos. AURA never sees your password.",
+                        else "Sign in on Spotify's own page for your Spotify playlists, Liked Songs and Canvas videos. Melodrift never sees your password.",
                         Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(18.dp))
@@ -208,7 +208,7 @@ fun SettingsScreen() {
             Section("II", "Sources") {
                 Words(
                     "Your own sources",
-                    "Add a source by its address: your own server, or a library that speaks the addon protocol BitChord and LastWave use. For a song from YouTube Music, your sources are asked first for an exact copy (the same recording, the same length); the first that has one plays it, lossless when it is, and YouTube Music plays whatever they don't have. AURA plays open media only, and ships no sources.",
+                    "Add a source by its address: your own server, or a library that speaks the addon protocol BitChord and LastWave use. For a song from YouTube Music, your sources are asked first for an exact copy (the same recording, the same length); the first that has one plays it, lossless when it is, and YouTube Music plays whatever they don't have. Melodrift plays open media only, and ships no sources.",
                     Modifier.padding(vertical = 18.dp),
                 )
                 val output by container.losslessOutput.state.collectAsStateWithLifecycle()
@@ -235,7 +235,7 @@ fun SettingsScreen() {
                     Words(
                         "Music folders",
                         phoneFolders?.let { f -> songsIncluded(f, phoneChoice).let { n -> "${songCount(n)} from the folders you've chosen. Voice notes and other apps' audio are left out unless you add them." } }
-                            ?: "Choose which of the phone's folders AURA reads. They show on Listen, under On this phone.",
+                            ?: "Choose which of the phone's folders Melodrift reads. They show on Listen, under On this phone.",
                         Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(18.dp))
@@ -245,7 +245,7 @@ fun SettingsScreen() {
                 Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words(
                         "Lyrics files",
-                        if (lyricsFolders.isEmpty()) "A song's words are read from its own file. To read .lrc files beside your songs (Song.lrc for Song.flac), let AURA read the folder they're in."
+                        if (lyricsFolders.isEmpty()) "A song's words are read from its own file. To read .lrc files beside your songs (Song.lrc for Song.flac), let Melodrift read the folder they're in."
                         else "The .lrc files in ${lyricsFolders.joinToString { folderName(it) }}, for the songs beside them, and the words inside every song's own file.",
                         Modifier.weight(1f),
                     )
@@ -362,15 +362,15 @@ fun SettingsScreen() {
                     "In Verse, the Latin letters are sung as the line, large, each word lighting as it's sung, and the words in their own script go beneath them, smaller. Off, the words are sung in their own script and the Latin letters go beneath.",
                     latinFirst,
                 ) { settings.setLatinFirst(!latinFirst) }
-                // Only for a TV that shows AURA's own screen: Google's standard player shows no words.
+                // Only for a TV that shows Melodrift's own screen: Google's standard player shows no words.
                 if (app.aether.cast.CastOptions.ownReceiver(context)) Toggle(
                     "Lyrics on the TV",
-                    "Casting to a TV that shows AURA's own screen, the words come up full screen there with the song, as they're sung, the song's name above them and where the words are from below. Off, the TV opens on the song. Either way, the OK key on the TV's remote turns them on and off.",
+                    "Casting to a TV that shows Melodrift's own screen, the words come up full screen there with the song, as they're sung, the song's name above them and where the words are from below. Off, the TV opens on the song. Either way, the OK key on the TV's remote turns them on and off.",
                     castLyrics,
                 ) { settings.setCastLyrics(!castLyrics) }
                 Toggle(
                     "Words on the cover",
-                    "Now Playing's cover carries its song in small capitals across it: AURA's mark and its place in the queue, lines of its words, its name. Off, the cover is only the cover.",
+                    "Now Playing's cover carries its song in small capitals across it: Melodrift's mark and its place in the queue, lines of its words, its name. Off, the cover is only the cover.",
                     coverWords,
                 ) { settings.setCoverWords(!coverWords) }
                 Toggle(
@@ -423,7 +423,7 @@ fun SettingsScreen() {
                 Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words(
                         "Your playlists",
-                        "Bring playlists in from a file or a public playlist's link (Spotify, Apple Music, M3U, CSV, AURA's own), or keep every one of yours, and your liked songs, in one AURA file. Nothing is ever doubled.",
+                        "Bring playlists in from a file or a public playlist's link (Spotify, Apple Music, M3U, CSV, Melodrift's own), or keep every one of yours, and your liked songs, in one Melodrift file. Nothing is ever doubled.",
                         Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(16.dp))
@@ -442,13 +442,13 @@ fun SettingsScreen() {
                 if (container.updates.looksByItself) {
                     Toggle(
                         "Look for updates",
-                        "When AURA opens, it asks GitHub, at most every few hours, whether there's a newer release, and offers it. Nothing about you goes with the question. The update is checked against the release and signed like your AURA before Android is asked to install it.",
+                        "When Melodrift opens, it asks GitHub, at most every few hours, whether there's a newer release, and offers it. Nothing about you goes with the question. The update is checked against the release and signed like your Melodrift before Android is asked to install it.",
                         updatesAutomatic,
                     ) { container.updates.setAutomatic(!updatesAutomatic) }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words(
-                        "AURA ${container.updates.version}",
+                        "Melodrift ${container.updates.version}",
                         if (container.updates.looksByItself) "The version on this phone." else "A test build: it looks for updates only when asked, and a release installs from GitHub.",
                         Modifier.weight(1f),
                     )
@@ -460,18 +460,18 @@ fun SettingsScreen() {
         }
         item {
             Section("X", "Privacy") {
-                Paragraph("AURA has no analytics and no telemetry. Your likes, playlists and history stay on this phone. Signed-in YouTube Music and Spotify sessions are sealed with the Android Keystore and leave the phone only to ask their own services. The only other requests it makes are the ones that load pages and play music, timed lyrics, song video, artist and album art, and update checks.")
+                Paragraph("Melodrift has no analytics and no telemetry. Your likes, playlists and history stay on this phone. Signed-in YouTube Music and Spotify sessions are sealed with the Android Keystore and leave the phone only to ask their own services. The only other requests it makes are the ones that load pages and play music, timed lyrics, song video, artist and album art, and update checks.")
             }
         }
         item {
             Section("XI", "About") {
                 Spacer(Modifier.height(16.dp))
-                Txt("AURA ${container.updates.version}", Type.TitleSmall)
-                // What went wrong last time AURA closed by itself: kept on the phone, sent only if you send it.
+                Txt("Melodrift ${container.updates.version}", Type.TitleSmall)
+                // What went wrong last time Melodrift closed by itself: kept on the phone, sent only if you send it.
                 var crash by remember { mutableStateOf(app.aether.CrashNote.read(context)) }
                 crash?.let { note ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Words("AURA closed by itself", "What went wrong is kept on this phone. Share it with whoever makes AURA, if you like; nothing is sent otherwise.", Modifier.weight(1f))
+                        Words("Melodrift closed by itself", "What went wrong is kept on this phone. Share it with whoever makes Melodrift, if you like; nothing is sent otherwise.", Modifier.weight(1f))
                         Spacer(Modifier.width(12.dp))
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassPill("Share", small = true, onClick = {
@@ -574,8 +574,8 @@ private fun AddedSource(
             wantsLossless && !output.capable -> "$host. It asks to be used only with an output that carries lossless audio: wired or USB headphones, HDMI, or Bluetooth on LDAC, LHDC or aptX Lossless. " +
                 when {
                     output.bluetoothCodec != null -> "Your headphones are on ${output.bluetoothCodec}, so it waits."
-                    output.bluetoothCodecUnknown && !nearbyGranted -> "Android tells AURA your headphones' codec only with Nearby devices."
-                    output.needsCompanion -> "Android names your headphones' codec only to an app it knows them by: allow AURA once, and it can tell when they play over LDAC."
+                    output.bluetoothCodecUnknown && !nearbyGranted -> "Android tells Melodrift your headphones' codec only with Nearby devices."
+                    output.needsCompanion -> "Android names your headphones' codec only to an app it knows them by: allow Melodrift once, and it can tell when they play over LDAC."
                     output.bluetoothCodecUnknown -> "Android hasn't named your headphones' codec yet: it does when they connect."
                     else -> "None is connected, so it waits."
                 } + (companionTrouble?.let { " ($it)" }.orEmpty())

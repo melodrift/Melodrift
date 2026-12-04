@@ -231,7 +231,7 @@ private suspend fun buildHeroMorph(
         }
         if (gpu == null && fallback == null) null else HeroMorph(gpu, fallback)
     }
-}.onFailure { Log.w("AURA", "Hero dot morph unavailable", it) }.getOrNull()
+}.onFailure { Log.w("Melodrift", "Hero dot morph unavailable", it) }.getOrNull()
 
 private val HeroPrint = ArtTreatment.Halftone(dotDp = 2.4f, angle = 0.6f, contrast = 1.25f, colour = true)
 

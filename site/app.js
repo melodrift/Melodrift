@@ -1,4 +1,4 @@
-// AURA's site. No libraries and nothing fetched from anyone else: this page is the app's own world.
+// Melodrift's site. No libraries and nothing fetched from anyone else: this page is the app's own world.
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 const coarse = matchMedia('(pointer: coarse)').matches
@@ -412,7 +412,7 @@ async function start() {
   try {
     dots = new Dots(document.getElementById('dots'))
   } catch (e) {
-    console.warn('AURA: the dots need WebGL', e)
+    console.warn('Melodrift: the dots need WebGL', e)
     document.documentElement.classList.add('no-gl')
     lift()
     return

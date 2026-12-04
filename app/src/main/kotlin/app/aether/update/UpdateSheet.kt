@@ -65,15 +65,15 @@ fun UpdateSheet(updates: UpdateCenter) {
     ) {
         when (val s = state) {
             UpdateState.Idle, UpdateState.Checking -> {
-                Heading("Software update", "Looking for a newer AURA", listOf("Asking GitHub for the newest release. Nothing about you goes with it."))
+                Heading("Software update", "Looking for a newer Melodrift", listOf("Asking GitHub for the newest release. Nothing about you goes with it."))
                 Box(Modifier.fillMaxWidth().padding(top = 28.dp), contentAlignment = Alignment.Center) { GridDots() }
             }
             is UpdateState.UpToDate -> {
-                Heading("Software update", "AURA is up to date", listOf("You have the newest version, ${s.current}."))
+                Heading("Software update", "Melodrift is up to date", listOf("You have the newest version, ${s.current}."))
                 Actions(listOf(Action(Glyph.Check, "Done") { updates.dismiss() }))
             }
             is UpdateState.Offer -> {
-                Heading("A new edition", "AURA ${s.release.version}", s.highlights.ifEmpty { listOf("A newer version is out.") }, changes = s.highlights.isNotEmpty())
+                Heading("A new edition", "Melodrift ${s.release.version}", s.highlights.ifEmpty { listOf("A newer version is out.") }, changes = s.highlights.isNotEmpty())
                 Actions(
                     listOfNotNull(
                         if (s.canInstall) {
@@ -85,39 +85,39 @@ fun UpdateSheet(updates: UpdateCenter) {
                     ),
                 )
                 if (!s.canInstall && s.release.apk != null) {
-                    Note("This copy of AURA is a test build, so the release installs from its page on GitHub.")
+                    Note("This copy of Melodrift is a test build, so the release installs from its page on GitHub.")
                 }
             }
             is UpdateState.Downloading -> {
                 val progress = s.total?.let { (s.done.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
                 Heading(
                     "Downloading",
-                    "AURA ${s.release.version}",
-                    listOf(s.total?.let { "${megabytes(s.done)} of ${megabytes(it)}" } ?: megabytes(s.done), "Keep listening: pull this away, and AURA asks again when it's ready."),
+                    "Melodrift ${s.release.version}",
+                    listOf(s.total?.let { "${megabytes(s.done)} of ${megabytes(it)}" } ?: megabytes(s.done), "Keep listening: pull this away, and Melodrift asks again when it's ready."),
                 )
                 Filling(progress)
                 Actions(listOf(Action(Glyph.Close, "Stop") { updates.cancel() }))
             }
             is UpdateState.Verifying -> {
-                Heading("Checking the download", "AURA ${s.release.version}", listOf("Making sure it's the release, and signed like your AURA."))
+                Heading("Checking the download", "Melodrift ${s.release.version}", listOf("Making sure it's the release, and signed like your Melodrift."))
                 Filling(1f)
             }
             is UpdateState.NeedsPermission -> {
-                Heading("One more step", "Allow AURA to install updates", listOf("Android asks once. Turn on Allow from this source, then come back to AURA."))
+                Heading("One more step", "Allow Melodrift to install updates", listOf("Android asks once. Turn on Allow from this source, then come back to Melodrift."))
                 Actions(listOf(Action(Glyph.Forward, "Open Android settings") { openSettings(context, updates) }, github(s.release)))
             }
             is UpdateState.Installing -> {
-                Heading("Installing", "AURA ${s.release.version}", listOf("Android asks you to confirm. AURA closes while it updates; your library stays as it is."))
+                Heading("Installing", "Melodrift ${s.release.version}", listOf("Android asks you to confirm. Melodrift closes while it updates; your library stays as it is."))
             }
             is UpdateState.Failed -> {
                 val (title, line) = when (s.problem) {
-                    UpdateProblem.NO_CONNECTION -> "Couldn't look for updates" to "AURA couldn't reach GitHub. Check your connection and try again."
+                    UpdateProblem.NO_CONNECTION -> "Couldn't look for updates" to "Melodrift couldn't reach GitHub. Check your connection and try again."
                     UpdateProblem.RATE_LIMITED -> "Couldn't look for updates" to "GitHub asked for fewer checks from this network. Try again in an hour."
                     UpdateProblem.NOTHING_TO_DOWNLOAD -> "Nothing to download here" to "This release has no app attached. Get it from its page on GitHub."
                     UpdateProblem.DOWNLOAD -> "The download stopped" to "It didn't finish. Check your connection and try again, or get it from GitHub."
                     UpdateProblem.CORRUPT -> "The download doesn't match" to "It isn't the file the release lists, so it wasn't installed. Try again, or get it from GitHub."
-                    UpdateProblem.OTHER_APP -> "This can't replace your AURA" to "It isn't signed like the AURA on your phone, so Android won't install it over it. Get it from GitHub instead."
-                    UpdateProblem.NOT_NEWER -> "Nothing newer to install" to "The download isn't newer than your AURA."
+                    UpdateProblem.OTHER_APP -> "This can't replace your Melodrift" to "It isn't signed like the Melodrift on your phone, so Android won't install it over it. Get it from GitHub instead."
+                    UpdateProblem.NOT_NEWER -> "Nothing newer to install" to "The download isn't newer than your Melodrift."
                     UpdateProblem.INSTALL -> "The update didn't install" to (s.detail?.let { "Android said: ${it.take(120)}. " }.orEmpty() + "Try again, or get it from GitHub.")
                 }
                 Heading("Software update", title, listOf(line))
@@ -148,7 +148,7 @@ private fun Heading(strap: String, title: String, lines: List<String>, changes: 
     Txt(title, Type.Display, modifier = Modifier.padding(start = 4.dp, top = 14.dp, end = 4.dp))
     Spacer(Modifier.height(10.dp))
     lines.forEachIndexed { i, line ->
-        val prose = !changes || (i == 0 && (line.startsWith("AURA", ignoreCase = true) || line.startsWith("AETHER", ignoreCase = true)))
+        val prose = !changes || (i == 0 && (line.startsWith("Melodrift", ignoreCase = true) || line.startsWith("AURA", ignoreCase = true) || line.startsWith("AETHER", ignoreCase = true)))
         Row(Modifier.padding(horizontal = 4.dp, vertical = 3.dp)) {
             if (!prose) Txt("—", Type.Body, color = Ink.Dim, modifier = Modifier.width(22.dp))
             Txt(line, Type.Body, color = Ink.Grey)

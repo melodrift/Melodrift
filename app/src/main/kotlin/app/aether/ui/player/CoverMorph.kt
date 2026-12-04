@@ -191,7 +191,7 @@ internal fun CoverMorph(
                 if (gpu == null && fallback == null) return@withContext null
                 MorphPayload(from, to, colour, size, gpu, fallback)
             }
-        }.onFailure { Log.w("AURA", "cover particle morph unavailable", it) }.getOrNull()
+        }.onFailure { Log.w("Melodrift", "cover particle morph unavailable", it) }.getOrNull()
             ?.also { cached.value = it }
     }
 

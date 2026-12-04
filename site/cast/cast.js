@@ -297,7 +297,7 @@
     const said = (s.words && s.words.lines ? s.words.lines.map((l) => (l[1] || '').trim()) : []).filter((l) => l && l.length < 40)
     const distinct = [...new Set(said)].slice(0, 9)
     const firstPart = (s.format || '').split(/\s{2,}/)[0].trim()
-    const head = ['Aether', typeof s.index === 'number' ? 'Nº ' + s.index : '', s.year ? String(s.year) : (s.album || ''), firstPart]
+    const head = ['Melodrift', typeof s.index === 'number' ? 'Nº ' + s.index : '', s.year ? String(s.year) : (s.album || ''), firstPart]
     const middle = distinct.length ? distinct : [s.artist, s.album, s.duration ? clock(s.duration) : '', s.explicit ? 'Explicit' : ''].filter(Boolean)
     while (middle.length < 9) middle.push('')
     const tail = [splitTitle(s.title)[0], (s.artist || '').split(/,|&/)[0].trim(), s.duration ? clock(s.duration) : '']
@@ -393,7 +393,7 @@
     words.placed = false
     words.timed = !!(w && w.timed)
     el.lines.className = 'lines' + (w && !w.timed ? ' untimed' : '')
-    el.credit.textContent = w && w.by ? 'Words: ' + w.by + (w.estimated ? '  ·  timed by AETHER' : '') : ''
+    el.credit.textContent = w && w.by ? 'Words: ' + w.by + (w.estimated ? '  ·  timed by Melodrift' : '') : ''
     if (!w || !w.lines || w.instrumental) return
     w.lines.forEach(([start, text], i) => {
       const div = document.createElement('div')
@@ -752,7 +752,7 @@
       c.fillStyle = '#000'
       c.fillRect(0, 0, W, H)
       // The name, drawn toward the mouth as the screen is, and moved by the wave as it passes.
-      const size = 15 * W / 192
+      const size = 10.5 * W / 192
       const cx = W / 2
       const cy = H / 2 - 1.2 * W / 192
       const dist = Math.hypot(cx - mx, cy - my)
@@ -765,7 +765,7 @@
       c.font = `${size}px 'Pinyon Script'`
       c.textAlign = 'center'
       c.textBaseline = 'middle'
-      c.fillText('Aether', 0, 0)
+      c.fillText('Melodrift', 0, 0)
       c.restore()
       if (tw > 0) {
         // Where the wave has been, the song shows through: a little behind its front, softly.
