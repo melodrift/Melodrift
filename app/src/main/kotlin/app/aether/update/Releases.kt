@@ -56,8 +56,9 @@ internal object Releases {
         val page = o.str("html_url")?.takeIf { it.startsWith("https://github.com/") } ?: return null
         val assets = (o["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { it.str("name")?.endsWith(".apk", ignoreCase = true) == true }
-        // Prefer the AURA APK asset (`AURA.apk`), falling back cleanly to AETHER-named assets or a single APK.
-        val asset = assets.firstOrNull { it.str("name")?.startsWith("AURA", ignoreCase = true) == true }
+        // Prefer Melodrift APK asset (`Melodrift.apk`), falling back cleanly to legacy AURA/AETHER assets or a single APK.
+        val asset = assets.firstOrNull { it.str("name")?.startsWith("Melodrift", ignoreCase = true) == true }
+            ?: assets.firstOrNull { it.str("name")?.startsWith("AURA", ignoreCase = true) == true }
             ?: assets.firstOrNull { it.str("name")?.startsWith("AETHER", ignoreCase = true) == true }
             ?: assets.singleOrNull()
         val apk = asset?.let { a ->
@@ -85,7 +86,11 @@ internal object Releases {
 internal object ReleaseNotes {
     fun short(notes: String, max: Int = 5): List<String> {
         val paragraphs = notes.replace("\r", "").split(Regex("\n\\s*\n")).map { p -> p.lines().joinToString(" ") { it.trim() }.trim() }
-        val summary = paragraphs.firstOrNull { it.startsWith("**AURA", ignoreCase = true) || it.startsWith("**AETHER", ignoreCase = true) }?.let(::plain)?.takeIf { it.isNotBlank() }
+        val summary = paragraphs.firstOrNull {
+            it.startsWith("**Melodrift", ignoreCase = true) ||
+                it.startsWith("**AURA", ignoreCase = true) ||
+                it.startsWith("**AETHER", ignoreCase = true)
+        }?.let(::plain)?.takeIf { it.isNotBlank() }
         val sections = LinkedHashMap<String, MutableList<String>>()
         var section = ""
         var bullet: StringBuilder? = null

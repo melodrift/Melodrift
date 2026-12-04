@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Android Automix Music Player — How Melodrift LoopMix Beat-Aligned Transitions Work</title>
+<meta name="description" content="What is Automix on Android? How Melodrift's LoopMix engine builds beat-aligned, loudness-matched transitions between songs — a free Spotify Automix alternative for local files, YouTube Music and Spotify playlists.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://melodrift.github.io/automix.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Melodrift Music Player">
+<meta property="og:title" content="Android Automix Explained — Melodrift LoopMix Beat-Aligned Transitions">
+<meta property="og:description" content="Automix vs crossfade, how LoopMix analyses beats and phrases, and how to turn it on in Melodrift.">
+<meta property="og:url" content="https://melodrift.github.io/automix.html">
+<meta property="og:image" content="https://melodrift.github.io/assets/media/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "Android Automix explained: how Melodrift LoopMix beat-aligned transitions work",
+  "dateModified": "2026-12-04",
+  "author": {"@type": "Organization", "name": "Melodrift", "url": "https://github.com/melodrift"},
+  "mainEntityOfPage": "https://melodrift.github.io/automix.html"
+}
+</script>
+<style>body{background:#000;color:#f2f2f2;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;line-height:1.65}main{max-width:820px;margin:0 auto;padding:48px 20px 72px}h1{font-size:34px;line-height:1.15}h2{margin-top:40px;font-size:24px}a{color:#9ecbff}.lede{font-size:18px;opacity:.92}code{background:#161616;padding:1px 6px;border-radius:4px}</style>
+</head>
+<body>
+<main>
+<p><a href="./">&larr; Melodrift Music Player</a></p>
+<h1>Android Automix: how Melodrift's LoopMix transitions work</h1>
+<p class="lede"><strong>Short answer:</strong> Automix blends the end of one song seamlessly into the start of the next — aligned to the beat, matched in loudness, and timed to musical phrases. Melodrift's LoopMix engine does this on-device for your whole queue: local files, YouTube Music streams and synced Spotify playlists. It is free, works offline for local music, and needs no subscription.</p>
+
+<h2>Automix vs crossfade vs gapless</h2>
+<p><strong>Gapless</strong> playback removes the silence between tracks but starts the next song only after the previous one ends. <strong>Crossfade</strong> overlaps the two songs and fades volume, but ignores tempo — a slow ballad can crash into a fast beat mid-bar. <strong>Automix</strong> goes further: it analyses both tracks in advance, finds compatible cue points, and overlaps them on the beat so the transition feels intentional, like a continuous mix.</p>
+
+<h2>How LoopMix builds a transition</h2>
+<p>LoopMix is a native C++ engine (<code>libaether_loopmix.so</code>) with a <code>TransitionPlanner</code> that prepares each handoff before you hear it:</p>
+<ul>
+<li><strong>Tempo and beat-grid analysis</strong> — estimates BPM, downbeats and beat positions for the outgoing and incoming tracks.</li>
+<li><strong>Vocal and phrase detection</strong> — avoids cutting through a sung line by choosing phrase boundaries for the overlap.</li>
+<li><strong>Beat-aligned overlap</strong> — starts the next track so its downbeat lands with the current track's grid.</li>
+<li><strong>Loudness matching</strong> — levels the two tracks so the mix doesn't jump in volume, working with Melodrift's −14 LUFS volume normalisation.</li>
+<li><strong>Fallback safety</strong> — if a clean blend isn't possible, it degrades to a tidy cut instead of a messy overlap.</li>
+</ul>
+<p>All analysis happens on your phone. No listening data leaves the device, and local-file Automix works fully offline.</p>
+
+<h2>A free Spotify Automix alternative on Android</h2>
+<p>Spotify's Automix is limited to certain playlists inside Spotify's own app. Melodrift applies Automix to <em>your</em> queue: local FLAC/MP3 libraries, YouTube Music playback, and Spotify Liked Songs and playlists you sync into Melodrift. If you want beat-aligned transitions across your own files without a subscription, that is the gap LoopMix fills.</p>
+
+<h2>How to turn on Automix in Melodrift</h2>
+<ol>
+<li>Open Melodrift and go to <strong>Settings → Sound → Automix</strong>.</li>
+<li>Enable Queue Automix.</li>
+<li>Play any queue — an album, a playlist, or shuffled local tracks — and listen for the beat-aligned handoffs.</li>
+</ol>
+
+<h2>Questions people ask</h2>
+<h3>Does Automix work with lossless FLAC files?</h3>
+<p>Yes. LoopMix works with Melodrift's local lossless playback (FLAC, ALAC, WAV, OPUS) and keeps the floating-point decoder path when no tuning is applied.</p>
+<h3>Does Automix need internet?</h3>
+<p>For local files, no — analysis and mixing are on-device. Streaming tracks obviously need a connection to stream, but the mixing itself is still local.</p>
+<h3>Which Android music player has the best Automix?</h3>
+<p>Most Android players offer crossfade rather than true beat-matched Automix. Melodrift was designed around LoopMix from the start, pairing it with a pure-black AMOLED interface and AutoEq headphone correction. Compare it with Poweramp, Namida and others in <a href="compare.html">our honest comparison</a>.</p>
+
+<p><a href="./">Download Melodrift Music Player</a> · <a href="amoled-music-player.html">Why pure-black AMOLED matters</a></p>
+</main>
+</body>
+</html>

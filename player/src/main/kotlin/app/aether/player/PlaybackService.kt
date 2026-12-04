@@ -983,7 +983,7 @@ class PlaybackService : MediaLibraryService() {
             Futures.immediateFuture(
                 LibraryResult.ofItem(
                     MediaItem.Builder().setMediaId("root").setMediaMetadata(
-                        androidx.media3.common.MediaMetadata.Builder().setIsBrowsable(true).setIsPlayable(false).setTitle("AURA").build(),
+                        androidx.media3.common.MediaMetadata.Builder().setIsBrowsable(true).setIsPlayable(false).setTitle("Melodrift").build(),
                     ).build(),
                     params,
                 ),

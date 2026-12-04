@@ -20,7 +20,7 @@
         android:name=".AetherApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="AURA"
+        android:label="Melodrift"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Aether">

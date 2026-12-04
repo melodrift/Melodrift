@@ -225,7 +225,7 @@ fun MetalCardOverlay(export: CardExport, onSaved: (String) -> Unit) {
         }
         saved = uri
         busy = false
-        onSaved("Saved to Pictures / AURA")
+        onSaved("Saved to Pictures / Melodrift")
         share(context, uri)
     }
 
@@ -306,8 +306,8 @@ fun MetalCardOverlay(export: CardExport, onSaved: (String) -> Unit) {
 }
 
 private fun fileName(content: CardContent): String = when (content) {
-    is CardContent.Profile -> "AURA card"
-    is CardContent.Song -> "AURA " + content.track.title.replace(Regex("[^\\p{L}\\p{N} ]"), "").trim().take(40)
+    is CardContent.Profile -> "Melodrift card"
+    is CardContent.Song -> "Melodrift " + content.track.title.replace(Regex("[^\\p{L}\\p{N} ]"), "").trim().take(40)
 }
 
 /** How words are cut into each finish: bright on the black, dark on the silver, each with the edge the metal gives it. */
@@ -367,7 +367,7 @@ private fun Caps(
 @Composable
 private fun Logo(e: Engraving, size: Float, modifier: Modifier = Modifier) {
     BasicText(
-        "Aura",
+        "Melodrift",
         modifier,
         style = TextStyle(brush = e.ink, fontFamily = Script, fontWeight = FontWeight.W400, fontSize = size.sp, lineHeight = (size * 1.2f).sp, shadow = e.edge),
         softWrap = false,
@@ -420,7 +420,7 @@ private fun Modifier.cardShadow(silver: Boolean): Modifier = drawWithCache {
 private fun ProfileFace(d: CardData, e: Engraving) {
     Column(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 24.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Logo(e, 40f)
+            Logo(e, 30f)
             Spacer(Modifier.weight(1f))
             Caps(d.persona, e, 8.5f, spacing = 0.22f, quiet = true)
         }
@@ -590,7 +590,7 @@ private fun SongFace(track: Track, facts: SongFacts, e: Engraving) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Caps(facts.holder.orEmpty(), e, 15f, Modifier.weight(1f), spacing = 0.16f)
                 Spacer(Modifier.width(14.dp))
-                Logo(e, 34f)
+                Logo(e, 26f)
             }
         }
     }
@@ -602,7 +602,7 @@ private fun saveToPhone(context: Context, bitmap: Bitmap, name: String) {
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, "$name ${LocalDate.now()} ${System.currentTimeMillis() % 100000}.png")
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AURA")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Melodrift")
         put(MediaStore.Images.Media.IS_PENDING, 1)
     }
     val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
@@ -615,7 +615,7 @@ private fun saveToPhone(context: Context, bitmap: Bitmap, name: String) {
 /** A copy in the app's own cache to hand to whichever app the listener shares with. */
 private fun shareFile(context: Context, bitmap: Bitmap): Uri {
     val folder = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(folder, "AURA card.png")
+    val file = File(folder, "Melodrift card.png")
     FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }
@@ -624,7 +624,7 @@ private fun share(context: Context, uri: Uri) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        clipData = ClipData.newRawUri("AURA card", uri)
+        clipData = ClipData.newRawUri("Melodrift card", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(send, "Share your card").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))

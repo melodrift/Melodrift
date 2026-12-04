@@ -25,5 +25,5 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     })
 }
 
-/** How AURA names itself to the services it asks: plainly, and nothing about the listener. */
-const val UserAgent = "AURA/3.10 (Android music player)"
+/** How Melodrift names itself to the services it asks: plainly, and nothing about the listener. */
+const val UserAgent = "Melodrift/3.15 (Android music player)"

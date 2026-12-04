@@ -1,4 +1,4 @@
-/* AURA. The app's own world on the web: #000, white, greys, and one red. */
+/* Melodrift. The app's own world on the web: #000, white, greys, and one red. */
 
 @font-face { font-family: 'Pinyon Script'; src: url(assets/fonts/pinyon-script.woff2) format('woff2'); font-display: block; }
 @font-face { font-family: 'EB Garamond'; src: url(assets/fonts/eb-garamond.woff2) format('woff2'); font-weight: 400 800; font-style: normal; font-display: swap; }
@@ -82,7 +82,7 @@ img, video, canvas { display: block; }
 /* Subtle top darken behind nav bar over full-bleed particles. */
 .hero__stage::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 150px; pointer-events: none; background: linear-gradient(rgba(0, 0, 0, .86), rgba(0, 0, 0, .54) 44%, transparent); }
 .hero__title { position: absolute; left: 0; right: 0; bottom: clamp(44px, 8vh, 96px); text-align: center; will-change: transform, opacity; }
-.hero__word { display: block; font-family: var(--script); font-weight: 400; font-size: clamp(120px, min(23vw, 40vh), 460px); line-height: 1; color: var(--white); text-shadow: 0 0 80px rgba(0, 0, 0, .55); padding: .2em 0; margin: -.2em 0; -webkit-mask: linear-gradient(104deg, #000 44%, transparent 56%) 100% 0 / 330% 100% no-repeat; mask: linear-gradient(104deg, #000 44%, transparent 56%) 100% 0 / 330% 100% no-repeat; transition: -webkit-mask-position 2.5s cubic-bezier(.3, .55, .2, 1), mask-position 2.5s cubic-bezier(.3, .55, .2, 1); }
+.hero__word { display: block; font-family: var(--script); font-weight: 400; font-size: clamp(68px, min(14.5vw, 34vh), 300px); line-height: 1; color: var(--white); text-shadow: 0 0 80px rgba(0, 0, 0, .55); padding: .2em 0; margin: -.2em 0; -webkit-mask: linear-gradient(104deg, #000 44%, transparent 56%) 100% 0 / 330% 100% no-repeat; mask: linear-gradient(104deg, #000 44%, transparent 56%) 100% 0 / 330% 100% no-repeat; transition: -webkit-mask-position 2.5s cubic-bezier(.3, .55, .2, 1), mask-position 2.5s cubic-bezier(.3, .55, .2, 1); }
 .ready .hero__word { -webkit-mask-position: 0 0; mask-position: 0 0; transition-delay: .35s; }
 .hero__line { display: block; margin-top: clamp(2px, 1vh, 12px); color: rgba(255, 255, 255, .86); letter-spacing: .52em; margin-right: -.52em; opacity: 0; transition: opacity 1.6s ease; }
 .ready .hero__line { opacity: 1; transition-delay: 1.15s; }
@@ -125,7 +125,7 @@ img, video, canvas { display: block; }
 
 /* I. The name. */
 .name { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: clamp(16px, 3vh, 34px); text-align: center; padding: 14vh var(--gutter) 10vh; }
-.greek { font-size: clamp(76px, min(17.5vw, 38vh), 330px); line-height: 1.02; letter-spacing: .09em; margin-right: -.09em; font-weight: 400; display: flex; opacity: 1 !important; transform: none !important; }
+.greek { font-size: clamp(34px, min(9.2vw, 20vh), 168px); line-height: 1.02; letter-spacing: .09em; margin-right: -.09em; font-weight: 400; display: flex; opacity: 1 !important; transform: none !important; }
 .greek .ch { display: inline-block; background: linear-gradient(180deg, #fff 8%, #cfcfcf 52%, #4c4c4c 96%); -webkit-background-clip: text; background-clip: text; color: transparent; opacity: 0; filter: blur(16px); transform: translateY(16%); transition: opacity 1.6s ease, filter 1.6s ease, transform 1.8s var(--spring); transition-delay: calc(var(--i) * 120ms); }
 .greek.in .ch { opacity: 1; filter: none; transform: none; }
 .theta { position: relative; }
@@ -142,7 +142,7 @@ img, video, canvas { display: block; }
 .lit span { opacity: .13; }
 
 /* II. The room: a phone in the middle of a dark gallery. */
-.room { height: 520vh; }
+.room { height: 400vh; }
 .room__stage { position: sticky; top: 0; height: 100vh; overflow: hidden; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: clamp(24px, 6vw, 110px); padding: 0 var(--gutter); }
 .room__stage::before { content: ''; position: absolute; left: 50%; top: 50%; width: 90vh; height: 90vh; transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgba(255, 255, 255, .09), transparent); pointer-events: none; }
 .room__copy { display: grid; justify-self: end; max-width: 400px; width: 100%; }
@@ -220,7 +220,7 @@ img, video, canvas { display: block; }
 .metal[data-finish='silver'] .medal .r, .metal[data-finish='silver'] .medal line { stroke: rgba(0, 0, 0, .3); }
 .card hr { border: 0; border-top: 1px solid rgba(255, 255, 255, .22); width: 100%; margin: 0; }
 .card__top { display: flex; justify-content: space-between; align-items: center; }
-.card__logo { font-family: var(--script); font-weight: 400; font-size: calc(var(--u) * 40); line-height: 1.2; text-transform: none; padding-right: .2em; }
+.card__logo { font-family: var(--script); font-weight: 400; font-size: calc(var(--u) * 30); line-height: 1.2; text-transform: none; padding-right: .2em; }
 .card__tier { font-size: calc(var(--u) * 8.5); letter-spacing: .22em; }
 .medal { position: relative; width: calc(var(--u) * 148); height: calc(var(--u) * 148); margin: calc(var(--u) * 18) auto calc(var(--u) * 12); }
 .medal svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -263,7 +263,7 @@ img, video, canvas { display: block; }
 .edition { padding: 18vh var(--gutter) 12vh; display: grid; justify-items: center; gap: clamp(36px, 7vh, 70px); }
 .edition__sign { display: grid; justify-items: center; }
 .edition__sign .cross { width: 96px; height: 96px; }
-.edition__word { font-family: var(--script); font-weight: 400; font-size: clamp(90px, 11vw, 190px); line-height: 1.12; }
+.edition__word { font-family: var(--script); font-weight: 400; font-size: clamp(62px, 9.5vw, 150px); line-height: 1.12; }
 .edition__sub { color: var(--grey); letter-spacing: .4em; margin-right: -.4em; }
 .cert { width: min(680px, 100%); border-top: 1px solid var(--hair); }
 .cert > div { display: flex; justify-content: space-between; gap: 24px; align-items: baseline; padding: 13px 2px; border-bottom: 1px solid var(--hair); }
@@ -315,7 +315,7 @@ img, video, canvas { display: block; }
 .dock__drop { position: absolute; left: 5px; top: 5px; width: 46px; height: 38px; border-radius: 99px; background: rgba(255, 255, 255, .13); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 0 0 1px rgba(255, 255, 255, .08); will-change: transform; }
 
 @media (max-width: 900px) {
-  .room { height: 480vh; }
+  .room { height: 360vh; }
   .room__stage { grid-template-columns: 1fr; grid-template-rows: auto 1fr; justify-items: center; gap: 12px; padding-top: 74px; padding-bottom: 84px; }
   .room__copy { justify-self: center; text-align: center; max-width: 440px; order: 0; }
   .plate { justify-items: center; }
@@ -347,7 +347,7 @@ img, video, canvas { display: block; }
   .bar { padding: 18px var(--gutter); }
   .hero { height: 150vh; height: 150svh; }
   .hero__title { bottom: 44px; }
-  .hero__word { font-size: min(27vw, 170px); }
+  .hero__word { font-size: min(17.5vw, 112px); }
   .hero__line { font-size: 9.5px; letter-spacing: .32em; margin-right: -.32em; }
 
   .name, .edition { position: relative; overflow: hidden; }
@@ -358,7 +358,7 @@ img, video, canvas { display: block; }
   .name > *, .edition > *, .lit { position: relative; z-index: 1; }
 
   .name { min-height: 0; padding: 60px var(--gutter) 36px; gap: 12px; }
-  .greek { font-size: 22vw; }
+  .greek { font-size: 9.8vw; }
   .gloss { font-size: 17px; line-height: 1.35; }
   .gloss--sub { font-size: 14.5px; line-height: 1.48; margin-top: -2px; }
   .meander { margin-top: 6px; }
@@ -367,7 +367,7 @@ img, video, canvas { display: block; }
   .creed__stage { top: 13vh; top: 13svh; height: 74vh; height: 74svh; overflow: hidden; }
   .lit { font-size: clamp(29px, 8.4vw, 46px); line-height: 1.2; }
 
-  .room { height: 300vh; height: 300svh; }
+  .room { height: 225vh; height: 225svh; }
   .room__stage { height: 100vh; height: 100svh; grid-template-rows: auto minmax(0, 1fr); gap: 10px; padding: 58px var(--gutter) 16px; }
   .room__stage::before { display: none; }
   .room__glow { display: block; position: absolute; inset: -10%; overflow: hidden; }
@@ -420,7 +420,7 @@ img, video, canvas { display: block; }
 
   .edition { padding: 44px var(--gutter) 26px; gap: 22px; }
   .edition__sign .cross { width: 62px; height: 62px; }
-  .edition__word { font-size: 25vw; }
+  .edition__word { font-size: 16vw; }
   .get { gap: 14px; }
   .get__button { padding: 18px 40px; }
   .cert > div { padding: 9px 2px; }
