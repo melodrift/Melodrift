@@ -451,7 +451,7 @@ fun SettingsScreen() {
                     }
                 }
                 Erase("Listening history", "Everything you've played, gone from this phone.") { scope.launch { container.library.clearHistory() } }
-                Erase("Recent searches", "What you've looked for on Discover.") { scope.launch { container.library.clearSearches() } }
+                Erase("Recent searches", "What you've looked for in Search.") { scope.launch { container.library.clearSearches() } }
             }
         }
         item {

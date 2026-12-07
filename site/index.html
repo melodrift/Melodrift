@@ -209,10 +209,11 @@
   ]
 }
 </script>
+<script src="boot.js?v=1"></script>
 <link rel="preload" href="assets/fonts/pinyon-script.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Cpath d='M16 2l1 12 7 2-7 2-1 12-1-12-7-2 7-2z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=8">
-<noscript><style>[data-reveal],.greek .ch{opacity:1;transform:none;filter:none}.veil{display:none}.hero__word{-webkit-mask:none;mask:none}.hero__line{opacity:1}</style></noscript>
+<link rel="stylesheet" href="styles.css?v=9">
+<noscript><style>.js [data-reveal],[data-reveal],.greek .ch{opacity:1;transform:none;filter:none}.veil{display:none}.hero__word{-webkit-mask:none;mask:none}.hero__line{opacity:1}.closing__glyph{opacity:1;transform:none}</style></noscript>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -351,9 +352,79 @@
     </ul>
   </section>
 
-  <section class="hand" id="hand" data-chapter="3" data-watch>
+  <section class="stage pipeline" id="pipeline" data-chapter="3" aria-labelledby="pipeline-title" data-watch>
+    <div class="stage__pin pipeline__stage">
+      <div class="pipeline__head">
+        <div>
+          <p class="chapter chapter--left"><i>IV</i><span class="caps">The signal</span></p>
+          <h2 class="display" id="pipeline-title">Every sample, accounted&nbsp;for.</h2>
+        </div>
+        <p class="pipeline__readout caps" aria-live="off">
+          <span class="pipeline__dot" aria-hidden="true"></span>
+          <span id="pipe-step-num">STAGE 01/04</span>
+          <span class="pipeline__sep" aria-hidden="true">·</span>
+          <span id="pipe-spec">FLOAT32 · 48.0 KHZ</span>
+        </p>
+      </div>
+
+      <div class="pipeline__canvas">
+        <svg class="pipeline__svg" viewBox="0 0 960 280" role="img" aria-label="Melodrift audio and LoopMix signal path across four stages">
+          <g class="pipeline__ghost" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="1.5" stroke-dasharray="3 6">
+            <path d="M 60 190 C 135 190, 200 92, 300 92"/>
+            <path d="M 300 92 C 395 92, 435 204, 520 204"/>
+            <path d="M 520 204 C 610 204, 650 76, 735 76"/>
+            <path d="M 735 76 C 810 76, 845 140, 900 140"/>
+          </g>
+          <g class="pipeline__legs" fill="none" stroke-width="2.4" stroke-linecap="round">
+            <path pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" stroke="#fff" d="M 60 190 C 135 190, 200 92, 300 92"/>
+            <path pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" stroke="#fff" d="M 300 92 C 395 92, 435 204, 520 204"/>
+            <path pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" stroke="#fff" d="M 520 204 C 610 204, 650 76, 735 76"/>
+            <path pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" stroke="#ff3b30" d="M 735 76 C 810 76, 845 140, 900 140"/>
+          </g>
+          <g class="pipeline__nodes">
+            <g class="pipe-node on" transform="translate(60, 190)">
+              <circle r="5" class="pipe-node__dot"/>
+              <text x="0" y="34" text-anchor="middle">01 FLOAT32</text>
+            </g>
+            <g class="pipe-node" transform="translate(300, 92)">
+              <circle r="5" class="pipe-node__dot"/>
+              <text x="0" y="-22" text-anchor="middle">02 AUTOEQ · −14 LUFS</text>
+            </g>
+            <g class="pipe-node" transform="translate(520, 204)">
+              <circle r="5" class="pipe-node__dot"/>
+              <text x="0" y="34" text-anchor="middle">03 LOOPMIX DSP</text>
+            </g>
+            <g class="pipe-node" transform="translate(735, 76)">
+              <circle r="5" class="pipe-node__dot"/>
+              <text x="0" y="-22" text-anchor="middle">04 OUTPUT PATH</text>
+            </g>
+            <g class="pipe-node" transform="translate(900, 140)">
+              <circle r="6" class="pipe-node__dot"/>
+              <text x="-4" y="34" text-anchor="end">DAC / LDAC</text>
+            </g>
+          </g>
+          <g id="pipe-rider" transform="translate(60 190)">
+            <circle r="13" fill="#ff3b30" opacity="0.28"/>
+            <circle r="4.5" fill="#ffffff"/>
+          </g>
+        </svg>
+      </div>
+
+      <div class="pipeline__foot">
+        <div class="pipeline__bars" aria-hidden="true">
+          <span><i></i></span><span><i></i></span><span><i></i></span><span><i></i></span>
+        </div>
+        <div class="pipeline__caption" aria-live="polite">
+          <h3 class="pipeline__name" id="pipe-title">01 · 32-bit Float Decode</h3>
+          <p class="reading pipeline__body" id="pipe-body">FLAC, ALAC, WAV, and OPUS streams preserve floating-point headroom out of the decoder before any gain trim runs.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="hand" id="hand" data-chapter="4" data-watch>
     <div class="hand__copy">
-      <p class="chapter" data-reveal><i>IV</i><span class="caps">The hand</span></p>
+      <p class="chapter" data-reveal><i>V</i><span class="caps">The hand</span></p>
       <h2 class="display" data-reveal>Take it.</h2>
       <p class="reading" data-reveal>A dial in place of a progress bar. Its red hand is the one colour Melodrift owns, and the only colour on this page.</p>
     </div>
@@ -361,11 +432,11 @@
     <div class="hand__time"><span id="dial-now">1:27</span><span class="aside" id="dial-left">−2:29</span></div>
   </section>
 
-  <section class="metal" id="metal" data-chapter="4" data-finish="black" data-watch>
+  <section class="metal" id="metal" data-chapter="5" data-finish="black" data-watch>
     <div class="metal__stage metal__stage--black" aria-hidden="true"></div>
     <div class="metal__stage metal__stage--silver" aria-hidden="true"></div>
     <div class="metal__copy">
-      <p class="chapter chapter--left" data-reveal><i>V</i><span class="caps">The metal</span></p>
+      <p class="chapter chapter--left" data-reveal><i>VI</i><span class="caps">The metal</span></p>
       <h2 class="display" data-reveal>Your listening, engraved.</h2>
       <p class="reading" data-reveal>A charge card of what you play, in anodised black or brushed silver. Any song can have one of its own. Move across it, and the light moves with you.</p>
       <div class="finish" role="radiogroup" aria-label="Finish" data-reveal>
@@ -409,10 +480,10 @@
     </div>
   </section>
 
-  <section class="sine" id="sine" data-chapter="5" data-watch>
+  <section class="sine" id="sine" data-chapter="6" data-watch>
     <div class="flutes flutes--l" aria-hidden="true"></div>
     <div class="flutes flutes--r" aria-hidden="true"></div>
-    <p class="chapter" data-reveal><i>VI</i><span class="caps">The omissions</span></p>
+    <p class="chapter" data-reveal><i>VII</i><span class="caps">The omissions</span></p>
     <h2 class="display" data-reveal>What has been left&nbsp;out.</h2>
     <ol class="stones">
       <li><span class="latin" lang="la">Sine · Praeconiis</span><span class="plain">No advertising.</span></li>
@@ -428,7 +499,7 @@
     <p class="few__line" data-reveal>For the few who notice.</p>
   </section>
 
-  <section class="edition" id="edition" data-chapter="6" data-watch>
+  <section class="edition" id="edition" data-chapter="7" data-watch>
     <div class="edition__sign" data-reveal>
       <div class="cross" aria-hidden="true"><i class="halo"></i><i class="vg"></i><i class="v"></i><i class="hg"></i><i class="h"></i><i class="core"></i></div>
       <h2 class="edition__word">Melodrift</h2>
@@ -437,6 +508,7 @@
     <div class="get" data-reveal>
       <a class="glass get__button caps" href="https://github.com/munnighosh965-droid/AURA/releases/latest/download/Melodrift.apk" title="Download Melodrift Music Player APK — Free &amp; Open-Source for Android">Download for Android</a>
       <a class="caps get__source link" href="https://github.com/munnighosh965-droid/AURA" title="Melodrift Open-Source Android Music Player on GitHub">View GitHub Source</a>
+      <a class="caps get__source get__source--sub link" href="https://github.com/munnighosh965-droid/AURA/releases/tag/v3.15.0-opt" title="Melodrift v3.15.0-opt Lightweight 16.7 MiB R8 Pre-release">Or try v3.15.0-opt (16.7 MiB R8)</a>
     </div>
     <dl class="cert" data-reveal>
       <div><dt class="caps">Edition</dt><dd>3.15.0</dd></div>
@@ -448,9 +520,9 @@
     </dl>
   </section>
 
-  <section class="faq" id="faq" data-chapter="7" aria-labelledby="faq-heading">
+  <section class="faq" id="faq" data-chapter="8" aria-labelledby="faq-heading">
     <div class="faq__head">
-      <p class="chapter" data-reveal><i>VIII</i><span class="caps">Questions</span></p>
+      <p class="chapter" data-reveal><i>IX</i><span class="caps">Questions</span></p>
       <h2 class="display" id="faq-heading" data-reveal>Frequently asked.</h2>
       <p class="reading" data-reveal>Clear answers on Melodrift Music Player — its audio engine, privacy model, open-source licence, and Android setup.</p>
     </div>
@@ -621,20 +693,186 @@
       </details>
     </div>
   </section>
-  <section id="guides" style="max-width:760px;margin:0 auto;padding:64px 20px 8px;">
-    <h2 style="font-size:28px;line-height:1.2;margin:0 0 12px;">Guides &amp; comparisons</h2>
-    <p style="opacity:.85;line-height:1.6;margin:0 0 20px;">Straight answers for people choosing an Android music player — how Melodrift compares, how its Automix works, and what a true AMOLED player should do.</p>
-    <ul style="line-height:2;margin:0;padding-left:20px;">
-      <li><a href="compare.html">Melodrift vs Poweramp, Namida, Musicolet &amp; Retro Music Player</a></li>
-      <li><a href="automix.html">Android Automix explained: LoopMix beat-aligned transitions</a></li>
-      <li><a href="amoled-music-player.html">Best AMOLED music player for Android: what pure black really means</a></li>
-      <li><a href="free-music-player-no-ads.html">Best free Android music player with no ads</a></li>
-      <li><a href="spotify-alternative.html">Best free Spotify alternative for Android</a></li>
-      <li><a href="best-music-player-android.html">Best music player for Android (2026)</a></li>
-      <li><a href="youtube-music-client.html">Best YouTube Music client for Android</a></li>
-      <li><a href="lossless-music-player.html">Best lossless FLAC music player for Android</a></li>
-      <li><a href="download.html">Download Melodrift Music Player APK</a></li>
-    </ul>
+  <section class="stage reel-stage" id="guides" data-chapter="9" aria-labelledby="guides-title" data-watch>
+    <div class="stage__pin reel">
+      <div class="reel__intro">
+        <p class="chapter chapter--left"><i>X</i><span class="caps">Field notes</span></p>
+        <h2 class="display" id="guides-title">Read how it&nbsp;measures.</h2>
+        <p class="reading reel__sub">Nine technical guides — LoopMix DSP, true #000000 AMOLED power, bit-exact DAC routing, and verified builds.</p>
+        <p class="reel__count caps" aria-hidden="true">
+          <span id="reel-now">01</span> / 09
+          <span class="reel__bar"><span id="reel-bar"></span></span>
+        </p>
+      </div>
+      <ol class="reel__track">
+        <li class="reel__card">
+          <a class="reel__link" href="compare.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/screens/listen.jpg" width="720" height="1600" loading="lazy" decoding="async" alt="Melodrift Listen gallery compared beside Poweramp, Namida, Musicolet, and Retro"></div>
+              <figcaption>
+                <span class="caps reel__tag">01 · Compare</span>
+                <strong>Melodrift vs Poweramp, Namida &amp; Musicolet</strong>
+                <span class="reel__desc">Automix, AMOLED black, offline files, lyrics &amp; privacy side by side.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+        <li class="reel__card">
+          <a class="reel__link" href="automix.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/screens/now-playing.jpg" width="720" height="1600" loading="lazy" decoding="async" alt="LoopMix Automix Now Playing view"></div>
+              <figcaption>
+                <span class="caps reel__tag">02 · DSP</span>
+                <strong>Android Automix &amp; LoopMix Engine</strong>
+                <span class="reel__desc">Beat-grid analysis and loudness-matched overlaps in native C++.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+        <li class="reel__card">
+          <a class="reel__link" href="amoled-music-player.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/statues/apollo.jpg" width="460" height="690" loading="lazy" decoding="async" alt="Apollo bust study in high-contrast monochrome"></div>
+              <figcaption>
+                <span class="caps reel__tag">03 · Display</span>
+                <strong>What True #000000 AMOLED Means</strong>
+                <span class="reel__desc">Zero-glow OLED surfaces and Liquid Glass refraction without muddy greys.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+        <li class="reel__card">
+          <a class="reel__link" href="free-music-player-no-ads.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/statues/athena.jpg" width="460" height="690" loading="lazy" decoding="async" alt="Athena bust study in monochrome light"></div>
+              <figcaption>
+                <span class="caps reel__tag">04 · Privacy</span>
+                <strong>Free Android Player With Zero Ads</strong>
+                <span class="reel__desc">No ad SDKs, no analytics beacons, and Keystore-sealed credentials.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+        <li class="reel__card">
+          <a class="reel__link" href="spotify-alternative.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/screens/library.jpg" width="720" height="1600" loading="lazy" decoding="async" alt="Melodrift Library view with Spotify sync and offline folders"></div>
+              <figcaption>
+                <span class="caps reel__tag">05 · Sync</span>
+                <strong>Spotify Alternative &amp; Library Import</strong>
+                <span class="reel__desc">Import Liked Songs and playlists once, keep them local and ad-free.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+        <li class="reel__card">
+          <a class="reel__link" href="best-music-player-android.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/statues/nike.jpg" width="460" height="690" loading="lazy" decoding="async" alt="Winged Victory monochrome light study"></div>
+              <figcaption>
+                <span class="caps reel__tag">06 · 2026</span>
+                <strong>Best Music Player for Android</strong>
+                <span class="reel__desc">Local lossless folders, YouTube Music streaming, and hardware paths.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+        <li class="reel__card">
+          <a class="reel__link" href="youtube-music-client.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/statues/hermes.jpg" width="460" height="690" loading="lazy" decoding="async" alt="Hermes monochrome relief photography"></div>
+              <figcaption>
+                <span class="caps reel__tag">07 · Stream</span>
+                <strong>YouTube Music Client &amp; Word Lyrics</strong>
+                <span class="reel__desc">Background playback, offline caching under Kept, and 7 lyrics sources.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+        <li class="reel__card">
+          <a class="reel__link" href="lossless-music-player.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/statues/poseidon.jpg" width="460" height="690" loading="lazy" decoding="async" alt="Poseidon marble photography in dramatic shadow"></div>
+              <figcaption>
+                <span class="caps reel__tag">08 · Audio</span>
+                <strong>Lossless FLAC, AutoEq &amp; USB DACs</strong>
+                <span class="reel__desc">Float32 pipeline, 39 measured headphone profiles, and ReplayGain levels.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+        <li class="reel__card">
+          <a class="reel__link" href="download.html">
+            <figure>
+              <div class="reel__frame"><img src="assets/statues/artemis.jpg" width="460" height="690" loading="lazy" decoding="async" alt="Artemis marble sculpture study"></div>
+              <figcaption>
+                <span class="caps reel__tag">09 · Setup</span>
+                <strong>Download Melodrift APK &amp; SHA-256</strong>
+                <span class="reel__desc">Standard (52.2 MiB) &amp; Optimized (16.7 MiB) builds with checksum verification.</span>
+              </figcaption>
+            </figure>
+          </a>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="closing" id="closing" aria-label="Melodrift edition colophon">
+    <div class="closing__panel">
+      <canvas id="closing-mist" class="closing__mist" aria-hidden="true"></canvas>
+      <div class="closing__grain" aria-hidden="true"></div>
+      <canvas id="closing-overlay" class="closing__overlay" aria-hidden="true"></canvas>
+      <div class="closing__chip caps" aria-hidden="true"></div>
+
+      <div class="closing__top">
+        <div class="closing__meta">
+          <p class="caps closing__kicker"><i class="closing__pulse" aria-hidden="true"></i> Open source release · GPL-3.0</p>
+          <p class="closing__clock caps" data-closing-clock>18:45 UTC · EDITION 3.15.0</p>
+          <div class="closing__sha-row">
+            <code>c898435e…f4937e10</code>
+            <button type="button" class="closing__copy caps" data-copy-sha="c898435ed3b802e9c9001b86d1e690d5a1260754ba66208a4169c952f4937e10">
+              <span data-copy-label aria-live="polite">Copy SHA-256</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="closing__nav">
+          <nav aria-label="Downloads">
+            <p class="caps">Builds</p>
+            <ul>
+              <li><a href="https://github.com/munnighosh965-droid/AURA/releases/latest/download/Melodrift.apk">Melodrift.apk (52.2 MiB)</a></li>
+              <li><a href="https://github.com/munnighosh965-droid/AURA/releases/tag/v3.15.0-opt">Optimized APK (16.7 MiB)</a></li>
+              <li><a href="download.html">Install &amp; SHA-256 guide</a></li>
+              <li><a href="cast/index.html">Google Cast receiver</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="Project">
+            <p class="caps">Source</p>
+            <ul>
+              <li><a href="https://github.com/munnighosh965-droid/AURA">GitHub repository</a></li>
+              <li><a href="https://github.com/melodrift">Melodrift organization</a></li>
+              <li><a href="https://github.com/munnighosh965-droid/AURA/blob/main/LICENSE">GPL-3.0 licence</a></li>
+              <li><a href="#top" data-scroll-top>Back to top &uarr;</a></li>
+            </ul>
+          </nav>
+        </div>
+      </div>
+
+      <a class="closing__wordlink" href="#edition" aria-label="Jump to Melodrift 3.15.0 download">
+        <div class="closing__wordwrap">
+          <svg class="closing__svg" role="img" aria-label="Melodrift">
+            <defs>
+              <mask id="closing-hide"><rect x="-10000" y="-10000" width="20000" height="20000" fill="#fff"/><circle id="closing-hide-dot" cx="0" cy="0" r="0" fill="#000"/></mask>
+              <mask id="closing-show"><rect x="-10000" y="-10000" width="20000" height="20000" fill="#000"/><circle id="closing-show-dot" cx="0" cy="0" r="0" fill="#fff"/></mask>
+            </defs>
+            <g id="closing-solid" fill="#ffffff" mask="url(#closing-hide)"></g>
+            <g id="closing-outline" class="closing__ants" fill="none" stroke="rgba(255,255,255,.78)" mask="url(#closing-show)"></g>
+            <text id="closing-measure" x="0" y="0" font-size="200" visibility="hidden" aria-hidden="true">Melodrift</text>
+          </svg>
+          <span class="closing__fallback" aria-hidden="true">Melodrift</span>
+        </div>
+      </a>
+    </div>
   </section>
 </main>
 
@@ -650,9 +888,9 @@
 
 <nav class="dock glass" id="dock" aria-label="Chapters">
   <i class="dock__drop" aria-hidden="true"></i>
-  <a href="#name-of-it" aria-label="The name">I</a><a href="#room" aria-label="The room">II</a><a href="#sound" aria-label="The sound">III</a><a href="#hand" aria-label="The hand">IV</a><a href="#metal" aria-label="The metal">V</a><a href="#sine" aria-label="The omissions">VI</a><a href="#edition" aria-label="The edition">VII</a><a href="#faq" aria-label="Questions">VIII</a>
+  <a href="#name-of-it" aria-label="The name">I</a><a href="#room" aria-label="The room">II</a><a href="#sound" aria-label="The sound">III</a><a href="#pipeline" aria-label="The signal">IV</a><a href="#hand" aria-label="The hand">V</a><a href="#metal" aria-label="The metal">VI</a><a href="#sine" aria-label="The omissions">VII</a><a href="#edition" aria-label="The edition">VIII</a><a href="#faq" aria-label="Questions">IX</a><a href="#guides" aria-label="Field notes">X</a>
 </nav>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

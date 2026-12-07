@@ -23,9 +23,9 @@ import app.aether.core.designsystem.theme.Ink
 /**
  * The few marks AETHER uses. The player's and the pages' marks are Phosphor's (its Light weight for
  * hairline marks, its Fill for play, pause, skip and a liked heart: one family, drawn by one hand);
- * the rooms' own marks on the tab bar (Listen, Discover, Library) and the gear stay AETHER's.
+ * the rooms' own marks on the tab bar (Listen, Search, Library) and the gear stay AETHER's.
  */
-enum class Glyph { Play, Pause, Next, Previous, Shuffle, Repeat, RepeatOne, Heart, HeartFilled, Queue, Lyrics, More, Down, Back, Search, Close, Plus, Minus, Check, Download, Listen, Discover, Library, Profile, Gear, Share, Video, Forward, Edit, Trash, Sleep, Cast, Sync, Sort }
+enum class Glyph { Play, Pause, Next, Previous, Shuffle, Repeat, RepeatOne, Heart, HeartFilled, Queue, Lyrics, More, Down, Back, Search, SearchTab, Close, Plus, Minus, Check, Download, Listen, Discover, Library, Profile, Gear, Share, Video, Forward, Edit, Trash, Sleep, Cast, Sync, Sort }
 
 @Composable
 fun Icon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 22.dp, color: Color = Ink.White, weight: Float = 1.4f) {
@@ -95,6 +95,11 @@ fun Icon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 22.dp, color: C
             Glyph.Search -> {
                 drawCircle(color, 6.2f * u, p(10.5f, 10.5f), style = stroke)
                 line(15f, 15f, 20f, 20f)
+            }
+            Glyph.SearchTab -> {
+                // Weighted magnifying glass matching the dock's Listen, Library, and Profile weight.
+                drawCircle(color, 6.2f * u, p(10.4f, 10.4f), style = Stroke(1.9f * u))
+                drawLine(color, p(15f, 15f), p(19.8f, 19.8f), strokeWidth = 2.2f * u, cap = StrokeCap.Round)
             }
             Glyph.Close -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
             Glyph.Plus -> { line(12f, 5f, 12f, 19f); line(5f, 12f, 19f, 12f) }

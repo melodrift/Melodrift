@@ -892,7 +892,7 @@ private fun BoxScope.DockFrost(dock: DockState, hasMedia: Boolean) {
 
 private fun Tab.glyph(): Glyph = when (this) {
     Tab.Listen -> Glyph.Listen
-    Tab.Discover -> Glyph.Discover
+    Tab.Search -> Glyph.SearchTab
     Tab.Library -> Glyph.Library
     Tab.Profile -> Glyph.Profile
 }

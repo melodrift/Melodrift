@@ -128,11 +128,11 @@ import app.aether.core.designsystem.glass.backdrop.backdrops.layerBackdrop
 import app.aether.core.designsystem.glass.backdrop.backdrops.rememberLayerBackdrop
 import app.aether.core.designsystem.theme.Motion
 
-/** How Discover's results come and go: fading, and gliding to their places, on springs. */
+/** How Search's results come and go: fading, and gliding to their places, on springs. */
 private val ItemFade = Motion.fluid<Float>(0.4f, 1f)
 private val ItemPlace = Motion.fluid(0.5f, 0.9f, IntOffset.VisibilityThreshold)
 
-/** Discover: everything the catalogue holds, behind one field of glass. */
+/** Search: everything the catalogue holds, behind one field of glass. */
 @Composable
 fun SearchScreen() {
     val container = LocalContainer.current
@@ -186,7 +186,7 @@ fun SearchScreen() {
     }
     val page = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val field = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    // The field rises to the top the moment it's touched, on a spring, and "Discover" recedes as it
+    // The field rises to the top the moment it's touched, on a spring, and "Search" recedes as it
     // comes; it settles back only when the field is empty and let go. (It used to jump the instant a
     // first letter was typed.)
     val rise by animateFloatAsState(if (idle && !focused) 0f else 1f, Motion.fluid(0.52f, 0.88f), label = "rise")
@@ -254,7 +254,7 @@ fun SearchScreen() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Txt(
-                        "Discover",
+                        "Search",
                         Type.Monument,
                         align = TextAlign.Center,
                         modifier = Modifier.graphicsLayer {
