@@ -854,7 +854,7 @@ private fun KineticWordContent(
                 BasicText(
                     text = labelText,
                     style = if (isAccentBox) {
-                        baseStyle.copy(color = cardTextColor, brush = null)
+                        baseStyle.asSolidColor(cardTextColor)
                     } else {
                         baseStyle
                     },
@@ -922,7 +922,7 @@ private fun EchoGhostText(
 ) {
     BasicText(
         text = text,
-        style = style.copy(color = accent, brush = null, shadow = null),
+        style = style.asSolidColor(accent, clearShadow = true),
         modifier = Modifier.graphicsLayer {
             val s = strength()
             if (s <= 0.02f) {
@@ -937,7 +937,7 @@ private fun EchoGhostText(
     )
     BasicText(
         text = text,
-        style = style.copy(color = deep, brush = null, shadow = null),
+        style = style.asSolidColor(deep, clearShadow = true),
         modifier = Modifier.graphicsLayer {
             val s = strength()
             if (s <= 0.02f) {
@@ -1031,6 +1031,18 @@ private fun textStyleFor(
         )
     }
 }
+
+private fun TextStyle.asSolidColor(color: Color, clearShadow: Boolean = false): TextStyle = TextStyle(
+    color = color,
+    fontFamily = fontFamily,
+    fontWeight = fontWeight,
+    fontStyle = fontStyle,
+    fontSize = fontSize,
+    lineHeight = lineHeight,
+    letterSpacing = letterSpacing,
+    textAlign = textAlign,
+    shadow = if (clearShadow) null else shadow,
+)
 
 @Composable
 private fun IntroBeatCue(
