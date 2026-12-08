@@ -82,4 +82,26 @@ class AmbientColorsTest {
         val distinctMulti = AmbientColors.distinctCoverColors(multi, 96, 96)
         assertTrue(distinctMulti.size >= 3)
     }
+
+    @Test
+    fun posterColorPreservesExactWarmPastelAndDeepPosterHuesWithoutDistortion() {
+        val orange = cover(listOf(0xFFF0721B.toInt()), listOf(1f))
+        val orangePick = AmbientColors.posterColor(orange, 96, 96)!!.toArgb()
+        assertEquals(24f, hue(orangePick), 6f)
+        assertTrue(lightness(orangePick) in 0.48f..0.56f)
+
+        val igorPink = cover(listOf(0xFFF7B2C4.toInt()), listOf(1f))
+        val pinkPick = AmbientColors.posterColor(igorPink, 96, 96)!!.toArgb()
+        assertTrue(lightness(pinkPick) > 0.78f)
+        assertEquals(344f, hue(pinkPick), 8f)
+
+        val darkWithRedGraphic = cover(listOf(0xFF050505.toInt(), 0xFFD81E24.toInt()), listOf(0.85f, 0.15f))
+        val redPick = AmbientColors.posterColor(darkWithRedGraphic, 96, 96)!!.toArgb()
+        assertTrue(hue(redPick) < 15f || hue(redPick) > 345f)
+        assertTrue(saturation(redPick) > 0.65f)
+
+        val mono = cover(listOf(0xFF000000.toInt(), 0xFF777777.toInt()), listOf(0.6f, 0.4f))
+        val monoPick = AmbientColors.posterColor(mono, 96, 96)!!.toArgb()
+        assertEquals(0f, saturation(monoPick), 0.02f)
+    }
 }

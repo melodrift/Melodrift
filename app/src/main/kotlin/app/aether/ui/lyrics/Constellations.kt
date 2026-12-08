@@ -39,10 +39,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,7 +52,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -76,7 +73,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.aether.core.designsystem.art.AmbientColors
 import app.aether.core.designsystem.component.DragState
 import app.aether.core.designsystem.component.Glyph
 import app.aether.core.designsystem.component.Grabber
@@ -99,9 +95,6 @@ import app.aether.ui.common.Load
 import app.aether.ui.common.LocalContainer
 import app.aether.ui.lyrics.line.ContinuousLine
 import app.aether.ui.lyrics.line.LineScript
-import app.aether.ui.player.AmbientLight
-import app.aether.ui.player.FilmSlot
-import app.aether.ui.player.SongFilm
 import app.aether.ui.player.rememberLyrics
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -111,8 +104,6 @@ import kotlin.math.sin
 import kotlin.random.Random
 import app.aether.core.designsystem.component.GlassPill
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 private fun nextLyricsStyle(current: Int): Int = when (current) {
@@ -149,8 +140,6 @@ private fun rememberGlossState(timedLines: List<LyricsLine>?): State<List<String
     return glossState
 }
 
-private class CanvasFrameSample(val pixels: IntArray, val width: Int, val height: Int)
-
 @Composable
 private fun KineticTimedStage(
     lines: List<LyricsLine>,
@@ -158,7 +147,7 @@ private fun KineticTimedStage(
     latinFirst: Boolean,
     positionNow: () -> Long,
     playing: Boolean,
-    track: Track,
+    artwork: app.aether.core.model.Artwork,
     hideControls: Boolean,
     onSeek: (Long) -> Unit,
     embedded: Boolean,
@@ -171,68 +160,17 @@ private fun KineticTimedStage(
         else lines.mapIndexed { i, l -> shownGlosses.getOrNull(i)?.let { g -> l.copy(text = g, words = emptyList()) } ?: l }
     }
     val kineticGlosses = if (latinFirst) emptyList() else shownGlosses
-    val canvasSlot = remember(track.id) { FilmSlot(track) }
-    val sampledFrames = remember(track.id) { MutableStateFlow<CanvasFrameSample?>(null) }
-    var canvasMeshColors by remember(track.id) { mutableStateOf<List<Color>?>(null) }
-    LaunchedEffect(track.id) {
-        sampledFrames.collectLatest { sample ->
-            if (sample == null) return@collectLatest
-            val extracted = withContext(Dispatchers.Default) {
-                AmbientColors.of(sample.pixels, sample.width, sample.height)
-            }
-            if (extracted.isNotEmpty()) canvasMeshColors = extracted
-        }
-    }
-    LaunchedEffect(kineticVisual) {
-        if (kineticVisual) {
-            canvasSlot.up.snapTo(0f)
-            canvasMeshColors = null
-        }
-    }
-
     KineticLyrics(
         lines = kineticLines,
         glosses = kineticGlosses,
         positionNow = positionNow,
         playing = playing,
-        artwork = track.artwork,
+        artwork = artwork,
         visualBackdrop = kineticVisual,
         fisheye = kineticFisheye,
         embedded = embedded,
         hideControls = hideControls,
         onSeek = onSeek,
-        paletteMeshColors = canvasMeshColors,
-        backgroundContent = { targetPalette ->
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val canvasUp = canvasSlot.up.value.coerceIn(0f, 1f)
-                AmbientLight(
-                    artwork = track.artwork,
-                    fade = null,
-                    frame = maxHeight,
-                    running = playing && !kineticVisual,
-                    rests = { canvasSlot.up.value >= 0.999f },
-                    overrideLights = targetPalette.meshLights(),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 1f - canvasUp },
-                )
-                if (!kineticVisual) {
-                    key(track.id) {
-                        SongFilm(
-                            slot = canvasSlot,
-                            playing = playing,
-                            onGone = {},
-                            fade = null,
-                            modifier = Modifier.fillMaxSize(),
-                            ready = true,
-                            onFrameSample = { pixels, w, h ->
-                                sampledFrames.value = CanvasFrameSample(pixels, w, h)
-                            },
-                        )
-                    }
-                }
-            }
-        },
         modifier = Modifier.fillMaxSize(),
     )
 }
@@ -287,7 +225,7 @@ fun KineticFullScreenStage(
                 latinFirst = latinFirst,
                 positionNow = positionNow,
                 playing = playback.isPlaying,
-                track = track,
+                artwork = track.artwork,
                 hideControls = hideControls,
                 onSeek = onSeek,
                 embedded = true,
@@ -484,7 +422,7 @@ fun LyricsStage(
                     latinFirst = latinFirst,
                     positionNow = positionNow,
                     playing = playback.isPlaying,
-                    track = track,
+                    artwork = track.artwork,
                     hideControls = effectiveHide,
                     onSeek = { container.playback.seekTo(it) },
                     embedded = embedded,

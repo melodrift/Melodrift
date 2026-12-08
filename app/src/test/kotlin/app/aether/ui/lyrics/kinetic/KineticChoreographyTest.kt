@@ -126,42 +126,29 @@ class KineticChoreographyTest {
         val vibrant = KineticPalette.fromSwatches(listOf(Color(0xFFD49A2A), Color(0xFF8C3214)))
         assertTrue(vibrant.accent.luminance() > 0.36f)
         assertTrue(vibrant.onAccent.luminance() < 0.1f)
-        assertEquals(4, vibrant.meshColors.size)
-        assertEquals(5, vibrant.meshLights().size)
 
         val mono = KineticPalette.fromSwatches(listOf(Color(0xFF777777), Color(0xFF333333)))
         assertTrue(abs(mono.accent.red - mono.accent.green) < 0.04f)
         assertTrue(abs(mono.accent.green - mono.accent.blue) < 0.04f)
-        assertTrue(abs(mono.meshGround.red - mono.meshGround.blue) < 0.04f)
-        mono.meshColors.forEach { shade ->
-            assertTrue(abs(shade.red - shade.green) < 0.04f)
-            assertTrue(abs(shade.green - shade.blue) < 0.04f)
-        }
     }
 
     @Test
-    fun `kinetic palette keeps all mesh tones and glow locked to BitChord's single main chromatic colour`() {
-        val bitchordMultiHue = listOf(
-            Color(0xFF2840C8),
-            Color(0xFFD83070),
-            Color(0xFF28C880),
-            Color(0xFFE0A44B),
-        )
-        val palette = KineticPalette.fromSwatches(bitchordMultiHue)
-        assertEquals(AmbientColors.dimmed(bitchordMultiHue.first()), palette.meshGround)
-        assertTrue(AmbientColors.hueDistanceDeg(bitchordMultiHue.first(), palette.frameGlow) < 12f)
-        assertTrue(AmbientColors.hueDistanceDeg(bitchordMultiHue.first(), palette.accent) < 12f)
-        assertTrue(AmbientColors.hueDistanceDeg(bitchordMultiHue.first(), palette.deepAccent) < 12f)
-        palette.meshColors.forEach { shade ->
-            assertTrue(AmbientColors.hueDistanceDeg(bitchordMultiHue.first(), shade) < 12f)
-        }
+    fun `kinetic palette preserves true album poster hue, saturation, and depth without washing out`() {
+        val igorPink = Color(0xFFF7B2C4)
+        val pinkPalette = KineticPalette.fromPosterColor(igorPink)
+        assertTrue(AmbientColors.hueDistanceDeg(igorPink, pinkPalette.frameGlow) < 3f)
+        assertTrue(abs(igorPink.luminance() - pinkPalette.frameGlow.luminance()) < 0.03f)
+        assertEquals(pinkPalette.frameGlow, pinkPalette.accent)
 
-        val neutralFirst = listOf(Color(0xFF242424), Color(0xFFD83070), Color(0xFF28C880), Color(0xFF2840C8))
-        val skippedNeutral = KineticPalette.fromSwatches(neutralFirst)
-        assertTrue(AmbientColors.hueDistanceDeg(Color(0xFFD83070), skippedNeutral.frameGlow) < 12f)
-        skippedNeutral.meshColors.forEach { shade ->
-            assertTrue(AmbientColors.hueDistanceDeg(Color(0xFFD83070), shade) < 12f)
-        }
+        val deepCrimson = Color(0xFFA01820)
+        val crimsonPalette = KineticPalette.fromPosterColor(deepCrimson)
+        assertTrue(AmbientColors.hueDistanceDeg(deepCrimson, crimsonPalette.frameGlow) < 3f)
+        assertTrue(abs(deepCrimson.luminance() - crimsonPalette.frameGlow.luminance()) < 0.03f)
+        assertTrue(crimsonPalette.onAccent.luminance() > 0.8f)
+
+        val multiHue = KineticPalette.fromSwatches(listOf(Color(0xFF2840C8), Color(0xFFD83070)))
+        assertTrue(AmbientColors.hueDistanceDeg(Color(0xFF2840C8), multiHue.frameGlow) < 3f)
+        assertTrue(AmbientColors.hueDistanceDeg(Color(0xFF2840C8), multiHue.deepAccent) < 4f)
     }
 
     @Test

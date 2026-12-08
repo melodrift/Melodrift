@@ -128,6 +128,46 @@ object AmbientColors {
         return Color(Hsl.toArgb(hsl))
     }
 
+    /**
+     * Extracts the true dominant colour actually visible on a cover/poster without Palette's warm-orange
+     * exclusion filter or saturation/lightness distortion, falling back to greyscale for monochrome sleeves.
+     */
+    fun posterColor(bitmap: ImageBitmap): Color? {
+        val pixels = IntArray(bitmap.width * bitmap.height).also { bitmap.readPixels(it, 0, 0, bitmap.width, bitmap.height) }
+        return posterColor(pixels, bitmap.width, bitmap.height)
+    }
+
+    /** Pixel-array variant of [posterColor]. */
+    fun posterColor(pixels: IntArray, width: Int, height: Int): Color? {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return null
+        val swatches = PaletteQuantizer.swatches(pixels, width, height, 24, clearFilters = true)
+        if (swatches.isEmpty()) return null
+        val total = swatches.sumOf { it.population }.coerceAtLeast(1)
+        val chromatic = swatches.filter { swatch ->
+            val hsl = Color(swatch.rgb).hsl()
+            hsl[1] >= 0.14f && hsl[2] in 0.10f..0.90f
+        }
+        val significant = chromatic.filter { it.population >= total * 0.015f }.ifEmpty { chromatic }
+        val chosen = significant.maxByOrNull { swatch ->
+            val sat = Color(swatch.rgb).hsl()[1]
+            swatch.population * (0.45f + 1.15f * sat)
+        } ?: swatches.filter { Color(it.rgb).hsl()[2] in 0.18f..0.86f }.maxByOrNull { it.population }
+            ?: swatches.maxBy { it.population }
+        return Color(chosen.rgb)
+    }
+
+    /** Keeps hue and saturation of [color] intact while clamping only extreme lightness tails. */
+    fun withLightnessBounds(
+        color: Color,
+        minLightness: Float,
+        maxLightness: Float,
+        lightnessScale: Float = 1f,
+    ): Color {
+        val hsl = color.hsl()
+        hsl[2] = (hsl[2] * lightnessScale).coerceIn(minLightness, maxLightness)
+        return Color(Hsl.toArgb(hsl))
+    }
+
     /** Boost saturation and clamp lightness so any artwork yields a rich, non-muddy light. */
     private fun Color.tuned(): Color {
         val hsl = Hsl.of(toArgb())

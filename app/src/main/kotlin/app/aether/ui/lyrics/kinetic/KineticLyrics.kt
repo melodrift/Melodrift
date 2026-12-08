@@ -20,7 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,12 +101,6 @@ private fun rememberAnimatedKineticPalette(target: KineticPalette): KineticPalet
     val accent by animateColorAsState(target.accent, tween(420), label = "kAccent")
     val deep by animateColorAsState(target.deepAccent, tween(420), label = "kDeep")
     val frameGlow by animateColorAsState(target.frameGlow, tween(420), label = "kFrame")
-    val ground by animateColorAsState(target.meshGround, tween(420), label = "kGround")
-    val m0 by animateColorAsState(target.meshColors.getOrElse(0) { target.accent }, tween(420), label = "kMesh0")
-    val m1 by animateColorAsState(target.meshColors.getOrElse(1) { target.accent }, tween(420), label = "kMesh1")
-    val m2 by animateColorAsState(target.meshColors.getOrElse(2) { target.accent }, tween(420), label = "kMesh2")
-    val m3 by animateColorAsState(target.meshColors.getOrElse(3) { target.accent }, tween(420), label = "kMesh3")
-    val animMesh = remember(m0, m1, m2, m3) { listOf(m0, m1, m2, m3) }
     val onAccent = if (accent.luminance() > 0.36f) Color(0xFF120E0A) else Color(0xFFFAF5EE)
     return KineticPalette(
         ink = ink,
@@ -115,15 +108,13 @@ private fun rememberAnimatedKineticPalette(target: KineticPalette): KineticPalet
         deepAccent = deep,
         onAccent = onAccent,
         frameGlow = frameGlow,
-        meshColors = animMesh,
-        meshGround = ground,
     )
 }
 
 /**
  * Kinetic typography lyrics stage: groups lines into balanced 1–4 word beats with mixed
  * sans/serif/italic faces, tilted highlight cards, shutter-blur word echoes, and inline
- * vector symbols powered by a single unified BitChord mesh/Canvas colour or spinning cover disc.
+ * vector symbols over a dark album-poster-matched glow frame or spinning cover disc backdrop.
  */
 @Composable
 fun KineticLyrics(
@@ -138,12 +129,9 @@ fun KineticLyrics(
     hideControls: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    paletteMeshColors: List<Color>? = null,
-    backgroundContent: (@Composable BoxScope.(KineticPalette) -> Unit)? = null,
 ) {
     val reduce = LocalReduceMotion.current
-    val targetPalette = rememberKineticPalette(artwork, paletteMeshColors)
-    val palette = rememberAnimatedKineticPalette(targetPalette)
+    val palette = rememberAnimatedKineticPalette(rememberKineticPalette(artwork))
     val coverBitmap = if (visualBackdrop) rememberPicture(artwork.url(DISC_COVER_PX), DISC_COVER_PX) else null
     val beats = remember(lines, glosses) { KineticChoreographer.buildBeats(lines, glosses) }
 
@@ -199,14 +187,13 @@ fun KineticLyrics(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val isWideLandscape = maxWidth > maxHeight
         KineticBackdrop(
-            targetPalette = targetPalette,
             palette = palette,
             coverBitmap = coverBitmap,
             visualBackdrop = visualBackdrop,
             discAngle = discAngle,
             motionSec = motionSec,
             beatPulse = beatPulse,
-            backgroundContent = backgroundContent,
+            embedded = embedded,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -294,67 +281,51 @@ fun KineticLyrics(
 
 @Composable
 private fun KineticBackdrop(
-    targetPalette: KineticPalette,
     palette: KineticPalette,
     coverBitmap: ImageBitmap?,
     visualBackdrop: Boolean,
     discAngle: Float,
     motionSec: Float,
     beatPulse: Float,
-    backgroundContent: (@Composable BoxScope.(KineticPalette) -> Unit)?,
+    embedded: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier) {
-        if (!visualBackdrop && backgroundContent != null) {
-            backgroundContent(targetPalette)
-        }
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val baseDark = Color(0xFF060504).copy(alpha = if (embedded) 0.90f else 1f)
+        drawRect(baseDark)
 
-            if (visualBackdrop && coverBitmap != null) {
-                drawRect(Color(0xFF060504))
-                drawSpinningDiscBackdrop(
-                    cover = coverBitmap,
-                    discAngle = discAngle,
-                    palette = palette,
-                    w = w,
-                    h = h,
-                )
-            } else if (!visualBackdrop && backgroundContent != null) {
-                // Dark readability vignette over BitChord's single-hue mesh / Canvas video while keeping motion clear.
-                drawRect(
-                    Brush.radialGradient(
-                        0f to Color(0xFF050404).copy(alpha = 0.28f),
-                        0.72f to Color(0xFF050404).copy(alpha = 0.44f),
-                        1f to Color(0xFF050404).copy(alpha = 0.62f),
-                        center = Offset(w * 0.5f, h * 0.5f),
-                        radius = maxOf(w, h) * 0.68f,
-                    ),
-                )
-            } else {
-                drawRect(palette.meshGround)
-                val pulseScale = 0.90f + 0.16f * ((sin(motionSec * 1.6f) + 1f) * 0.5f)
-                val driftX = sin(motionSec * 0.65f) * (w * 0.08f)
-                val driftY = cos(motionSec * 0.52f) * (h * 0.07f)
-                drawRect(
-                    Brush.radialGradient(
-                        0f to palette.frameGlow.copy(alpha = 0.22f + 0.10f * beatPulse),
-                        0.56f to palette.deepAccent.copy(alpha = 0.09f + 0.03f * beatPulse),
-                        1f to Color.Transparent,
-                        center = Offset(w * 0.5f + driftX, h * 0.5f + driftY),
-                        radius = maxOf(w, h) * 0.66f * pulseScale,
-                    ),
-                )
-            }
-
-            drawPerimeterGlowFrame(
+        if (visualBackdrop && coverBitmap != null) {
+            drawSpinningDiscBackdrop(
+                cover = coverBitmap,
+                discAngle = discAngle,
                 palette = palette,
-                motionSec = motionSec,
-                beatPulse = beatPulse,
-                visualBackdrop = visualBackdrop,
+                w = w,
+                h = h,
+            )
+        } else {
+            // Animated album-poster glow aura that breathes and gently drifts across the dark canvas.
+            val pulseScale = 0.90f + 0.16f * ((sin(motionSec * 1.6f) + 1f) * 0.5f)
+            val driftX = sin(motionSec * 0.65f) * (w * 0.08f)
+            val driftY = cos(motionSec * 0.52f) * (h * 0.07f)
+            drawRect(
+                Brush.radialGradient(
+                    0f to palette.frameGlow.copy(alpha = 0.24f + 0.10f * beatPulse),
+                    0.56f to palette.deepAccent.copy(alpha = 0.10f + 0.04f * beatPulse),
+                    1f to Color.Transparent,
+                    center = Offset(w * 0.5f + driftX, h * 0.5f + driftY),
+                    radius = maxOf(w, h) * 0.66f * pulseScale,
+                ),
             )
         }
+
+        drawPerimeterGlowFrame(
+            palette = palette,
+            motionSec = motionSec,
+            beatPulse = beatPulse,
+            visualBackdrop = visualBackdrop,
+        )
     }
 }
 
@@ -448,7 +419,7 @@ private fun DrawScope.drawPerimeterGlowFrame(
     val intensity = if (visualBackdrop) 0.72f else 1f
     val breath = (sin(motionSec * 1.9f) + 1f) * 0.5f
     val edgeDepth = (if (visualBackdrop) 18.dp.toPx() else 30.dp.toPx()) * (0.94f + 0.10f * beatPulse + 0.08f * breath)
-    val edgeAlpha = ((0.44f + 0.18f * beatPulse + 0.06f * breath) * intensity).coerceIn(0f, 0.92f)
+    val edgeAlpha = ((0.50f + 0.18f * beatPulse + 0.06f * breath) * intensity).coerceIn(0f, 0.92f)
     val glowColor = palette.frameGlow.copy(alpha = edgeAlpha)
 
     drawRect(Brush.verticalGradient(0f to glowColor, 1f to Color.Transparent, startY = 0f, endY = edgeDepth), size = Size(size.width, edgeDepth))
@@ -829,12 +800,12 @@ private fun textStyleFor(
     val shadow = when {
         word.role == KineticRole.AccentBox -> null
         glowOn && word.role == KineticRole.Hero -> Shadow(
-            color = palette.frameGlow.copy(alpha = (0.76f + 0.18f * beatPulse).coerceAtMost(0.96f)),
+            color = palette.frameGlow.copy(alpha = (0.82f + 0.16f * beatPulse).coerceAtMost(0.98f)),
             offset = Offset.Zero,
             blurRadius = 36f,
         )
         glowOn -> Shadow(
-            color = palette.frameGlow.copy(alpha = (0.56f + 0.14f * beatPulse).coerceAtMost(0.84f)),
+            color = palette.frameGlow.copy(alpha = (0.62f + 0.14f * beatPulse).coerceAtMost(0.88f)),
             offset = Offset.Zero,
             blurRadius = 22f,
         )
@@ -851,7 +822,7 @@ private fun textStyleFor(
 
     val textColor = when (word.role) {
         KineticRole.Hero -> palette.ink
-        KineticRole.Eyebrow -> palette.frameGlow.copy(alpha = 0.94f)
+        KineticRole.Eyebrow -> if (palette.frameGlow.luminance() < 0.22f) lerp(palette.frameGlow, palette.ink, 0.32f) else palette.frameGlow.copy(alpha = 0.94f)
         KineticRole.SubItalic -> palette.ink.copy(alpha = 0.90f)
         KineticRole.AccentBox -> palette.onAccent
     }

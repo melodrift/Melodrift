@@ -15,9 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Color roles for the kinetic lyric poster stage, derived from BitChord's primary
- * [AmbientColors.of] mesh/Canvas colour so both the orbiting background blobs and kinetic
- * perimeter/text glow move together around a single unified album/Canvas hue.
+ * Color roles for the kinetic lyric poster stage, matched directly to the playing track's
+ * album cover/poster via [AmbientColors.posterColor], keeping true poster hue and saturation intact.
  */
 data class KineticPalette(
     val ink: Color,
@@ -25,24 +24,9 @@ data class KineticPalette(
     val deepAccent: Color,
     val onAccent: Color,
     val frameGlow: Color,
-    val meshColors: List<Color>,
-    val meshGround: Color,
 ) {
-    /** Returns the 5-colour `[c0, c1, c2, c3, ground]` list expected by [app.aether.ui.player.AmbientLight]. */
-    fun meshLights(): List<Color> = meshColors.take(4).let { base ->
-        val padded = if (base.size == 4) base else List(4) { i -> base.getOrElse(i) { frameGlow } }
-        padded + meshGround
-    }
-
     companion object {
-        private const val CHROMATIC_SATURATION_MIN = 0.10f
-        private val DefaultMain = Color(0xFFCC8B32)
-        private val DefaultMesh = listOf(
-            Color(0xFFCC8B32),
-            Color(0xFFA96E24),
-            Color(0xFFE0A44B),
-            Color(0xFF8C561B),
-        )
+        private const val CHROMATIC_SATURATION_MIN = 0.12f
 
         val Default = KineticPalette(
             ink = Color(0xFFF6EFE4),
@@ -50,11 +34,15 @@ data class KineticPalette(
             deepAccent = Color(0xFFA94D19),
             onAccent = Color(0xFF14100C),
             frameGlow = Color(0xFFF2C15A),
-            meshColors = DefaultMesh,
-            meshGround = AmbientColors.dimmed(DefaultMain),
         )
 
-        /** Builds a single-hue kinetic poster & mesh palette from BitChord's [AmbientColors.of] swatches. */
+        /** Builds a poster-matched kinetic palette from a single extracted poster colour. */
+        fun fromPosterColor(posterColor: Color?): KineticPalette {
+            val source = posterColor ?: return Default
+            return fromSwatches(listOf(source))
+        }
+
+        /** Builds a poster-matched kinetic palette from ordered album cover swatches. */
         fun fromSwatches(swatches: List<Color>): KineticPalette {
             if (swatches.isEmpty()) return Default
 
@@ -62,42 +50,25 @@ data class KineticPalette(
                 AmbientColors.saturationOf(it) >= CHROMATIC_SATURATION_MIN
             } ?: swatches.first()
 
-            val mesh = listOf(
-                AmbientColors.tunedRange(mainSource, minSaturation = 0.48f, minLightness = 0.44f, maxLightness = 0.58f),
-                AmbientColors.tunedRange(mainSource, minSaturation = 0.44f, minLightness = 0.32f, maxLightness = 0.46f),
-                AmbientColors.tunedRange(mainSource, minSaturation = 0.48f, minLightness = 0.38f, maxLightness = 0.54f),
-                AmbientColors.tunedRange(mainSource, minSaturation = 0.40f, minLightness = 0.24f, maxLightness = 0.38f),
-            )
-            val meshGround = AmbientColors.dimmed(mainSource)
-
-            val primaryGlow = AmbientColors.tunedRange(
+            val exactGlow = AmbientColors.withLightnessBounds(
                 color = mainSource,
-                minSaturation = 0.52f,
-                minLightness = 0.60f,
-                maxLightness = 0.78f,
-            )
-            val primaryAccent = AmbientColors.tunedRange(
-                color = mainSource,
-                minSaturation = 0.48f,
-                minLightness = 0.60f,
-                maxLightness = 0.76f,
-            )
-            val deep = AmbientColors.tunedRange(
-                color = mainSource,
-                minSaturation = 0.44f,
                 minLightness = 0.30f,
-                maxLightness = 0.46f,
+                maxLightness = 0.88f,
             )
-            val onAccent = if (primaryAccent.luminance() > 0.36f) Color(0xFF120E0A) else Color(0xFFFAF5EE)
+            val deep = AmbientColors.withLightnessBounds(
+                color = mainSource,
+                minLightness = 0.16f,
+                maxLightness = 0.42f,
+                lightnessScale = 0.62f,
+            )
+            val onAccent = if (exactGlow.luminance() > 0.36f) Color(0xFF120E0A) else Color(0xFFFAF5EE)
 
             return KineticPalette(
                 ink = Color(0xFFF7F0E6),
-                accent = primaryAccent,
+                accent = exactGlow,
                 deepAccent = deep,
                 onAccent = onAccent,
-                frameGlow = primaryGlow,
-                meshColors = mesh,
-                meshGround = meshGround,
+                frameGlow = exactGlow,
             )
         }
     }
@@ -105,23 +76,18 @@ data class KineticPalette(
 
 private const val PALETTE_PX = 128
 
-/**
- * Remembers the active [KineticPalette] for [artwork], sourcing BitChord's single main colour
- * via [AmbientColors.of] and seamlessly switching to [overrideMeshColors] when a Canvas frame supplies them.
- */
+/** Remembers the active [KineticPalette] matched directly to [artwork]'s album poster off the main thread. */
 @Composable
-internal fun rememberKineticPalette(
-    artwork: Artwork,
-    overrideMeshColors: List<Color>? = null,
-): KineticPalette {
+internal fun rememberKineticPalette(artwork: Artwork): KineticPalette {
     val url = artwork.url(PALETTE_PX)
     val picture = rememberPicture(url, PALETTE_PX, software = true)
-    var coverMesh by remember(url) { mutableStateOf<List<Color>>(emptyList()) }
+    var palette by remember(url) { mutableStateOf(KineticPalette.Default) }
     LaunchedEffect(url, picture) {
         if (picture != null) {
-            coverMesh = withContext(Dispatchers.Default) { AmbientColors.of(picture) }
+            palette = withContext(Dispatchers.Default) {
+                KineticPalette.fromPosterColor(AmbientColors.posterColor(picture))
+            }
         }
     }
-    val effective = if (!overrideMeshColors.isNullOrEmpty()) overrideMeshColors else coverMesh
-    return remember(effective) { KineticPalette.fromSwatches(effective) }
+    return palette
 }
