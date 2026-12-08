@@ -33,6 +33,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -159,19 +160,14 @@ fun KineticLyrics(
         }
     }
 
-    val fisheyeStrength = if (fisheye && !reduce) (0.23f + 0.08f * beatPulse) else 0f
+    val fisheyeStrength = if (fisheye && !reduce) (0.28f + 0.08f * beatPulse) else 0f
 
-    BoxWithConstraints(
-        modifier
-            .fillMaxSize()
-            .kineticFisheye(enabled = fisheye, strength = fisheyeStrength),
-    ) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         val isWideLandscape = maxWidth > maxHeight
         KineticBackdrop(
             palette = palette,
             coverBitmap = coverBitmap,
             visualBackdrop = visualBackdrop,
-            fisheye = fisheye,
             discAngle = discAngle,
             beatPulse = beatPulse,
             embedded = embedded,
@@ -195,9 +191,11 @@ fun KineticLyrics(
             else -> 72.dp
         }
 
+        // Apply fisheye warp strictly to the transparent text + glow layer so perimeter glow and disc stay crisp.
         Box(
             Modifier
                 .fillMaxSize()
+                .kineticFisheye(enabled = fisheye, strength = fisheyeStrength)
                 .padding(start = horizPad, end = horizPad, top = vertPadTop, bottom = vertPadBottom),
             contentAlignment = Alignment.Center,
         ) {
@@ -207,6 +205,8 @@ fun KineticLyrics(
                     timeMs = timeMs,
                     heroSp = heroSp,
                     palette = palette,
+                    glowOn = true,
+                    beatPulse = beatPulse,
                     reduceMotion = reduce,
                     beatAlpha = beatReveal.value,
                     onSeek = if (embedded && hideControls) null else { { onSeek(activeBeat.startMs) } },
@@ -231,7 +231,6 @@ private fun KineticBackdrop(
     palette: KineticPalette,
     coverBitmap: ImageBitmap?,
     visualBackdrop: Boolean,
-    fisheye: Boolean,
     discAngle: Float,
     beatPulse: Float,
     embedded: Boolean,
@@ -255,8 +254,8 @@ private fun KineticBackdrop(
             // Subtle warm center wash inside the obsidian stage.
             drawRect(
                 Brush.radialGradient(
-                    0f to palette.deepAccent.copy(alpha = 0.16f + 0.08f * beatPulse),
-                    0.58f to palette.deepAccent.copy(alpha = 0.04f),
+                    0f to palette.deepAccent.copy(alpha = 0.20f + 0.08f * beatPulse),
+                    0.58f to palette.deepAccent.copy(alpha = 0.05f),
                     1f to Color.Transparent,
                     center = Offset(w * 0.5f, h * 0.5f),
                     radius = maxOf(w, h) * 0.65f,
@@ -264,24 +263,7 @@ private fun KineticBackdrop(
             )
         }
 
-        if (fisheye) {
-            // Soft convex glass dome highlight across the lens center for tactile depth.
-            val domeR = minOf(w, h) * 0.56f
-            drawCircle(
-                Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.04f),
-                    0.68f to palette.frameGlow.copy(alpha = 0.03f),
-                    0.94f to Color.White.copy(alpha = 0.05f),
-                    1f to Color.Transparent,
-                    center = Offset(w * 0.5f, h * 0.46f),
-                    radius = domeR,
-                ),
-                radius = domeR,
-                center = Offset(w * 0.5f, h * 0.46f),
-            )
-        }
-
-        drawPerimeterGlowFrame(palette = palette, beatPulse = beatPulse, visualBackdrop = visualBackdrop, fisheye = fisheye)
+        drawPerimeterGlowFrame(palette = palette, beatPulse = beatPulse, visualBackdrop = visualBackdrop)
     }
 }
 
@@ -370,10 +352,9 @@ private fun DrawScope.drawPerimeterGlowFrame(
     palette: KineticPalette,
     beatPulse: Float,
     visualBackdrop: Boolean,
-    fisheye: Boolean,
 ) {
-    val edgeDepth = if (visualBackdrop) 18.dp.toPx() else 28.dp.toPx()
-    val edgeAlpha = (if (visualBackdrop) 0.28f else 0.42f) + 0.14f * beatPulse
+    val edgeDepth = if (visualBackdrop) 18.dp.toPx() else 30.dp.toPx()
+    val edgeAlpha = (if (visualBackdrop) 0.28f else 0.46f) + 0.16f * beatPulse
     val glowColor = palette.frameGlow.copy(alpha = edgeAlpha)
 
     drawRect(Brush.verticalGradient(0f to glowColor, 1f to Color.Transparent, startY = 0f, endY = edgeDepth), size = Size(size.width, edgeDepth))
@@ -381,7 +362,7 @@ private fun DrawScope.drawPerimeterGlowFrame(
     drawRect(Brush.horizontalGradient(0f to glowColor, 1f to Color.Transparent, startX = 0f, endX = edgeDepth), size = Size(edgeDepth, size.height))
     drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to glowColor, startX = size.width - edgeDepth, endX = size.width), topLeft = Offset(size.width - edgeDepth, 0f), size = Size(edgeDepth, size.height))
 
-    val inset = if (fisheye) 5.dp.toPx() else 1.dp.toPx()
+    val inset = 1.dp.toPx()
     drawRect(
         color = palette.frameGlow.copy(alpha = (edgeAlpha * 1.15f).coerceAtMost(0.75f)),
         topLeft = Offset(inset, inset),
@@ -396,6 +377,8 @@ private fun KineticBeatStage(
     timeMs: Long,
     heroSp: TextUnit,
     palette: KineticPalette,
+    glowOn: Boolean,
+    beatPulse: Float,
     reduceMotion: Boolean,
     beatAlpha: Float,
     onSeek: (() -> Unit)?,
@@ -425,6 +408,8 @@ private fun KineticBeatStage(
                         timeMs = timeMs,
                         heroSp = heroSp,
                         palette = palette,
+                        glowOn = glowOn,
+                        beatPulse = beatPulse,
                         reduceMotion = reduceMotion,
                     )
                 }
@@ -492,6 +477,8 @@ private fun KineticWordNode(
     timeMs: Long,
     heroSp: TextUnit,
     palette: KineticPalette,
+    glowOn: Boolean,
+    beatPulse: Float,
     reduceMotion: Boolean,
 ) {
     val elapsedMs = (timeMs - word.startMs).coerceAtLeast(-1L)
@@ -501,6 +488,8 @@ private fun KineticWordNode(
             word = word,
             heroSp = heroSp,
             palette = palette,
+            glowOn = glowOn,
+            beatPulse = beatPulse,
             echoStrength = 0f,
             modifier = Modifier.graphicsLayer { alpha = 0f },
         )
@@ -522,6 +511,8 @@ private fun KineticWordNode(
         word = word,
         heroSp = heroSp,
         palette = palette,
+        glowOn = glowOn,
+        beatPulse = beatPulse,
         echoStrength = echoStrength,
         modifier = Modifier.graphicsLayer {
             alpha = enterProgress
@@ -538,12 +529,14 @@ private fun KineticWordContent(
     word: KineticWord,
     heroSp: TextUnit,
     palette: KineticPalette,
+    glowOn: Boolean,
+    beatPulse: Float,
     echoStrength: Float,
     modifier: Modifier = Modifier,
 ) {
     val fontSize = (heroSp.value * word.sizeScale).coerceAtLeast(15f).sp
     val labelText = if (word.uppercase) word.text.uppercase() else word.text
-    val baseStyle = textStyleFor(word = word, fontSize = fontSize, palette = palette)
+    val baseStyle = textStyleFor(word = word, fontSize = fontSize, palette = palette, glowOn = glowOn, beatPulse = beatPulse)
     val iconDp: Dp = (fontSize.value * 0.78f).coerceIn(16f, 44f).dp
 
     val isAccentBox = word.role == KineticRole.AccentBox
@@ -621,6 +614,18 @@ private fun KineticWordContent(
     if (word.role == KineticRole.AccentBox) {
         Box(
             modifier
+                .drawBehind {
+                    if (glowOn) {
+                        val bleedX = 4.dp.toPx()
+                        val bleedY = 3.dp.toPx()
+                        drawRoundRect(
+                            color = cardColor.copy(alpha = 0.28f + 0.10f * beatPulse),
+                            topLeft = Offset(-bleedX, -bleedY),
+                            size = Size(size.width + bleedX * 2f, size.height + bleedY * 2f),
+                            cornerRadius = CornerRadius(9.dp.toPx()),
+                        )
+                    }
+                }
                 .background(cardColor, RoundedCornerShape(6.dp))
                 .padding(horizontal = 12.dp, vertical = 3.dp),
             contentAlignment = Alignment.Center,
@@ -656,11 +661,26 @@ private fun EchoGhostText(
     )
 }
 
-private fun textStyleFor(word: KineticWord, fontSize: TextUnit, palette: KineticPalette): TextStyle {
-    val shadow = if (word.role == KineticRole.Hero) {
-        Shadow(color = palette.frameGlow.copy(alpha = 0.24f), offset = Offset(0f, 3f), blurRadius = 18f)
-    } else {
-        Shadow(color = Color.Black.copy(alpha = 0.45f), offset = Offset(0f, 2f), blurRadius = 8f)
+private fun textStyleFor(
+    word: KineticWord,
+    fontSize: TextUnit,
+    palette: KineticPalette,
+    glowOn: Boolean,
+    beatPulse: Float,
+): TextStyle {
+    val shadow = when {
+        word.role == KineticRole.AccentBox -> null
+        glowOn && word.role == KineticRole.Hero -> Shadow(
+            color = palette.frameGlow.copy(alpha = (0.72f + 0.18f * beatPulse).coerceAtMost(0.95f)),
+            offset = Offset.Zero,
+            blurRadius = 34f,
+        )
+        glowOn -> Shadow(
+            color = palette.accent.copy(alpha = (0.52f + 0.14f * beatPulse).coerceAtMost(0.8f)),
+            offset = Offset.Zero,
+            blurRadius = 22f,
+        )
+        else -> Shadow(color = Color.Black.copy(alpha = 0.45f), offset = Offset(0f, 2f), blurRadius = 8f)
     }
 
     val (family, weight, style) = when (word.face) {

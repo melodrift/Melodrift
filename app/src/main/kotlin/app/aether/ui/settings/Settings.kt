@@ -360,7 +360,7 @@ fun SettingsScreen() {
                 ) { settings.setKineticVisual(!kineticVisual) }
                 if (lyricsStyle == 3) Toggle(
                     "Kinetic fisheye lens",
-                    "Curves the kinetic stage and cover disc through a wide-angle fisheye glass lens with subtle chromatic edge shimmer.",
+                    "Curves the kinetic text and glow through a wide-angle fisheye lens while keeping the outer glow and disc unwarped.",
                     kineticFisheye,
                 ) { settings.setKineticFisheye(!kineticFisheye) }
                 Toggle(

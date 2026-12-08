@@ -132,13 +132,17 @@ class KineticChoreographyTest {
     }
 
     @Test
-    fun `fisheye warp magnifies center smoothly while pinning corners to exact bounds`() {
+    fun `fisheye warp magnifies center text dome while pinning corners across portrait and landscape`() {
         assertEquals(1f, fisheyeWarpFactor(0.5f, 0f))
-        val center = fisheyeWarpFactor(0f, 0.28f)
-        val mid = fisheyeWarpFactor(0.5f, 0.28f)
-        val corner = fisheyeWarpFactor(1f, 0.28f)
-        assertTrue(center < mid)
-        assertTrue(mid < corner)
-        assertTrue(abs(1f - corner) < 0.0001f)
+        listOf(200f to 450f, 450f to 200f).forEach { (hw, hh) ->
+            val cornerSq = fisheyeCornerRadiusSq(hw, hh)
+            val textSq = fisheyeNormalizedRadiusSq(hw * 0.4f, hh * 0.25f, hw, hh)
+            val center = fisheyeWarpFactor(0f, 0.28f, cornerSq)
+            val textEdge = fisheyeWarpFactor(textSq, 0.28f, cornerSq)
+            val corner = fisheyeWarpFactor(cornerSq, 0.28f, cornerSq)
+            assertTrue(center < textEdge)
+            assertTrue(textEdge < corner)
+            assertTrue(abs(1f - corner) < 0.0001f)
+        }
     }
 }
