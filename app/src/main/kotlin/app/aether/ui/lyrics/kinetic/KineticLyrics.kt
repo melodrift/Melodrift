@@ -2,6 +2,7 @@ package app.aether.ui.lyrics.kinetic
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -250,16 +251,22 @@ fun KineticLyrics(
             (minOf(maxWidth.value * 0.104f, maxHeight.value * 0.092f)).coerceIn(28f, 50f).sp
         }
         val horizPad = if (isWideLandscape) 40.dp else if (embedded) 18.dp else 28.dp
-        val vertPadTop = when {
-            isWideLandscape -> if (hideControls) 24.dp else 64.dp
-            embedded -> if (hideControls) 16.dp else 44.dp
-            else -> 88.dp
-        }
-        val vertPadBottom = when {
-            isWideLandscape -> if (hideControls) 24.dp else 68.dp
-            embedded -> if (hideControls) 16.dp else 32.dp
-            else -> 72.dp
-        }
+        val vertPadTop by animateDpAsState(
+            when {
+                isWideLandscape -> if (hideControls) 24.dp else 64.dp
+                embedded -> if (hideControls) 16.dp else 44.dp
+                else -> if (hideControls) 28.dp else 88.dp
+            },
+            label = "kineticTop",
+        )
+        val vertPadBottom by animateDpAsState(
+            when {
+                isWideLandscape -> if (hideControls) 24.dp else 68.dp
+                embedded -> if (hideControls) 16.dp else 32.dp
+                else -> if (hideControls) 28.dp else 72.dp
+            },
+            label = "kineticBottom",
+        )
 
         // Apply fisheye warp strictly to the transparent text + glow layer so perimeter glow and disc stay crisp.
         Box(
@@ -281,7 +288,7 @@ fun KineticLyrics(
                     beatPulse = beatPulse,
                     reduceMotion = reduce,
                     beatAlpha = beatReveal.value,
-                    onSeek = if (embedded && hideControls) null else { { onSeek(activeBeat.startMs) } },
+                    onSeek = if (hideControls) null else { { onSeek(activeBeat.startMs) } },
                 )
             } else if (beats.isNotEmpty() && timeMs < beats.first().startMs) {
                 IntroBeatCue(

@@ -5,7 +5,12 @@ package app.aether.ui.lyrics
 import app.aether.ui.player.HalftoneDissolve
 import app.aether.ui.player.isVideo
 import app.aether.ui.lyrics.kinetic.KineticLyrics
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
@@ -69,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aether.core.designsystem.component.DragState
+import app.aether.core.designsystem.component.Glyph
 import app.aether.core.designsystem.component.Grabber
 import app.aether.core.designsystem.component.GridDots
 import app.aether.core.designsystem.component.LightCross
@@ -353,7 +359,27 @@ fun LyricsStage(
     val glosses by rememberGlossState(timedLines)
     val readable = glosses.any { it != null }
     val shownGlosses = if (romanise && readable) glosses else emptyList()
-    Box(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.background(Ink.Black))) {
+    var portraitHideControls by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(pane.visible) {
+        if (!pane.visible) portraitHideControls = false
+    }
+    LaunchedEffect(style) {
+        if (!asKinetic) portraitHideControls = false
+    }
+    BackHandler(enabled = !embedded && pane.visible && portraitHideControls) { portraitHideControls = false }
+    val effectiveHide = if (embedded) hideControls else portraitHideControls
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (embedded) Modifier else Modifier.background(Ink.Black))
+            .then(
+                if (!embedded && portraitHideControls) {
+                    Modifier.pointerInput(true) { detectTapGestures { portraitHideControls = false } }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         when (words) {
             Words.Waiting -> GridDots(Modifier.align(Alignment.Center))
             is Words.Timed -> when {
@@ -367,23 +393,24 @@ fun LyricsStage(
                     ContinuousLine(positionNow, script, track.id.toString(), playback.isPlaying, "Lyrics of ${track.title}, written as one line")
                 }
                 asVerse -> {
-                    val verseTop by animateDpAsState(if (!hideControls) 34.dp else 4.dp, label = "verseTop")
-                    val verseBottom by animateDpAsState(if (!hideControls) 22.dp else 4.dp, label = "verseBottom")
+                    val verseTop by animateDpAsState(if (!effectiveHide) 34.dp else 4.dp, label = "verseTop")
+                    val verseBottom by animateDpAsState(if (!effectiveHide) 22.dp else 4.dp, label = "verseBottom")
+                    val portraitVerseTop by animateDpAsState(if (effectiveHide) 12.dp else 44.dp, label = "portraitVerseTop")
                     Verse(
                         words.lines,
                         shownGlosses,
                         positionNow,
                         playback.isPlaying,
-                        onSeek = { container.playback.seekTo(it) },
+                        onSeek = { if (!effectiveHide) container.playback.seekTo(it) },
                         onFollowing = { following.value = it },
                         latinFirst = latinFirst,
                         modifier = if (embedded) {
                             Modifier.fillMaxSize().padding(top = verseTop, bottom = verseBottom)
                         } else {
-                            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 44.dp)
+                            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = portraitVerseTop)
                         },
                     )
-                    if (!embedded) {
+                    if (!embedded && !effectiveHide) {
                         // The page goes into the black under the song's name and above its credit, as a page under glass.
                         Box(Modifier.fillMaxWidth().height(170.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(0.45f to Ink.Black, 1f to Color.Transparent)))
                         Box(Modifier.fillMaxWidth().height(150.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Ink.Black)))
@@ -396,7 +423,7 @@ fun LyricsStage(
                     positionNow = positionNow,
                     playing = playback.isPlaying,
                     artwork = track.artwork,
-                    hideControls = hideControls,
+                    hideControls = effectiveHide,
                     onSeek = { container.playback.seekTo(it) },
                     embedded = embedded,
                 )
@@ -418,31 +445,55 @@ fun LyricsStage(
         }
         val safeHoriz = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
         if (!embedded) {
-            Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Grabber(pane, touchHeight = 22.dp)
-                Spacer(Modifier.height(8.dp))
-                Txt(track.title, Type.Label, color = Ink.Grey, upper = true, maxLines = 1, modifier = Modifier.padding(horizontal = 96.dp))
+            HalftoneDissolve(
+                hidden = effectiveHide,
+                modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 2.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Grabber(pane, touchHeight = 22.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Txt(track.title, Type.Label, color = Ink.Grey, upper = true, maxLines = 1, modifier = Modifier.padding(horizontal = 96.dp))
+                }
             }
         }
-        // Style switcher (+ Kinetic backdrop/fisheye toggles in landscape embedded pane).
+        // Style switcher (+ Fullscreen in portrait / Kinetic toggles in landscape embedded pane).
         if (words is Words.Timed) {
             HalftoneDissolve(
-                hidden = embedded && hideControls,
+                hidden = effectiveHide,
                 modifier = if (embedded) {
                     Modifier.align(Alignment.TopStart).padding(top = 2.dp, start = 2.dp)
                 } else {
                     Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 12.dp, start = 16.dp)
                 },
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassPill(
-                        lyricsStyleLabel(style),
-                        onClick = { container.settings.setLyricsStyle(nextLyricsStyle(style)) },
-                        lit = asKinetic,
-                        small = true,
-                    )
-                    if (embedded && asKinetic) {
-                        KineticModePills()
+                if (embedded) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GlassPill(
+                            lyricsStyleLabel(style),
+                            onClick = { container.settings.setLyricsStyle(nextLyricsStyle(style)) },
+                            lit = asKinetic,
+                            small = true,
+                        )
+                        if (asKinetic) KineticModePills()
+                    }
+                } else {
+                    Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GlassPill(
+                            lyricsStyleLabel(style),
+                            onClick = { container.settings.setLyricsStyle(nextLyricsStyle(style)) },
+                            lit = asKinetic,
+                            small = true,
+                        )
+                        if (asKinetic) {
+                            GlassPill(
+                                text = null,
+                                icon = Glyph.Fullscreen,
+                                onClick = { portraitHideControls = true },
+                                lit = portraitHideControls,
+                                small = true,
+                                modifier = Modifier.semantics { contentDescription = "Fullscreen" },
+                            )
+                        }
                     }
                 }
             }
@@ -450,7 +501,7 @@ fun LyricsStage(
         // Words in another script can be read in Latin letters as well; portrait also holds Kinetic toggles here so the centered title stays clear.
         if (readable || (!embedded && asKinetic)) {
             HalftoneDissolve(
-                hidden = embedded && hideControls,
+                hidden = effectiveHide,
                 modifier = if (embedded) {
                     Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)
                 } else {
@@ -475,7 +526,7 @@ fun LyricsStage(
         val credit = creditText(words, asLine)
         if (credit != null) {
             HalftoneDissolve(
-                hidden = embedded && hideControls,
+                hidden = effectiveHide,
                 modifier = if (embedded) {
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
                 } else {
