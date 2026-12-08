@@ -175,7 +175,16 @@ private val ambientCache = object : LinkedHashMap<String, List<Color>>(0, 0.75f,
  * exactly as the film does.
  */
 @Composable
-fun AmbientLight(artwork: Artwork, fade: FilmFade?, frame: Dp, running: Boolean, modifier: Modifier = Modifier, upcoming: Artwork? = null, rests: () -> Boolean = { false }) {
+fun AmbientLight(
+    artwork: Artwork,
+    fade: FilmFade?,
+    frame: Dp,
+    running: Boolean,
+    modifier: Modifier = Modifier,
+    upcoming: Artwork? = null,
+    rests: () -> Boolean = { false },
+    overrideLights: List<Color>? = null,
+) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         // Before Android 13 there's no shader to draw it with: the cover's soft glow, as it was.
         Box(modifier) {
@@ -184,7 +193,7 @@ fun AmbientLight(artwork: Artwork, fade: FilmFade?, frame: Dp, running: Boolean,
         }
         return
     }
-    Mesh(artwork, upcoming, fade, frame, running, rests, modifier)
+    Mesh(artwork, upcoming, fade, frame, running, rests, overrideLights, modifier)
 }
 
 /** No light: a cover with no colour in it, or none read yet. */
@@ -210,7 +219,7 @@ object AmbientPreview {
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun Mesh(artwork: Artwork, upcoming: Artwork?, fade: FilmFade?, frame: Dp, running: Boolean, rests: () -> Boolean, modifier: Modifier) {
+private fun Mesh(artwork: Artwork, upcoming: Artwork?, fade: FilmFade?, frame: Dp, running: Boolean, rests: () -> Boolean, overrideLights: List<Color>?, modifier: Modifier) {
     val reduce = LocalReduceMotion.current
     val url = artwork.url(PalettePx)
     val picture = rememberPicture(url, PalettePx, software = true)
@@ -228,12 +237,13 @@ private fun Mesh(artwork: Artwork, upcoming: Artwork?, fade: FilmFade?, frame: D
     // draw. (Changed colour by colour, the whole light was drawn again every frame of the change, on the
     // busiest frames there are, and it stepped.) Songs skipped through quickly make one change, to the
     // last of them.
-    val under = remember { mutableStateOf(knownLight(url) ?: Unlit) }
+    val forcedLights = overrideLights?.takeIf { it.size == 5 }
+    val under = remember { mutableStateOf(forcedLights ?: knownLight(url) ?: Unlit) }
     val over = remember { mutableStateOf<List<Color>?>(null) }
     val through = remember { Animatable(0f) }
     val wanted = remember { mutableStateOf<List<Color>?>(null) }
-    LaunchedEffect(url, picture) {
-        wanted.value = knownLight(url) ?: if (url != null && picture != null) readLight(url, picture) else return@LaunchedEffect
+    LaunchedEffect(url, picture, forcedLights) {
+        wanted.value = forcedLights ?: knownLight(url) ?: if (url != null && picture != null) readLight(url, picture) else return@LaunchedEffect
     }
     val preview by AmbientPreview.turn
     LaunchedEffect(preview) {

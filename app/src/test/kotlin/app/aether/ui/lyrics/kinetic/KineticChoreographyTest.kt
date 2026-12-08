@@ -127,55 +127,41 @@ class KineticChoreographyTest {
         assertTrue(vibrant.accent.luminance() > 0.36f)
         assertTrue(vibrant.onAccent.luminance() < 0.1f)
         assertEquals(4, vibrant.meshColors.size)
-        assertEquals(4, vibrant.glowColors.size)
+        assertEquals(5, vibrant.meshLights().size)
 
         val mono = KineticPalette.fromSwatches(listOf(Color(0xFF777777), Color(0xFF333333)))
         assertTrue(abs(mono.accent.red - mono.accent.green) < 0.04f)
         assertTrue(abs(mono.accent.green - mono.accent.blue) < 0.04f)
         assertTrue(abs(mono.meshGround.red - mono.meshGround.blue) < 0.04f)
+        mono.meshColors.forEach { shade ->
+            assertTrue(abs(shade.red - shade.green) < 0.04f)
+            assertTrue(abs(shade.green - shade.blue) < 0.04f)
+        }
     }
 
     @Test
-    fun `kinetic palette maps BitChord four-colour mesh swatches into glow and dimmed ground`() {
-        val bitchordMesh = listOf(
+    fun `kinetic palette keeps all mesh tones and glow locked to BitChord's single main chromatic colour`() {
+        val bitchordMultiHue = listOf(
             Color(0xFF2840C8),
             Color(0xFFD83070),
             Color(0xFF28C880),
             Color(0xFFE0A44B),
         )
-        val palette = KineticPalette.fromSwatches(bitchordMesh)
-        assertEquals(bitchordMesh, palette.meshColors)
-        assertEquals(AmbientColors.dimmed(bitchordMesh.first()), palette.meshGround)
-        for (i in bitchordMesh.indices) {
-            assertTrue(AmbientColors.hueDistanceDeg(bitchordMesh[i], palette.glowColors[i]) < 8f)
+        val palette = KineticPalette.fromSwatches(bitchordMultiHue)
+        assertEquals(AmbientColors.dimmed(bitchordMultiHue.first()), palette.meshGround)
+        assertTrue(AmbientColors.hueDistanceDeg(bitchordMultiHue.first(), palette.frameGlow) < 12f)
+        assertTrue(AmbientColors.hueDistanceDeg(bitchordMultiHue.first(), palette.accent) < 12f)
+        assertTrue(AmbientColors.hueDistanceDeg(bitchordMultiHue.first(), palette.deepAccent) < 12f)
+        palette.meshColors.forEach { shade ->
+            assertTrue(AmbientColors.hueDistanceDeg(bitchordMultiHue.first(), shade) < 12f)
         }
-    }
 
-    @Test
-    fun `cyclicSweepStops produce seamless sorted 0 to 1 gradients at any orbit phase`() {
-        val colors = listOf(Color(0xFFE04060), Color(0xFF30A0E0), Color(0xFF9040D8), Color(0xFFE0A44B))
-        for (phase in listOf(0f, 0.25f, 0.57f, 0.9999f)) {
-            val stops = cyclicSweepStops(colors, phase)
-            assertEquals(0f, stops.first().first)
-            assertEquals(1f, stops.last().first)
-            assertEquals(stops.first().second, stops.last().second)
-            for (i in 1 until stops.size) {
-                assertTrue(stops[i].first >= stops[i - 1].first)
-            }
+        val neutralFirst = listOf(Color(0xFF242424), Color(0xFFD83070), Color(0xFF28C880), Color(0xFF2840C8))
+        val skippedNeutral = KineticPalette.fromSwatches(neutralFirst)
+        assertTrue(AmbientColors.hueDistanceDeg(Color(0xFFD83070), skippedNeutral.frameGlow) < 12f)
+        skippedNeutral.meshColors.forEach { shade ->
+            assertTrue(AmbientColors.hueDistanceDeg(Color(0xFFD83070), shade) < 12f)
         }
-    }
-
-    @Test
-    fun `mixedGlowColors keeps single colour intact and weaves blended bridges for multi-colour covers`() {
-        val single = listOf(Color(0xFFE04060))
-        assertEquals(single, mixedGlowColors(single, 0.4f))
-
-        val pair = listOf(Color(0xFFE04060), Color(0xFF30A0E0))
-        val mixed = mixedGlowColors(pair, 0.25f)
-        assertEquals(4, mixed.size)
-        assertEquals(pair[0], mixed[0])
-        assertEquals(pair[1], mixed[2])
-        assertTrue(mixed[1] != pair[0] && mixed[1] != pair[1])
     }
 
     @Test

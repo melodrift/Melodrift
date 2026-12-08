@@ -15,9 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Color roles for the kinetic lyric poster stage, derived directly from BitChord's 4-color
- * [AmbientColors.of] mesh/Canvas palette so kinetic glow, perimeter sweeps, and text highlights
- * move in lockstep with Now Playing's orbiting background and active Canvas video.
+ * Color roles for the kinetic lyric poster stage, derived from BitChord's primary
+ * [AmbientColors.of] mesh/Canvas colour so both the orbiting background blobs and kinetic
+ * perimeter/text glow move together around a single unified album/Canvas hue.
  */
 data class KineticPalette(
     val ink: Color,
@@ -26,58 +26,64 @@ data class KineticPalette(
     val onAccent: Color,
     val frameGlow: Color,
     val meshColors: List<Color>,
-    val glowColors: List<Color>,
     val meshGround: Color,
 ) {
+    /** Returns the 5-colour `[c0, c1, c2, c3, ground]` list expected by [app.aether.ui.player.AmbientLight]. */
+    fun meshLights(): List<Color> = meshColors.take(4).let { base ->
+        val padded = if (base.size == 4) base else List(4) { i -> base.getOrElse(i) { frameGlow } }
+        padded + meshGround
+    }
+
     companion object {
+        private const val CHROMATIC_SATURATION_MIN = 0.10f
+        private val DefaultMain = Color(0xFFCC8B32)
         private val DefaultMesh = listOf(
             Color(0xFFCC8B32),
-            Color(0xFF9F5328),
+            Color(0xFFA96E24),
             Color(0xFFE0A44B),
-            Color(0xFF7D3B1D),
-        )
-        private val DefaultGlows = listOf(
-            Color(0xFFF2C15A),
-            Color(0xFFE68A4F),
-            Color(0xFFF6D27A),
-            Color(0xFFC46B3B),
+            Color(0xFF8C561B),
         )
 
         val Default = KineticPalette(
             ink = Color(0xFFF6EFE4),
-            accent = DefaultGlows.first(),
+            accent = Color(0xFFF4BA5A),
             deepAccent = Color(0xFFA94D19),
             onAccent = Color(0xFF14100C),
-            frameGlow = DefaultGlows.first(),
+            frameGlow = Color(0xFFF2C15A),
             meshColors = DefaultMesh,
-            glowColors = DefaultGlows,
-            meshGround = AmbientColors.dimmed(DefaultMesh.first()),
+            meshGround = AmbientColors.dimmed(DefaultMain),
         )
 
-        /** Builds a 4-color kinetic glow palette from BitChord's [AmbientColors.of] swatches. */
+        /** Builds a single-hue kinetic poster & mesh palette from BitChord's [AmbientColors.of] swatches. */
         fun fromSwatches(swatches: List<Color>): KineticPalette {
             if (swatches.isEmpty()) return Default
 
-            val mesh = List(4) { idx -> swatches[idx % swatches.size] }
-            val meshGround = AmbientColors.dimmed(mesh.first())
-            val glows = mesh.mapIndexed { idx, color ->
-                AmbientColors.tunedRange(
-                    color = color,
-                    minSaturation = 0.50f,
-                    minLightness = if (idx == 0) 0.58f else 0.52f,
-                    maxLightness = 0.76f,
-                )
-            }
+            val mainSource = swatches.firstOrNull {
+                AmbientColors.saturationOf(it) >= CHROMATIC_SATURATION_MIN
+            } ?: swatches.first()
 
-            val primaryGlow = glows.first()
+            val mesh = listOf(
+                AmbientColors.tunedRange(mainSource, minSaturation = 0.48f, minLightness = 0.44f, maxLightness = 0.58f),
+                AmbientColors.tunedRange(mainSource, minSaturation = 0.44f, minLightness = 0.32f, maxLightness = 0.46f),
+                AmbientColors.tunedRange(mainSource, minSaturation = 0.48f, minLightness = 0.38f, maxLightness = 0.54f),
+                AmbientColors.tunedRange(mainSource, minSaturation = 0.40f, minLightness = 0.24f, maxLightness = 0.38f),
+            )
+            val meshGround = AmbientColors.dimmed(mainSource)
+
+            val primaryGlow = AmbientColors.tunedRange(
+                color = mainSource,
+                minSaturation = 0.52f,
+                minLightness = 0.60f,
+                maxLightness = 0.78f,
+            )
             val primaryAccent = AmbientColors.tunedRange(
-                color = mesh.first(),
+                color = mainSource,
                 minSaturation = 0.48f,
                 minLightness = 0.60f,
                 maxLightness = 0.76f,
             )
             val deep = AmbientColors.tunedRange(
-                color = mesh.getOrElse(1) { mesh.first() },
+                color = mainSource,
                 minSaturation = 0.44f,
                 minLightness = 0.30f,
                 maxLightness = 0.46f,
@@ -91,7 +97,6 @@ data class KineticPalette(
                 onAccent = onAccent,
                 frameGlow = primaryGlow,
                 meshColors = mesh,
-                glowColors = glows,
                 meshGround = meshGround,
             )
         }
@@ -101,7 +106,7 @@ data class KineticPalette(
 private const val PALETTE_PX = 128
 
 /**
- * Remembers the active [KineticPalette] for [artwork], sourcing BitChord's 4 orbiting mesh colors
+ * Remembers the active [KineticPalette] for [artwork], sourcing BitChord's single main colour
  * via [AmbientColors.of] and seamlessly switching to [overrideMeshColors] when a Canvas frame supplies them.
  */
 @Composable

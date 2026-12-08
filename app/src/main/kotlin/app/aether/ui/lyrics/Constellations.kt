@@ -202,7 +202,7 @@ private fun KineticTimedStage(
         hideControls = hideControls,
         onSeek = onSeek,
         paletteMeshColors = canvasMeshColors,
-        backgroundContent = {
+        backgroundContent = { targetPalette ->
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val canvasUp = canvasSlot.up.value.coerceIn(0f, 1f)
                 AmbientLight(
@@ -211,6 +211,7 @@ private fun KineticTimedStage(
                     frame = maxHeight,
                     running = playing && !kineticVisual,
                     rests = { canvasSlot.up.value >= 0.999f },
+                    overrideLights = targetPalette.meshLights(),
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = 1f - canvasUp },
