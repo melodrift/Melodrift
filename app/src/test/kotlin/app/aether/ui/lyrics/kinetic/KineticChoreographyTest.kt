@@ -157,6 +157,19 @@ class KineticChoreographyTest {
     }
 
     @Test
+    fun `mixedGlowColors keeps single colour intact and weaves blended bridges for multi-colour covers`() {
+        val single = listOf(Color(0xFFE04060))
+        assertEquals(single, mixedGlowColors(single, 0.4f))
+
+        val pair = listOf(Color(0xFFE04060), Color(0xFF30A0E0))
+        val mixed = mixedGlowColors(pair, 0.25f)
+        assertEquals(4, mixed.size)
+        assertEquals(pair[0], mixed[0])
+        assertEquals(pair[1], mixed[2])
+        assertTrue(mixed[1] != pair[0] && mixed[1] != pair[1])
+    }
+
+    @Test
     fun `fisheye warp magnifies center text dome while pinning corners across portrait and landscape`() {
         assertEquals(1f, fisheyeWarpFactor(0.5f, 0f))
         listOf(200f to 450f, 450f to 200f).forEach { (hw, hh) ->

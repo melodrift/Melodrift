@@ -41,8 +41,8 @@ data class KineticPalette(
             isMultiColor = false,
         )
 
-        private const val CHROMATIC_SATURATION_MIN = 0.14f
-        private const val MULTI_COLOR_HUE_THRESHOLD_DEG = 28f
+        private const val CHROMATIC_SATURATION_MIN = 0.12f
+        private const val MULTI_COLOR_HUE_THRESHOLD_DEG = 20f
 
         /** Derives a crisp, album-synced single- or multi-colour poster palette from artwork swatches. */
         fun fromSwatches(swatches: List<Color>): KineticPalette {
