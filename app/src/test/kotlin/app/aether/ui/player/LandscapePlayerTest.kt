@@ -37,7 +37,9 @@ class LandscapePlayerTest {
         )
         assertTrue(phone.compact)
         assertTrue(phone.close.x >= 40.dp)
-        assertTrue(phone.film.x + phone.film.w <= 844.dp - 16.dp)
+        assertTrue(phone.cast.x + phone.cast.w <= phone.film.x)
+        assertTrue(phone.film.x + phone.film.w <= phone.fullscreen.x)
+        assertTrue(phone.fullscreen.x + phone.fullscreen.w <= 844.dp - 16.dp)
         assertTrue(phone.rightPane.x + phone.rightPane.w <= 844.dp - 16.dp)
         assertEquals(phone.cover.w, phone.cover.h)
         assertEquals(phone.print.w * 1.25f, phone.print.h)
@@ -54,7 +56,7 @@ class LandscapePlayerTest {
             safeBottom = 24.dp,
         )
         assertFalse(tablet.compact)
-        val totalSpan = (tablet.film.x + tablet.film.w) - tablet.close.x
+        val totalSpan = (tablet.fullscreen.x + tablet.fullscreen.w) - tablet.close.x
         assertTrue(totalSpan <= LandscapePlayerMaxWidth)
     }
 }

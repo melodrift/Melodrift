@@ -92,16 +92,25 @@ internal class LandscapeStage(
     private val contentW = minOf(safeW, LandscapePlayerMaxWidth)
     private val contentX = safeLeft + (safeW - contentW) / 2
     private val topKey = if (compact) 38.dp else 44.dp
+    private val topGap = if (compact) 8.dp else 10.dp
     private val topPad = if (compact) 4.dp else 10.dp
 
     val close = Spot(contentX + gutter, safeTop + topPad, topKey, topKey)
-    val film = Spot(contentX + contentW - gutter - topKey, safeTop + topPad, topKey, topKey)
-    val cast = Spot(film.x - 10.dp - topKey, safeTop + topPad, topKey, topKey)
+    val fullscreen = Spot(contentX + contentW - gutter - topKey, safeTop + topPad, topKey, topKey)
+    val film = Spot(fullscreen.x - topGap - topKey, safeTop + topPad, topKey, topKey)
+    val cast = Spot(film.x - topGap - topKey, safeTop + topPad, topKey, topKey)
+    val topBar = Spot(
+        contentX + gutter,
+        safeTop + 2.dp,
+        (contentW - gutter * 2).coerceAtLeast(120.dp),
+        (topPad - 2.dp) + topKey,
+    )
     val grabber = Spot(contentX + contentW / 2 - 36.dp, safeTop + 2.dp, 72.dp, 16.dp)
+    private val headingInset = topKey * 3 + topGap * 2 + 14.dp
     val heading = Spot(
-        contentX + gutter + topKey * 2 + 16.dp,
+        contentX + gutter + headingInset,
         safeTop + if (compact) 14.dp else 16.dp,
-        (contentW - (gutter + topKey * 2 + 16.dp) * 2).coerceAtLeast(80.dp),
+        (contentW - (gutter + headingInset) * 2).coerceAtLeast(72.dp),
         32.dp,
     )
 
@@ -284,6 +293,7 @@ internal fun LandscapeRightColumn(
 @Composable
 internal fun LandscapeMainPane(
     compact: Boolean,
+    buttonsHidden: Boolean = false,
     state: PlaybackState,
     position: State<Long>,
     running: Boolean,
@@ -312,13 +322,15 @@ internal fun LandscapeMainPane(
             onScrubbing = onScrubbing,
         )
         Spacer(Modifier.height(if (compact) 6.dp else 16.dp))
-        LandscapeTransport(
-            playing = state.isPlaying || state.status == PlaybackStatus.BUFFERING || state.status == PlaybackStatus.LOADING,
-            compact = compact,
-            onPrevious = onPrevious,
-            onTogglePlay = onTogglePlay,
-            onNext = onNext,
-        )
+        HalftoneDissolve(hidden = buttonsHidden, modifier = Modifier.fillMaxWidth()) {
+            LandscapeTransport(
+                playing = state.isPlaying || state.status == PlaybackStatus.BUFFERING || state.status == PlaybackStatus.LOADING,
+                compact = compact,
+                onPrevious = onPrevious,
+                onTogglePlay = onTogglePlay,
+                onNext = onNext,
+            )
+        }
     }
 }
 

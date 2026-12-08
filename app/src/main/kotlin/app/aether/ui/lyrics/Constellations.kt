@@ -2,6 +2,7 @@
 
 package app.aether.ui.lyrics
 
+import app.aether.ui.player.HalftoneDissolve
 import app.aether.ui.player.isVideo
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.displayCutout
@@ -121,6 +122,7 @@ fun LyricsStage(
     pane: DragState,
     following: androidx.compose.runtime.MutableState<Boolean> = remember { androidx.compose.runtime.mutableStateOf(true) },
     embedded: Boolean = false,
+    hideControls: Boolean = false,
 ) {
     val container = LocalContainer.current
     val words = rememberWords(track)
@@ -206,17 +208,21 @@ fun LyricsStage(
         }
         // Words in another script can be read in Latin letters as well: the key says so, and is lit when they are.
         if (readable) {
-            GlassPill(
-                "Latin",
-                onClick = { container.settings.setRomanise(!romanise) },
-                lit = romanise,
-                small = true,
+            HalftoneDissolve(
+                hidden = embedded && hideControls,
                 modifier = if (embedded) {
                     Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)
                 } else {
                     Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 12.dp, end = 16.dp)
                 },
-            )
+            ) {
+                GlassPill(
+                    "Latin",
+                    onClick = { container.settings.setRomanise(!romanise) },
+                    lit = romanise,
+                    small = true,
+                )
+            }
         }
         val credit = when (words) {
             is Words.Timed -> "Words: ${words.credit}" + when {

@@ -25,7 +25,7 @@ import app.aether.core.designsystem.theme.Ink
  * hairline marks, its Fill for play, pause, skip and a liked heart: one family, drawn by one hand);
  * the rooms' own marks on the tab bar (Listen, Search, Library) and the gear stay AETHER's.
  */
-enum class Glyph { Play, Pause, Next, Previous, Shuffle, Repeat, RepeatOne, Heart, HeartFilled, Queue, Lyrics, More, Down, Back, Search, SearchTab, Close, Plus, Minus, Check, Download, Listen, Discover, Library, Profile, Gear, Share, Video, Forward, Edit, Trash, Sleep, Cast, Sync, Sort }
+enum class Glyph { Play, Pause, Next, Previous, Shuffle, Repeat, RepeatOne, Heart, HeartFilled, Queue, Lyrics, More, Down, Back, Search, SearchTab, Close, Plus, Minus, Check, Download, Listen, Discover, Library, Profile, Gear, Share, Video, Forward, Edit, Trash, Sleep, Cast, Sync, Sort, Fullscreen }
 
 @Composable
 fun Icon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 22.dp, color: Color = Ink.White, weight: Float = 1.4f) {
@@ -206,6 +206,13 @@ fun Icon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 22.dp, color: C
                 line(16f, 19.5f, 16f, 4.5f)
                 line(12.5f, 8f, 16f, 4.5f)
                 line(19.5f, 8f, 16f, 4.5f)
+            }
+            Glyph.Fullscreen -> {
+                // Four corner brackets: open fullscreen toggle in AETHER's hairline weight.
+                drawPath(path { moveTo(4.5f * u, 9f * u); lineTo(4.5f * u, 4.5f * u); lineTo(9f * u, 4.5f * u) }, color, style = stroke)
+                drawPath(path { moveTo(15f * u, 4.5f * u); lineTo(19.5f * u, 4.5f * u); lineTo(19.5f * u, 9f * u) }, color, style = stroke)
+                drawPath(path { moveTo(19.5f * u, 15f * u); lineTo(19.5f * u, 19.5f * u); lineTo(15f * u, 19.5f * u) }, color, style = stroke)
+                drawPath(path { moveTo(9f * u, 19.5f * u); lineTo(4.5f * u, 19.5f * u); lineTo(4.5f * u, 15f * u) }, color, style = stroke)
             }
         }
     }
