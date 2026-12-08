@@ -1,5 +1,6 @@
 package app.aether.ui.lyrics.kinetic
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +82,59 @@ import kotlin.math.sin
 
 private const val DISC_COVER_PX = 640
 private const val DISC_DEG_PER_SEC = 18f
+private const val GLOW_CYCLES_PER_SEC = 0.055f
 private const val PAUSED_POLL_MS = 180L
+
+@Composable
+private fun rememberAnimatedKineticPalette(target: KineticPalette): KineticPalette {
+    val ink by animateColorAsState(target.ink, tween(420), label = "kInk")
+    val accent by animateColorAsState(target.accent, tween(420), label = "kAccent")
+    val deep by animateColorAsState(target.deepAccent, tween(420), label = "kDeep")
+    val frameGlow by animateColorAsState(target.frameGlow, tween(420), label = "kFrame")
+    val count = target.glowColors.size.coerceIn(1, 4)
+    val c0 by animateColorAsState(target.glowColors[0], tween(420), label = "kGlow0")
+    val c1 by animateColorAsState(target.glowColors.getOrElse(1) { target.glowColors[0] }, tween(420), label = "kGlow1")
+    val c2 by animateColorAsState(target.glowColors.getOrElse(2) { target.glowColors[0] }, tween(420), label = "kGlow2")
+    val c3 by animateColorAsState(target.glowColors.getOrElse(3) { target.glowColors.getOrElse(1) { target.glowColors[0] } }, tween(420), label = "kGlow3")
+    val animGlows = remember(c0, c1, c2, c3, count) { listOf(c0, c1, c2, c3).take(count) }
+    val onAccent = if (accent.luminance() > 0.36f) Color(0xFF120E0A) else Color(0xFFFAF5EE)
+    return KineticPalette(
+        ink = ink,
+        accent = accent,
+        deepAccent = deep,
+        onAccent = onAccent,
+        frameGlow = frameGlow,
+        glowColors = animGlows,
+        isMultiColor = target.isMultiColor && animGlows.size >= 2,
+    )
+}
+
+/**
+ * Generates seamless `[0f..1f]` sweep gradient stops for [colors] shifted by [phase01],
+ * interpolating the exact wrap-around colour at `0f` and `1f` so bezel glow stays continuous.
+ */
+internal fun cyclicSweepStops(colors: List<Color>, phase01: Float): List<Pair<Float, Color>> {
+    if (colors.isEmpty()) return listOf(0f to Color.Transparent, 1f to Color.Transparent)
+    if (colors.size == 1) return listOf(0f to colors[0], 1f to colors[0])
+    val n = colors.size
+    val shift = ((phase01 % 1f) + 1f) % 1f
+    val wrappedU = (((1f - shift) % 1f) + 1f) % 1f * n
+    val idx0 = wrappedU.toInt().coerceIn(0, n - 1)
+    val idx1 = (idx0 + 1) % n
+    val seamColor = lerp(colors[idx0], colors[idx1], (wrappedU - idx0).coerceIn(0f, 1f))
+
+    val interior = ArrayList<Pair<Float, Color>>(n)
+    for (i in 0 until n) {
+        val pos = (i.toFloat() / n + shift) % 1f
+        if (pos in 0.0005f..0.9995f) interior += pos to colors[i]
+    }
+    interior.sortBy { it.first }
+    return buildList(interior.size + 2) {
+        add(0f to seamColor)
+        addAll(interior)
+        add(1f to seamColor)
+    }
+}
 
 /**
  * Kinetic typography lyrics stage: groups lines into balanced 1–4 word beats with mixed
@@ -102,13 +156,14 @@ fun KineticLyrics(
     modifier: Modifier = Modifier,
 ) {
     val reduce = LocalReduceMotion.current
-    val palette = rememberKineticPalette(artwork)
+    val palette = rememberAnimatedKineticPalette(rememberKineticPalette(artwork))
     val coverBitmap = if (visualBackdrop) rememberPicture(artwork.url(DISC_COVER_PX), DISC_COVER_PX) else null
     val beats = remember(lines, glosses) { KineticChoreographer.buildBeats(lines, glosses) }
 
     val clock = remember(beats) { LyricClock() }
     var timeMs by remember(beats) { mutableLongStateOf(positionNow()) }
     var discAngle by remember { mutableFloatStateOf(0f) }
+    var glowPhase by remember { mutableFloatStateOf(0f) }
     var beatPulse by remember { mutableFloatStateOf(0f) }
     var lastBeatIdx by remember(beats) { mutableIntStateOf(-1) }
 
@@ -116,6 +171,7 @@ fun KineticLyrics(
     val isReduced by rememberUpdatedState(reduce)
     val posFn by rememberUpdatedState(positionNow)
     val isVisual by rememberUpdatedState(visualBackdrop)
+    val multiColorGlow by rememberUpdatedState(palette.isMultiColor)
 
     LaunchedEffect(beats) {
         var prevNanos = 0L
@@ -136,8 +192,9 @@ fun KineticLyrics(
                 beatPulse = 0f
             }
 
-            if (isPlaying && isVisual && !isReduced) {
-                discAngle = (discAngle + dt * DISC_DEG_PER_SEC) % 360f
+            if (isPlaying && !isReduced) {
+                if (isVisual) discAngle = (discAngle + dt * DISC_DEG_PER_SEC) % 360f
+                if (multiColorGlow) glowPhase = (glowPhase + dt * GLOW_CYCLES_PER_SEC) % 1f
             }
             if (!isPlaying && beatPulse == 0f) {
                 delay(PAUSED_POLL_MS)
@@ -148,6 +205,18 @@ fun KineticLyrics(
 
     val activeIdx = remember(beats, timeMs) { KineticChoreographer.beatAt(beats, timeMs) }
     val activeBeat = beats.getOrNull(activeIdx)
+    val targetPrimaryGlow = if (activeBeat != null && palette.isMultiColor) {
+        palette.glowColors[activeBeat.lineIndex % palette.glowColors.size]
+    } else {
+        palette.frameGlow
+    }
+    val targetSecondaryGlow = if (activeBeat != null && palette.isMultiColor) {
+        palette.glowColors[(activeBeat.lineIndex + 1) % palette.glowColors.size]
+    } else {
+        lerp(palette.deepAccent, palette.ink, 0.35f)
+    }
+    val animatedBeatGlow by animateColorAsState(targetPrimaryGlow, tween(320), label = "beatGlow")
+    val animatedSecondaryGlow by animateColorAsState(targetSecondaryGlow, tween(320), label = "beatSecGlow")
 
     // Smooth beat transition envelope so outgoing beat yields gracefully rather than hard-cutting.
     val beatReveal = remember { Animatable(1f) }
@@ -169,6 +238,7 @@ fun KineticLyrics(
             coverBitmap = coverBitmap,
             visualBackdrop = visualBackdrop,
             discAngle = discAngle,
+            glowPhase = glowPhase,
             beatPulse = beatPulse,
             embedded = embedded,
             modifier = Modifier.fillMaxSize(),
@@ -205,6 +275,8 @@ fun KineticLyrics(
                     timeMs = timeMs,
                     heroSp = heroSp,
                     palette = palette,
+                    beatGlow = animatedBeatGlow,
+                    secondaryGlow = animatedSecondaryGlow,
                     glowOn = true,
                     beatPulse = beatPulse,
                     reduceMotion = reduce,
@@ -215,12 +287,12 @@ fun KineticLyrics(
                 IntroBeatCue(
                     nextStartMs = beats.first().startMs,
                     timeMs = timeMs,
-                    palette = palette,
+                    glowColor = animatedBeatGlow,
                     heroSp = heroSp,
                 )
             } else if (beats.isNotEmpty()) {
                 // Instrumental breather between distant beats.
-                InstrumentalPulseDots(timeMs = timeMs, palette = palette)
+                InstrumentalPulseDots(timeMs = timeMs, glowColor = animatedBeatGlow)
             }
         }
     }
@@ -232,6 +304,7 @@ private fun KineticBackdrop(
     coverBitmap: ImageBitmap?,
     visualBackdrop: Boolean,
     discAngle: Float,
+    glowPhase: Float,
     beatPulse: Float,
     embedded: Boolean,
     modifier: Modifier = Modifier,
@@ -250,12 +323,32 @@ private fun KineticBackdrop(
                 w = w,
                 h = h,
             )
+        } else if (palette.isMultiColor) {
+            // Softly orbiting multi-colour glow pools sampled directly from distinct album hues.
+            val glows = palette.glowColors
+            val orbitR = minOf(w, h) * 0.24f
+            val poolR = maxOf(w, h) * 0.56f
+            val baseAngle = glowPhase * 2f * PI.toFloat()
+            glows.forEachIndexed { idx, color ->
+                val theta = baseAngle + idx * (2f * PI.toFloat() / glows.size)
+                val cx = w * 0.5f + cos(theta) * orbitR
+                val cy = h * 0.5f + sin(theta) * orbitR
+                drawRect(
+                    Brush.radialGradient(
+                        0f to color.copy(alpha = 0.16f + 0.07f * beatPulse),
+                        0.62f to color.copy(alpha = 0.04f),
+                        1f to Color.Transparent,
+                        center = Offset(cx, cy),
+                        radius = poolR,
+                    ),
+                )
+            }
         } else {
-            // Subtle warm center wash inside the obsidian stage.
+            // Unified album-synced center wash for single-hue or neutral sleeves.
             drawRect(
                 Brush.radialGradient(
-                    0f to palette.deepAccent.copy(alpha = 0.20f + 0.08f * beatPulse),
-                    0.58f to palette.deepAccent.copy(alpha = 0.05f),
+                    0f to palette.frameGlow.copy(alpha = 0.16f + 0.07f * beatPulse),
+                    0.58f to palette.deepAccent.copy(alpha = 0.06f),
                     1f to Color.Transparent,
                     center = Offset(w * 0.5f, h * 0.5f),
                     radius = maxOf(w, h) * 0.65f,
@@ -263,7 +356,12 @@ private fun KineticBackdrop(
             )
         }
 
-        drawPerimeterGlowFrame(palette = palette, beatPulse = beatPulse, visualBackdrop = visualBackdrop)
+        drawPerimeterGlowFrame(
+            palette = palette,
+            glowPhase = glowPhase,
+            beatPulse = beatPulse,
+            visualBackdrop = visualBackdrop,
+        )
     }
 }
 
@@ -350,11 +448,37 @@ private fun DrawScope.drawSpinningDiscBackdrop(
 
 private fun DrawScope.drawPerimeterGlowFrame(
     palette: KineticPalette,
+    glowPhase: Float,
     beatPulse: Float,
     visualBackdrop: Boolean,
 ) {
+    val intensity = if (visualBackdrop) 0.68f else 1f
+    if (palette.isMultiColor) {
+        val stops = cyclicSweepStops(palette.glowColors, glowPhase).toTypedArray()
+        val sweep = Brush.sweepGradient(*stops, center = Offset(size.width * 0.5f, size.height * 0.5f))
+        val bands = arrayOf(
+            34.dp.toPx() to (0.09f + 0.05f * beatPulse) * intensity,
+            20.dp.toPx() to (0.14f + 0.06f * beatPulse) * intensity,
+            9.dp.toPx() to (0.24f + 0.08f * beatPulse) * intensity,
+            1.8.dp.toPx() to (0.68f + 0.18f * beatPulse) * intensity,
+        )
+        for ((bandW, a) in bands) {
+            val inset = bandW * 0.5f
+            if (size.width > bandW && size.height > bandW) {
+                drawRect(
+                    brush = sweep,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - bandW, size.height - bandW),
+                    alpha = a.coerceIn(0f, 0.9f),
+                    style = Stroke(width = bandW),
+                )
+            }
+        }
+        return
+    }
+
     val edgeDepth = if (visualBackdrop) 18.dp.toPx() else 30.dp.toPx()
-    val edgeAlpha = (if (visualBackdrop) 0.28f else 0.46f) + 0.16f * beatPulse
+    val edgeAlpha = (0.46f + 0.16f * beatPulse) * intensity
     val glowColor = palette.frameGlow.copy(alpha = edgeAlpha)
 
     drawRect(Brush.verticalGradient(0f to glowColor, 1f to Color.Transparent, startY = 0f, endY = edgeDepth), size = Size(size.width, edgeDepth))
@@ -377,6 +501,8 @@ private fun KineticBeatStage(
     timeMs: Long,
     heroSp: TextUnit,
     palette: KineticPalette,
+    beatGlow: Color,
+    secondaryGlow: Color,
     glowOn: Boolean,
     beatPulse: Float,
     reduceMotion: Boolean,
@@ -408,6 +534,8 @@ private fun KineticBeatStage(
                         timeMs = timeMs,
                         heroSp = heroSp,
                         palette = palette,
+                        beatGlow = beatGlow,
+                        secondaryGlow = secondaryGlow,
                         glowOn = glowOn,
                         beatPulse = beatPulse,
                         reduceMotion = reduceMotion,
@@ -477,6 +605,8 @@ private fun KineticWordNode(
     timeMs: Long,
     heroSp: TextUnit,
     palette: KineticPalette,
+    beatGlow: Color,
+    secondaryGlow: Color,
     glowOn: Boolean,
     beatPulse: Float,
     reduceMotion: Boolean,
@@ -488,6 +618,8 @@ private fun KineticWordNode(
             word = word,
             heroSp = heroSp,
             palette = palette,
+            beatGlow = beatGlow,
+            secondaryGlow = secondaryGlow,
             glowOn = glowOn,
             beatPulse = beatPulse,
             echoStrength = 0f,
@@ -511,6 +643,8 @@ private fun KineticWordNode(
         word = word,
         heroSp = heroSp,
         palette = palette,
+        beatGlow = beatGlow,
+        secondaryGlow = secondaryGlow,
         glowOn = glowOn,
         beatPulse = beatPulse,
         echoStrength = echoStrength,
@@ -529,6 +663,8 @@ private fun KineticWordContent(
     word: KineticWord,
     heroSp: TextUnit,
     palette: KineticPalette,
+    beatGlow: Color,
+    secondaryGlow: Color,
     glowOn: Boolean,
     beatPulse: Float,
     echoStrength: Float,
@@ -536,19 +672,29 @@ private fun KineticWordContent(
 ) {
     val fontSize = (heroSp.value * word.sizeScale).coerceAtLeast(15f).sp
     val labelText = if (word.uppercase) word.text.uppercase() else word.text
-    val baseStyle = textStyleFor(word = word, fontSize = fontSize, palette = palette, glowOn = glowOn, beatPulse = beatPulse)
+    val baseStyle = textStyleFor(
+        word = word,
+        fontSize = fontSize,
+        palette = palette,
+        beatGlow = beatGlow,
+        glowOn = glowOn,
+        beatPulse = beatPulse,
+    )
     val iconDp: Dp = (fontSize.value * 0.78f).coerceIn(16f, 44f).dp
 
     val isAccentBox = word.role == KineticRole.AccentBox
     val isDarkCard = isAccentBox && (word.sizeScale < 0.85f)
-    val cardColor = if (isDarkCard) palette.deepAccent else palette.accent
-    val cardTextColor = if (isDarkCard) palette.ink else palette.onAccent
+    val cardColor = when {
+        isDarkCard -> palette.deepAccent
+        palette.isMultiColor -> beatGlow
+        else -> palette.accent
+    }
+    val cardTextColor = if (cardColor.luminance() > 0.36f) Color(0xFF120E0A) else Color(0xFFFAF5EE)
     val badgePrimary = if (isAccentBox) cardTextColor else palette.ink
     val badgeSecondary = when {
         word.symbol == KineticSymbol.Hundred && !isAccentBox -> Color(0xFFD93829)
-        isAccentBox && !isDarkCard -> palette.onAccent.copy(alpha = 0.88f)
-        isAccentBox -> palette.accent
-        else -> palette.accent
+        isAccentBox && !isDarkCard -> cardTextColor.copy(alpha = 0.88f)
+        else -> beatGlow
     }
 
     val content: @Composable () -> Unit = {
@@ -571,8 +717,8 @@ private fun KineticWordContent(
                     EchoGhostText(
                         text = labelText,
                         style = baseStyle,
-                        accent = palette.accent,
-                        deep = lerp(palette.deepAccent, palette.ink, 0.35f),
+                        accent = beatGlow,
+                        deep = secondaryGlow,
                         strength = echoStrength,
                     )
                 }
@@ -586,7 +732,7 @@ private fun KineticWordContent(
                         Modifier.drawBehind {
                             val y = size.height - 1.dp.toPx()
                             drawLine(
-                                color = palette.accent.copy(alpha = 0.88f),
+                                color = beatGlow.copy(alpha = 0.90f),
                                 start = Offset(0f, y),
                                 end = Offset(size.width, y),
                                 strokeWidth = 2.5.dp.toPx(),
@@ -619,7 +765,7 @@ private fun KineticWordContent(
                         val bleedX = 4.dp.toPx()
                         val bleedY = 3.dp.toPx()
                         drawRoundRect(
-                            color = cardColor.copy(alpha = 0.28f + 0.10f * beatPulse),
+                            color = (if (palette.isMultiColor) secondaryGlow else cardColor).copy(alpha = 0.30f + 0.12f * beatPulse),
                             topLeft = Offset(-bleedX, -bleedY),
                             size = Size(size.width + bleedX * 2f, size.height + bleedY * 2f),
                             cornerRadius = CornerRadius(9.dp.toPx()),
@@ -653,7 +799,7 @@ private fun EchoGhostText(
     )
     BasicText(
         text = text,
-        style = style.copy(color = deep.copy(alpha = 0.22f * strength), shadow = null),
+        style = style.copy(color = deep.copy(alpha = 0.24f * strength), shadow = null),
         modifier = Modifier.graphicsLayer {
             translationX = (11f * strength).dp.toPx()
             translationY = (3f * strength).dp.toPx()
@@ -665,18 +811,19 @@ private fun textStyleFor(
     word: KineticWord,
     fontSize: TextUnit,
     palette: KineticPalette,
+    beatGlow: Color,
     glowOn: Boolean,
     beatPulse: Float,
 ): TextStyle {
     val shadow = when {
         word.role == KineticRole.AccentBox -> null
         glowOn && word.role == KineticRole.Hero -> Shadow(
-            color = palette.frameGlow.copy(alpha = (0.72f + 0.18f * beatPulse).coerceAtMost(0.95f)),
+            color = beatGlow.copy(alpha = (0.74f + 0.18f * beatPulse).coerceAtMost(0.96f)),
             offset = Offset.Zero,
             blurRadius = 34f,
         )
         glowOn -> Shadow(
-            color = palette.accent.copy(alpha = (0.52f + 0.14f * beatPulse).coerceAtMost(0.8f)),
+            color = beatGlow.copy(alpha = (0.54f + 0.14f * beatPulse).coerceAtMost(0.82f)),
             offset = Offset.Zero,
             blurRadius = 22f,
         )
@@ -693,8 +840,8 @@ private fun textStyleFor(
 
     val textColor = when (word.role) {
         KineticRole.Hero -> palette.ink
-        KineticRole.Eyebrow -> palette.accent.copy(alpha = 0.94f)
-        KineticRole.SubItalic -> palette.ink.copy(alpha = 0.88f)
+        KineticRole.Eyebrow -> beatGlow.copy(alpha = 0.94f)
+        KineticRole.SubItalic -> palette.ink.copy(alpha = 0.90f)
         KineticRole.AccentBox -> palette.onAccent
     }
 
@@ -715,18 +862,18 @@ private fun textStyleFor(
 private fun IntroBeatCue(
     nextStartMs: Long,
     timeMs: Long,
-    palette: KineticPalette,
+    glowColor: Color,
     heroSp: TextUnit,
 ) {
     val remaining = (nextStartMs - timeMs).coerceAtLeast(0L)
     val countdownAlpha = if (remaining < 1500L) 0.45f + 0.45f * (1f - remaining / 1500f) else 0.45f
-    InstrumentalPulseDots(timeMs = timeMs, palette = palette, alphaScale = countdownAlpha, dotSize = (heroSp.value * 0.22f).coerceIn(7f, 11f).dp)
+    InstrumentalPulseDots(timeMs = timeMs, glowColor = glowColor, alphaScale = countdownAlpha, dotSize = (heroSp.value * 0.22f).coerceIn(7f, 11f).dp)
 }
 
 @Composable
 private fun InstrumentalPulseDots(
     timeMs: Long,
-    palette: KineticPalette,
+    glowColor: Color,
     alphaScale: Float = 0.65f,
     dotSize: Dp = 9.dp,
 ) {
@@ -735,7 +882,7 @@ private fun InstrumentalPulseDots(
         for (i in 0..2) {
             val wave = 0.45f + 0.55f * ((sin(phase - i * 0.9f) + 1f) * 0.5f)
             Canvas(Modifier.size(dotSize)) {
-                drawCircle(palette.accent.copy(alpha = alphaScale * wave))
+                drawCircle(glowColor.copy(alpha = alphaScale * wave))
             }
         }
     }

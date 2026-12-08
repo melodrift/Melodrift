@@ -27,6 +27,31 @@ object AmbientColors {
 
     /** The same, from a cover's ARGB pixels, row by row. */
     fun of(pixels: IntArray, width: Int, height: Int): List<Color> {
+        val distinct = extractDistinct(pixels, width, height)
+        val four = when {
+            distinct.isEmpty() -> return emptyList()
+            distinct.size >= 4 -> distinct.take(4)
+            else -> distinct.expandedToFour()
+        }
+        return four.map { it.tuned() }
+    }
+
+    /**
+     * Up to four distinct dominant colours actually present on the cover (before single-colour
+     * fanning). Returns 1 swatch for a solid monochrome cover, and multiple real colours for
+     * multi-colour artwork.
+     */
+    fun distinctCoverColors(bitmap: ImageBitmap): List<Color> {
+        val pixels = IntArray(bitmap.width * bitmap.height).also { bitmap.readPixels(it, 0, 0, bitmap.width, bitmap.height) }
+        return distinctCoverColors(pixels, bitmap.width, bitmap.height)
+    }
+
+    /** Pixel-array variant of [distinctCoverColors]. */
+    fun distinctCoverColors(pixels: IntArray, width: Int, height: Int): List<Color> =
+        extractDistinct(pixels, width, height).take(4).map { it.tuned() }
+
+    private fun extractDistinct(pixels: IntArray, width: Int, height: Int): List<Color> {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return emptyList()
         fun swatchesOf(clearFilters: Boolean): List<Color> =
             PaletteQuantizer.swatches(pixels, width, height, 24, clearFilters)
                 .sortedByDescending { it.population }
@@ -37,14 +62,7 @@ object AmbientColors {
             // monochrome sleeve can be everything there is.
             swatchesOf(clearFilters = true)
         }
-
-        val distinct = found.distinctEnough()
-        val four = when {
-            distinct.isEmpty() -> return emptyList()
-            distinct.size >= 4 -> distinct.take(4)
-            else -> distinct.expandedToFour()
-        }
-        return four.map { it.tuned() }
+        return found.distinctEnough()
     }
 
     /** Drop near-duplicates, so the four lights don't collapse into one wash. */
@@ -81,6 +99,15 @@ object AmbientColors {
 
     private fun Color.hsl(): FloatArray =
         Hsl.of(toArgb())
+
+    /** Shortest angular separation in degrees `[0..180]` between two colours' hues. */
+    fun hueDistanceDeg(a: Color, b: Color): Float {
+        val diff = abs(a.hsl()[0] - b.hsl()[0])
+        return min(diff, 360f - diff)
+    }
+
+    /** HSL saturation `[0..1]` of [color]. */
+    fun saturationOf(color: Color): Float = color.hsl()[1]
 
     /** The ground under the lights: [color] at lightness 0.12, its hue and saturation kept. */
     fun dimmed(color: Color): Color {

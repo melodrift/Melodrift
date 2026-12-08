@@ -69,5 +69,17 @@ class AmbientColorsTest {
     @Test
     fun nothingReadIsNoLight() {
         assertTrue(AmbientColors.of(IntArray(0), 0, 0).isEmpty())
+        assertTrue(AmbientColors.distinctCoverColors(IntArray(0), 0, 0).isEmpty())
+    }
+
+    @Test
+    fun distinctCoverColorsDoesNotInventExtraHuesForSolidCover() {
+        val solidBlue = cover(listOf(0xFF2E3FBF.toInt()), listOf(1f))
+        val distinct = AmbientColors.distinctCoverColors(solidBlue, 96, 96)
+        assertEquals(1, distinct.size)
+
+        val multi = cover(listOf(0xFF2E3FBF.toInt(), 0xFFD03060.toInt(), 0xFF20B870.toInt()), listOf(0.4f, 0.3f, 0.3f))
+        val distinctMulti = AmbientColors.distinctCoverColors(multi, 96, 96)
+        assertTrue(distinctMulti.size >= 3)
     }
 }

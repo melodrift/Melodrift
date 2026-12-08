@@ -8,6 +8,7 @@ import org.junit.Test
 import kotlin.test.assertNull
 import kotlin.math.abs
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class KineticChoreographyTest {
@@ -129,6 +130,30 @@ class KineticChoreographyTest {
         val mono = KineticPalette.fromSwatches(listOf(Color(0xFF777777), Color(0xFF333333)))
         assertTrue(abs(mono.accent.red - mono.accent.green) < 0.04f)
         assertTrue(abs(mono.accent.green - mono.accent.blue) < 0.04f)
+        assertFalse(mono.isMultiColor)
+        assertEquals(1, mono.glowColors.size)
+
+        val singleHue = KineticPalette.fromSwatches(listOf(Color(0xFF2840C8), Color(0xFF1A2880)))
+        assertFalse(singleHue.isMultiColor)
+        assertEquals(1, singleHue.glowColors.size)
+
+        val multiHue = KineticPalette.fromSwatches(listOf(Color(0xFF2840C8), Color(0xFFD83070), Color(0xFF28C880)))
+        assertTrue(multiHue.isMultiColor)
+        assertEquals(3, multiHue.glowColors.size)
+    }
+
+    @Test
+    fun `cyclicSweepStops produce seamless sorted 0 to 1 gradients at any orbit phase`() {
+        val colors = listOf(Color(0xFFE04060), Color(0xFF30A0E0), Color(0xFF9040D8))
+        for (phase in listOf(0f, 0.25f, 0.57f, 0.9999f)) {
+            val stops = cyclicSweepStops(colors, phase)
+            assertEquals(0f, stops.first().first)
+            assertEquals(1f, stops.last().first)
+            assertEquals(stops.first().second, stops.last().second)
+            for (i in 1 until stops.size) {
+                assertTrue(stops[i].first >= stops[i - 1].first)
+            }
+        }
     }
 
     @Test
