@@ -272,6 +272,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     val automixWindow = container.playback.automixWindow.collectAsStateWithLifecycle()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val windowHeight = maxHeight
         val top = portraitInsets.calculateTopPadding()
         val bottom = portraitInsets.calculateBottomPadding()
         val landscape = landscapePlayerAvailable(maxWidth, maxHeight)
@@ -361,7 +362,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                 if (coverLight) AmbientLight(
                     track.artwork,
                     fade = if (landscape) null else stage.filmFade,
-                    frame = if (landscape) maxHeight else stage.filmFoot,
+                    frame = if (landscape) windowHeight else stage.filmFoot,
                     upcoming = state.queue.getOrNull(state.index + 1)?.artwork,
                     running = shown && state.isPlaying && !still && (!lyricsUp || landscape),
                     // Under a music video the video is the motion: the light holds still, and the screen is

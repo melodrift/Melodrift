@@ -490,9 +490,9 @@ private fun Masthead(
 
     // Fill the entire visible Listen hero above the filter ribbon and dock cleanly.
     val windowSize = LocalWindowInfo.current.containerSize
-    val density = LocalDensity.current
-    val windowW = with(density) { windowSize.width.toDp() }
-    val window = with(density) { windowSize.height.toDp() }
+    val windowDensity = LocalDensity.current
+    val windowW = with(windowDensity) { windowSize.width.toDp() }
+    val window = with(windowDensity) { windowSize.height.toDp() }
     val isLandscape = windowW > window
     val foot = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + DockHeight + RibbonHeight + 12.dp
     val heroHeight = if (isLandscape) (window - foot).coerceIn(220.dp, 420.dp) else (window - foot).coerceIn(480.dp, 920.dp)
