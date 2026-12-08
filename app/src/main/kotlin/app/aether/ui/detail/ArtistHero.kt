@@ -28,7 +28,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -223,9 +226,22 @@ internal val Rising = Motion.fluid(0.7f, 1f, 0.002f)
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun HeroFilm(url: String, playing: Boolean, onFirstFrame: () -> Unit, modifier: Modifier, mono: Boolean = true, finest: Boolean = false, onVideoAspect: (Float) -> Unit = {}, playlist: Boolean = true) {
+internal fun HeroFilm(
+    url: String,
+    playing: Boolean,
+    onFirstFrame: () -> Unit,
+    modifier: Modifier,
+    mono: Boolean = true,
+    finest: Boolean = false,
+    onVideoAspect: (Float) -> Unit = {},
+    playlist: Boolean = true,
+    onFrameSample: ((IntArray, Int, Int) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var textureView by remember(url) { mutableStateOf<TextureView?>(null) }
+    var firstFrameReady by remember(url) { mutableStateOf(false) }
+    val frameCallback by rememberUpdatedState(onFrameSample)
     val player = remember(url, finest, playlist) {
         val metered = (context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.isActiveNetworkMetered == true
         val side = if (metered) 540 else 1080
@@ -282,7 +298,10 @@ internal fun HeroFilm(url: String, playing: Boolean, onFirstFrame: () -> Unit, m
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() = onFirstFrame()
+            override fun onRenderedFirstFrame() {
+                firstFrameReady = true
+                onFirstFrame()
+            }
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) onVideoAspect(videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
             }
@@ -305,11 +324,37 @@ internal fun HeroFilm(url: String, playing: Boolean, onFirstFrame: () -> Unit, m
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    val samplingEnabled = onFrameSample != null
+    LaunchedEffect(textureView, firstFrameReady, playing, samplingEnabled) {
+        if (!samplingEnabled || !firstFrameReady) return@LaunchedEffect
+        delay(40L)
+        while (isActive) {
+            val cb = frameCallback ?: break
+            val view = textureView
+            if (view != null && view.isAvailable && view.width > 0 && view.height > 0) {
+                val bmp = view.getBitmap(64, 64)
+                if (bmp != null) {
+                    val w = bmp.width
+                    val h = bmp.height
+                    val pixels = IntArray(w * h)
+                    try {
+                        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+                    } finally {
+                        bmp.recycle()
+                    }
+                    cb(pixels, w, h)
+                }
+            }
+            if (!playing) break
+            delay(1_200L)
+        }
+    }
     AndroidView(
         factory = { c ->
             TextureView(c).also { view ->
                 if (mono) view.setLayerPaint(Paint().apply { colorFilter = ColorMatrixColorFilter(filmMatrix()) })
                 player.setVideoTextureView(view)
+                textureView = view
             }
         },
         modifier = modifier,

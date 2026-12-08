@@ -74,7 +74,15 @@ class FilmSlot(val track: Track) {
  * it fades as the next cover arrives. Silent and looping: it never touches the music.
  */
 @Composable
-fun SongFilm(slot: FilmSlot, playing: Boolean, onGone: () -> Unit, fade: FilmFade?, modifier: Modifier = Modifier, ready: Boolean = true) {
+fun SongFilm(
+    slot: FilmSlot,
+    playing: Boolean,
+    onGone: () -> Unit,
+    fade: FilmFade?,
+    modifier: Modifier = Modifier,
+    ready: Boolean = true,
+    onFrameSample: ((IntArray, Int, Int) -> Unit)? = null,
+) {
     val container = LocalContainer.current
     val context = LocalContext.current
     val track = slot.track
@@ -152,6 +160,7 @@ fun SongFilm(slot: FilmSlot, playing: Boolean, onGone: () -> Unit, fade: FilmFad
                 onVideoAspect = { aspect = it },
                 mono = false,
                 finest = true,
+                onFrameSample = onFrameSample,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     // A TextureView stretches what it's given: this crops it to the space instead.
                     val here = size.width / size.height.coerceAtLeast(1f)

@@ -383,7 +383,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     fade = if (landscape) null else stage.filmFade,
                     frame = if (landscape) windowHeight else stage.filmFoot,
                     upcoming = state.queue.getOrNull(state.index + 1)?.artwork,
-                    running = shown && state.isPlaying && !still && (!lyricsUp || landscape),
+                    running = shown && state.isPlaying && !still && (!lyricsUp || landscape) && !kineticFullscreen,
                     // Under a music video the video is the motion: the light holds still, and the screen is
                     // drawn only as the video's frames come (measured: the video at its full rate, the
                     // light costing what no light would).
