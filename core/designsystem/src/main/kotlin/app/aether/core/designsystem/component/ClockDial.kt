@@ -275,7 +275,7 @@ private const val JumpFraction = 0.015f
  * travels to it on a spring and doesn't leap, so a new song's hand sweeps back to its start.
  */
 @androidx.compose.runtime.Stable
-private class Playhead {
+class Playhead {
     val time = mutableFloatStateOf(0f)
     val shown = mutableFloatStateOf(0f)
     private var reportMs = 0L
@@ -360,7 +360,7 @@ private class Playhead {
  * where it is, and the frames in between carry it on at the speed of time. A jump is travelled.
  */
 @Composable
-private fun rememberPlayhead(positionMs: Long, durationMs: Long, playing: Boolean): Playhead {
+fun rememberPlayhead(positionMs: Long, durationMs: Long, playing: Boolean): Playhead {
     val head = remember { Playhead() }
     LaunchedEffect(positionMs, durationMs, playing) {
         head.report(positionMs, durationMs, playing, System.nanoTime())

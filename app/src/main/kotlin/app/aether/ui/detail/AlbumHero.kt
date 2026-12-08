@@ -89,7 +89,8 @@ fun AlbumHero(page: AlbumPage, onArtist: (() -> Unit)?) {
     LaunchedEffect(filmFramed) { if (filmFramed) filmUp.animateTo(1f, Rising) }
     val filmCovers by remember { derivedStateOf { filmUp.value >= 0.999f } }
 
-    Box(Modifier.fillMaxWidth().aspectRatio(HeroAspect).clipToBounds()) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = 440.dp).fillMaxWidth().aspectRatio(HeroAspect).clipToBounds()) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             Box(Modifier.fillMaxSize().placedWhile { !filmCovers }) {
                 TreatedArtwork(album.artwork, FilmPrint, Modifier.fillMaxSize(), sizeHintPx = CoverPx)
@@ -135,7 +136,7 @@ fun AlbumHero(page: AlbumPage, onArtist: (() -> Unit)?) {
                             logo,
                             LogoPx,
                             Modifier
-                                .widthIn(max = LocalConfiguration.current.screenWidthDp.dp * 0.5f)
+                                .widthIn(max = minOf(LocalConfiguration.current.screenWidthDp.dp, 440.dp) * 0.5f)
                                 .heightIn(max = LetteringTallest)
                                 .aspectRatio(art?.logoAspect ?: 1f)
                                 .graphicsLayer { alpha = logoUp.value },
@@ -151,6 +152,7 @@ fun AlbumHero(page: AlbumPage, onArtist: (() -> Unit)?) {
                 Strapline(details, Modifier.padding(horizontal = 20.dp), color = Color.White.copy(alpha = 0.78f))
             }
         }
+    }
     }
 }
 

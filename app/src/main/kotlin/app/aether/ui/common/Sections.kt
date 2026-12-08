@@ -12,12 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aether.core.designsystem.art.ArtTreatment
@@ -82,26 +82,28 @@ fun SectionBlock(section: FeedSection, modifier: Modifier = Modifier, topSpace: 
 fun QuickPicks(tracks: List<Track>) {
     val actions = LocalActions.current
     val columns = tracks.chunked(4)
-    val width = LocalConfiguration.current.screenWidthDp.dp - Space.edge * 2 - 24.dp
     val state = rememberLazyListState()
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        LazyRow(
-            state = state,
-            flingBehavior = rememberSnapFlingBehavior(state),
-            modifier = Modifier.fillMaxWidth().edgeRefraction(state, edgeFraction = 0.12f, liftFraction = 0.06f),
-            contentPadding = PaddingValues(horizontal = Space.edge, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(columns) { column ->
-                GlassPanel(Modifier.width(width), frost = column.firstOrNull { !it.artwork.isEmpty }?.artwork) {
-                    column.forEachIndexed { i, t ->
-                        if (i > 0) PanelDivider()
-                        TrackRow(t, onClick = { actions.play(listOf(t)) }, onLongClick = { actions.openMenu(t) })
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = minOf((maxWidth - Space.edge * 2 - 24.dp).coerceAtLeast(220.dp), 420.dp)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            LazyRow(
+                state = state,
+                flingBehavior = rememberSnapFlingBehavior(state),
+                modifier = Modifier.fillMaxWidth().edgeRefraction(state, edgeFraction = 0.12f, liftFraction = 0.06f),
+                contentPadding = PaddingValues(horizontal = Space.edge, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(columns) { column ->
+                    GlassPanel(Modifier.width(width), frost = column.firstOrNull { !it.artwork.isEmpty }?.artwork) {
+                        column.forEachIndexed { i, t ->
+                            if (i > 0) PanelDivider()
+                            TrackRow(t, onClick = { actions.play(listOf(t)) }, onLongClick = { actions.openMenu(t) })
+                        }
                     }
                 }
             }
+            StepIndicator(state, Modifier.padding(top = 6.dp))
         }
-        StepIndicator(state, Modifier.padding(top = 6.dp))
     }
 }
 
@@ -206,9 +208,13 @@ fun LazyListScope.sections(sections: List<FeedSection>, topSpace: Dp = 52.dp, ti
 @Composable
 private fun GridRow(pair: List<MediaEntity>, wide: Boolean, tracks: List<Track>) {
     val actions = LocalActions.current
-    BoxWithConstraints(Modifier.separate().fillMaxWidth().padding(horizontal = Space.edge).padding(bottom = 14.dp)) {
-        val each = (maxWidth - 14.dp) / 2
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    BoxWithConstraints(
+        Modifier.separate().fillMaxWidth().padding(horizontal = Space.edge).padding(bottom = 14.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val rowWidth = minOf(maxWidth, 540.dp)
+        val each = (rowWidth - 14.dp) / 2
+        Row(Modifier.widthIn(max = rowWidth).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             pair.forEach { e ->
                 Box(Modifier.width(each), contentAlignment = Alignment.TopCenter) {
                     when (e) {

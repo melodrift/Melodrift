@@ -4,6 +4,13 @@ package app.aether.core.designsystem.component
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.animation.core.Animatable
@@ -338,9 +345,13 @@ fun DragSheet(state: DragState, height: Dp = 620.dp, onClosed: () -> Unit = {}, 
     // Only while it's open or opening: a second Back as it closes goes on to what's beneath.
     BackHandler(enabled = state.target > 0f) { state.hide() }
     val nested = rememberSheetScroll(state)
-    Box(Modifier.fillMaxSize()) {
-        val travelPx = with(density) { height.toPx() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val safeArea = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+        val topSafe = safeArea.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+        val sheetHeight = minOf(height, (maxHeight - topSafe - 12.dp).coerceAtLeast(180.dp))
+        val travel = with(density) { sheetHeight.toPx() }
         val corner = with(density) { 40.dp.toPx() }
+        SideEffect { state.travelPx = travel }
         // The room dims above the sheet only (and a little under its rounded corners): dimming what the
         // sheet covers was a screen's worth of paint on every frame it moved.
         Box(
@@ -348,27 +359,26 @@ fun DragSheet(state: DragState, height: Dp = 620.dp, onClosed: () -> Unit = {}, 
                 .drawBehind {
                     val p = state.value.coerceIn(0f, 1f)
                     if (p > 0.001f) {
-                        val top = size.height - p * travelPx + corner
+                        val top = size.height - p * travel + corner
                         drawRect(Color.Black.copy(alpha = 0.6f * p), size = androidx.compose.ui.geometry.Size(size.width, top.coerceIn(0f, size.height)))
                     }
                 }
                 .pointerInput(state) { detectTapGestures { state.hide() } },
         )
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            val travel = travelPx
-            SideEffect { state.travelPx = travel }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .height(height)
-                    .graphicsLayer { translationY = (1f - state.value.coerceIn(0f, 1f)) * travel }
-                    .liquidGlass(Corners.Sheet, GlassWeight.Pane)
-                    .nestedScroll(nested)
-                    .dragsOpen(state),
-            ) {
-                Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) { Grabber(state) }
-                Column(Modifier.fillMaxWidth().height(height - 32.dp).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility), content = content)
-            }
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(safeArea.only(WindowInsetsSides.Horizontal))
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .height(sheetHeight)
+                .graphicsLayer { translationY = (1f - state.value.coerceIn(0f, 1f)) * travel }
+                .liquidGlass(Corners.Sheet, GlassWeight.Pane)
+                .nestedScroll(nested)
+                .dragsOpen(state),
+        ) {
+            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) { Grabber(state) }
+            Column(Modifier.fillMaxWidth().height(sheetHeight - 32.dp).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility.only(WindowInsetsSides.Bottom)), content = content)
         }
     }
 }

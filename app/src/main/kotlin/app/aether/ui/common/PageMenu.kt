@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import app.aether.ui.horizontalSafeInsets
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -105,7 +107,7 @@ fun BoxScope.PageCornerMenu(corner: PageCorner, shown: Boolean) {
         { corner.open = !corner.open },
         Modifier
             .align(Alignment.TopEnd)
-            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(horizontalSafeInsets()))
             .padding(end = Space.edge, top = 6.dp)
             .graphicsLayer {
                 val k = 0.6f + 0.4f * there
@@ -122,7 +124,7 @@ fun BoxScope.PageCornerMenu(corner: PageCorner, shown: Boolean) {
     Column(
         Modifier
             .align(Alignment.TopEnd)
-            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(horizontalSafeInsets()))
             .padding(end = Space.edge, top = 58.dp)
             .graphicsLayer {
                 alpha = menu.coerceIn(0f, 1f)

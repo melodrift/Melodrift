@@ -74,7 +74,7 @@ class FilmSlot(val track: Track) {
  * it fades as the next cover arrives. Silent and looping: it never touches the music.
  */
 @Composable
-fun SongFilm(slot: FilmSlot, playing: Boolean, onGone: () -> Unit, fade: FilmFade, modifier: Modifier = Modifier, ready: Boolean = true) {
+fun SongFilm(slot: FilmSlot, playing: Boolean, onGone: () -> Unit, fade: FilmFade?, modifier: Modifier = Modifier, ready: Boolean = true) {
     val container = LocalContainer.current
     val context = LocalContext.current
     val track = slot.track
@@ -111,36 +111,37 @@ fun SongFilm(slot: FilmSlot, playing: Boolean, onGone: () -> Unit, fade: FilmFad
     }
     val showing by remember { derivedStateOf { slot.up.value > 0.002f } }
     // The fade round the dial, grained so it falls off without bands (Android 13 on; the stops before).
-    val ringFade = rememberRingFade()
+    val ringFade = if (fade != null) rememberRingFade() else null
     val film = url
     if (film != null && begun && !gaveUp && (on || showing)) {
+        val fadeMask = if (fade == null) Modifier else Modifier.drawWithCache {
+            val outer = fade.full.toPx()
+            val start = fade.gone.toPx() / outer
+            val span = 1f - start
+            val rings = ringFade?.at(size.width / 2f, fade.pivotY.toPx(), fade.gone.toPx(), outer) ?: Brush.radialGradient(
+                0f to Color.Transparent,
+                start to Color.Transparent,
+                start + span * 0.25f to Color.Black.copy(alpha = 0.12f),
+                start + span * 0.5f to Color.Black.copy(alpha = 0.5f),
+                start + span * 0.75f to Color.Black.copy(alpha = 0.88f),
+                1f to Color.Black,
+                center = Offset(size.width / 2f, fade.pivotY.toPx()),
+                radius = outer,
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRect(UnderTheHeading)
+                drawRect(rings, blendMode = BlendMode.DstIn)
+            }
+        }
         Box(
             modifier
                 .clipToBounds()
                 .graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
+                    if (fade != null) compositingStrategy = CompositingStrategy.Offscreen
                     alpha = slot.up.value
                 }
-                .drawWithCache {
-                    val outer = fade.full.toPx()
-                    val start = fade.gone.toPx() / outer
-                    val span = 1f - start
-                    val rings = ringFade?.at(size.width / 2f, fade.pivotY.toPx(), fade.gone.toPx(), outer) ?: Brush.radialGradient(
-                        0f to Color.Transparent,
-                        start to Color.Transparent,
-                        start + span * 0.25f to Color.Black.copy(alpha = 0.12f),
-                        start + span * 0.5f to Color.Black.copy(alpha = 0.5f),
-                        start + span * 0.75f to Color.Black.copy(alpha = 0.88f),
-                        1f to Color.Black,
-                        center = Offset(size.width / 2f, fade.pivotY.toPx()),
-                        radius = outer,
-                    )
-                    onDrawWithContent {
-                        drawContent()
-                        drawRect(UnderTheHeading)
-                        drawRect(rings, blendMode = BlendMode.DstIn)
-                    }
-                },
+                .then(fadeMask),
         ) {
             HeroFilm(
                 url = film,

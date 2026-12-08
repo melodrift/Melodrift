@@ -4,7 +4,12 @@ package app.aether.ui.lyrics
 
 import app.aether.ui.player.isVideo
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.Canvas
@@ -111,7 +116,12 @@ private fun rememberWords(track: Track): Words {
  * the listener chooses in Settings, the song is written by hand as one line ([ContinuousLine]).
  */
 @Composable
-fun LyricsStage(track: Track, pane: DragState, following: androidx.compose.runtime.MutableState<Boolean> = remember { androidx.compose.runtime.mutableStateOf(true) }) {
+fun LyricsStage(
+    track: Track,
+    pane: DragState,
+    following: androidx.compose.runtime.MutableState<Boolean> = remember { androidx.compose.runtime.mutableStateOf(true) },
+    embedded: Boolean = false,
+) {
     val container = LocalContainer.current
     val words = rememberWords(track)
     val position = container.playback.position.collectAsStateWithLifecycle()
@@ -136,7 +146,7 @@ fun LyricsStage(track: Track, pane: DragState, following: androidx.compose.runti
     val glosses = glossState.value
     val readable = glosses.any { it != null }
     val shownGlosses = if (romanise && readable) glosses else emptyList()
-    Box(Modifier.fillMaxSize().background(Ink.Black)) {
+    Box(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.background(Ink.Black))) {
         when (words) {
             Words.Waiting -> GridDots(Modifier.align(Alignment.Center))
             is Words.Timed -> when {
@@ -158,18 +168,24 @@ fun LyricsStage(track: Track, pane: DragState, following: androidx.compose.runti
                         onSeek = { container.playback.seekTo(it) },
                         onFollowing = { following.value = it },
                         latinFirst = latinFirst,
-                        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 44.dp),
+                        modifier = if (embedded) {
+                            Modifier.fillMaxSize().padding(top = if (readable) 34.dp else 4.dp, bottom = 22.dp)
+                        } else {
+                            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 44.dp)
+                        },
                     )
-                    // The page goes into the black under the song's name and above its credit, as a page under glass.
-                    Box(Modifier.fillMaxWidth().height(170.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(0.45f to Ink.Black, 1f to Color.Transparent)))
-                    Box(Modifier.fillMaxWidth().height(150.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Ink.Black)))
+                    if (!embedded) {
+                        // The page goes into the black under the song's name and above its credit, as a page under glass.
+                        Box(Modifier.fillMaxWidth().height(170.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(0.45f to Ink.Black, 1f to Color.Transparent)))
+                        Box(Modifier.fillMaxWidth().height(150.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Ink.Black)))
+                    }
                 }
                 else -> Constellations(words.lines, if (shownGlosses.isEmpty()) null else Romaniser.japanese(words.lines.map { it.text }), position, playback.isPlaying, Modifier.fillMaxSize())
             }
             is Words.Untimed -> {
                 // Words with no times are a page read by hand: it scrolls before the pane goes.
                 androidx.compose.runtime.SideEffect { following.value = false }
-                Untimed(words.lines, Modifier.fillMaxSize())
+                Untimed(words.lines, Modifier.fillMaxSize(), verticalPadding = if (embedded) 28.dp else 120.dp)
             }
             Words.Instrumental -> if (asLine) {
                 // A song without words is drawn too: one composition across it.
@@ -180,10 +196,13 @@ fun LyricsStage(track: Track, pane: DragState, following: androidx.compose.runti
             }
             is Words.Silent -> Quiet(words.title, words.body, Modifier.align(Alignment.Center))
         }
-        Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Grabber(pane, touchHeight = 22.dp)
-            Spacer(Modifier.height(8.dp))
-            Txt(track.title, Type.Label, color = Ink.Grey, upper = true, maxLines = 1, modifier = Modifier.padding(horizontal = 96.dp))
+        val safeHoriz = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
+        if (!embedded) {
+            Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Grabber(pane, touchHeight = 22.dp)
+                Spacer(Modifier.height(8.dp))
+                Txt(track.title, Type.Label, color = Ink.Grey, upper = true, maxLines = 1, modifier = Modifier.padding(horizontal = 96.dp))
+            }
         }
         // Words in another script can be read in Latin letters as well: the key says so, and is lit when they are.
         if (readable) {
@@ -192,7 +211,11 @@ fun LyricsStage(track: Track, pane: DragState, following: androidx.compose.runti
                 onClick = { container.settings.setRomanise(!romanise) },
                 lit = romanise,
                 small = true,
-                modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 12.dp, end = 16.dp),
+                modifier = if (embedded) {
+                    Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)
+                } else {
+                    Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 12.dp, end = 16.dp)
+                },
             )
         }
         val credit = when (words) {
@@ -206,7 +229,17 @@ fun LyricsStage(track: Track, pane: DragState, following: androidx.compose.runti
             else -> null
         }
         if (credit != null) {
-            Txt(credit, Type.Label, color = Ink.Dim, upper = true, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility).padding(bottom = 18.dp))
+            Txt(
+                credit,
+                Type.Label,
+                color = Ink.Dim,
+                upper = true,
+                modifier = if (embedded) {
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+                } else {
+                    Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility.union(safeHoriz)).padding(bottom = 18.dp)
+                },
+            )
         }
     }
 }
@@ -224,8 +257,8 @@ private fun Quiet(title: String, body: String, modifier: Modifier) {
 
 /** Words without times (the song's length unknown): as they are, centred, to be read. */
 @Composable
-private fun Untimed(lines: List<String>, modifier: Modifier) {
-    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Untimed(lines: List<String>, modifier: Modifier, verticalPadding: androidx.compose.ui.unit.Dp = 120.dp) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 32.dp, vertical = verticalPadding), horizontalAlignment = Alignment.CenterHorizontally) {
         lines.forEach { Txt(it, Type.Title.copy(fontSize = 21.sp, lineHeight = 30.sp), color = Ink.White.copy(alpha = 0.85f), align = TextAlign.Center) }
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -165,7 +166,8 @@ fun LibraryScreen() {
     val albumsShown = remember(albums, albumOrder.order) { albums.inOrder(albumOrder.order, OrderBy(name = { it.title }, artist = { a -> a.artists.joinToString { it.name } })) }
     val artistsShown = remember(artists, artistOrder.order) { artists.inOrder(artistOrder.order, OrderBy(name = { it.name })) }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val gridCols = ((maxWidth - Space.edge * 2) / 180.dp).toInt().coerceIn(2, 4)
         LazyColumn(Modifier.fillMaxSize(), state = rememberPageListState(), contentPadding = PaddingValues(bottom = 0.dp)) {
             item {
                 // The settings key floats in the shell's top corner, over the frost. Over the room's
@@ -232,11 +234,8 @@ fun LibraryScreen() {
                             ImportTile(under, onClick = { importing = true })
                         }
                     }
-                    items(cards.chunked(2)) { pair ->
-                        Row(Modifier.fillMaxWidth().padding(horizontal = Space.edge, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            pair.forEach { it() }
-                            if (pair.size == 1) Spacer(Modifier.width(168.dp))
-                        }
+                    items(cards.chunked(gridCols)) { row ->
+                        ShelfGridRow(row, gridCols, 168.dp, verticalPad = 12.dp) { it() }
                     }
                     if (spotifyCookie != null) {
                         item(key = "spotify:head") {
@@ -271,21 +270,18 @@ fun LibraryScreen() {
                                     },
                                 )
                             }
-                            else -> items(spotifyPlaylists.orEmpty().chunked(2)) { pair ->
-                                Row(Modifier.fillMaxWidth().padding(horizontal = Space.edge, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    pair.forEach { p ->
-                                        FolderLink(
-                                            FolderPreview(
-                                                "folder:spotify:${p.id}",
-                                                p.name,
-                                                p.owner ?: "Spotify",
-                                                p.imageUrl?.let { Artwork.single(it) } ?: Artwork.None,
-                                                emptyList(),
-                                            ),
-                                            Route.SpotifyPlaylist(p.id, p.name, p.owner, p.imageUrl),
-                                        )
-                                    }
-                                    if (pair.size == 1) Spacer(Modifier.width(168.dp))
+                            else -> items(spotifyPlaylists.orEmpty().chunked(gridCols)) { row ->
+                                ShelfGridRow(row, gridCols, 168.dp, verticalPad = 12.dp) { p ->
+                                    FolderLink(
+                                        FolderPreview(
+                                            "folder:spotify:${p.id}",
+                                            p.name,
+                                            p.owner ?: "Spotify",
+                                            p.imageUrl?.let { Artwork.single(it) } ?: Artwork.None,
+                                            emptyList(),
+                                        ),
+                                        Route.SpotifyPlaylist(p.id, p.name, p.owner, p.imageUrl),
+                                    )
                                 }
                             }
                         }
@@ -327,10 +323,9 @@ fun LibraryScreen() {
                     if (albums.isEmpty()) item { Notice("No albums yet", "Save an album with the heart on its page.") }
                     else {
                         item(key = "order:albums") { OrderKey(albumOrder, Modifier.padding(bottom = 6.dp)) }
-                        items(albumsShown.chunked(2)) { pair ->
-                            Row(Modifier.fillMaxWidth().padding(horizontal = Space.edge, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                pair.forEach { AlbumCard(it, onClick = { actions.open(it) }, width = 160.dp) }
-                                if (pair.size == 1) Spacer(Modifier.width(160.dp))
+                        items(albumsShown.chunked(gridCols)) { row ->
+                            ShelfGridRow(row, gridCols, 160.dp, verticalPad = 10.dp) { album ->
+                                AlbumCard(album, onClick = { actions.open(album) }, width = 160.dp)
                             }
                         }
                     }
@@ -339,10 +334,9 @@ fun LibraryScreen() {
                     if (artists.isEmpty()) item { Notice("No artists yet", "Follow an artist from their page.") }
                     else {
                         item(key = "order:artists") { OrderKey(artistOrder, Modifier.padding(bottom = 6.dp)) }
-                        items(artistsShown.chunked(2)) { pair ->
-                            Row(Modifier.fillMaxWidth().padding(horizontal = Space.edge, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                pair.forEach { ArtistCard(it, onClick = { actions.open(it) }, width = 140.dp) }
-                                if (pair.size == 1) Spacer(Modifier.width(140.dp))
+                        items(artistsShown.chunked(gridCols)) { row ->
+                            ShelfGridRow(row, gridCols, 140.dp, verticalPad = 10.dp) { artist ->
+                                ArtistCard(artist, onClick = { actions.open(artist) }, width = 140.dp)
                             }
                         }
                     }
@@ -362,6 +356,24 @@ fun LibraryScreen() {
         }
         if (naming) NameDialog("New playlist", "", onDone = { name -> naming = false; scope.launch { container.library.createPlaylist(name) } }, onDismiss = { naming = false })
         if (importing) ImportPane(onClose = { importing = false })
+    }
+}
+
+/** A single grid row inside [LibraryScreen], keeping column widths aligned across 2–4 columns. */
+@Composable
+private fun <T> ShelfGridRow(
+    items: List<T>,
+    columns: Int,
+    slotWidth: androidx.compose.ui.unit.Dp,
+    verticalPad: androidx.compose.ui.unit.Dp,
+    cell: @Composable (T) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Space.edge, vertical = verticalPad),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        items.forEach { cell(it) }
+        repeat((columns - items.size).coerceAtLeast(0)) { Spacer(Modifier.width(slotWidth)) }
     }
 }
 
