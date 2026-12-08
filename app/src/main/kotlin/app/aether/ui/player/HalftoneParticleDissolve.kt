@@ -145,6 +145,7 @@ internal fun sampleHalftoneParticles(
 internal fun HalftoneDissolve(
     hidden: Boolean,
     modifier: Modifier = Modifier,
+    resetKey: Any? = Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val reduce = LocalReduceMotion.current
@@ -153,6 +154,10 @@ internal fun HalftoneDissolve(
     val progress = remember { Animatable(if (hidden) 1f else 0f) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     var particles by remember { mutableStateOf<List<HalftoneParticle>?>(null) }
+
+    LaunchedEffect(resetKey) {
+        if (hidden) particles = null
+    }
 
     LaunchedEffect(hidden, reduce) {
         if (reduce) {

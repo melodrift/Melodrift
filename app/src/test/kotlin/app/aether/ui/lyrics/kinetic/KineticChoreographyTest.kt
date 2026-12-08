@@ -130,4 +130,15 @@ class KineticChoreographyTest {
         assertTrue(abs(mono.accent.red - mono.accent.green) < 0.04f)
         assertTrue(abs(mono.accent.green - mono.accent.blue) < 0.04f)
     }
+
+    @Test
+    fun `fisheye warp magnifies center smoothly while pinning corners to exact bounds`() {
+        assertEquals(1f, fisheyeWarpFactor(0.5f, 0f))
+        val center = fisheyeWarpFactor(0f, 0.28f)
+        val mid = fisheyeWarpFactor(0.5f, 0.28f)
+        val corner = fisheyeWarpFactor(1f, 0.28f)
+        assertTrue(center < mid)
+        assertTrue(mid < corner)
+        assertTrue(abs(1f - corner) < 0.0001f)
+    }
 }

@@ -69,7 +69,9 @@ internal fun landscapePlayerAvailable(windowWidth: Dp, windowHeight: Dp): Boolea
 internal fun landscapeCompactHeight(safeHeight: Dp): Boolean = safeHeight < LandscapeCompactHeight
 
 /** A placed rectangle on Now Playing: its top-left corner and size. */
-internal class Spot(val x: Dp, val y: Dp, val w: Dp, val h: Dp)
+internal class Spot(val x: Dp, val y: Dp, val w: Dp, val h: Dp) {
+    fun relativeTo(origin: Spot): Spot = Spot(x - origin.x, y - origin.y, w, h)
+}
 
 internal fun Modifier.at(spot: Spot): Modifier = this.offset(spot.x, spot.y).size(spot.w, spot.h)
 
@@ -129,7 +131,14 @@ internal class LandscapeStage(
         (colW - gutter * 2).coerceAtLeast(120.dp),
         actionH,
     )
+    val rightActions = Spot(
+        contentX + colW + gutter,
+        bodyTop + bodyH - actionH,
+        (colW - gutter * 2).coerceAtLeast(120.dp),
+        actionH,
+    )
 
+    val artSlot: Spot
     val cover: Spot
     val print: Spot
     val screen: Spot
@@ -143,6 +152,7 @@ internal class LandscapeStage(
     init {
         val availW = (colW - gutter * 2).coerceAtLeast(100.dp)
         val availH = (bodyH - actionH - actionGap).coerceAtLeast(100.dp)
+        artSlot = Spot(contentX + gutter, bodyTop, availW, availH)
         val side = minOf(availW, availH)
         cover = Spot(contentX + gutter + (availW - side) / 2, bodyTop + (availH - side) / 2, side, side)
         val pw = minOf(availW, availH * 0.8f)

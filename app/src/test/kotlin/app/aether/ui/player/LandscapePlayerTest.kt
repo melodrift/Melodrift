@@ -46,6 +46,14 @@ class LandscapePlayerTest {
         assertTrue(phone.cover.y + phone.cover.h < phone.actions.y)
         assertTrue(phone.actions.y + phone.actions.h <= 390.dp - 16.dp)
         assertTrue(phone.cover.x + phone.cover.w < phone.rightPane.x)
+        assertEquals(phone.actions.y, phone.rightActions.y)
+        assertEquals(phone.rightPane.x, phone.rightActions.x)
+        val relCover = phone.cover.relativeTo(phone.artSlot)
+        val relPrint = phone.print.relativeTo(phone.artSlot)
+        assertTrue(relCover.x >= 0.dp && relCover.y >= 0.dp)
+        assertTrue(relCover.x + relCover.w <= phone.artSlot.w && relCover.y + relCover.h <= phone.artSlot.h)
+        assertTrue(relPrint.x >= 0.dp && relPrint.y >= 0.dp)
+        assertTrue(relPrint.x + relPrint.w <= phone.artSlot.w && relPrint.y + relPrint.h <= phone.artSlot.h)
 
         val tablet = LandscapeStage(
             w = 1600.dp,

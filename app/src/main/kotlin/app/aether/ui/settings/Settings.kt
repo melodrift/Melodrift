@@ -108,6 +108,7 @@ fun SettingsScreen() {
     val artistArt by settings.artistArt.collectAsStateWithLifecycle()
     val lyricsStyle by settings.lyricsStyle.collectAsStateWithLifecycle()
     val kineticVisual by settings.kineticVisual.collectAsStateWithLifecycle()
+    val kineticFisheye by settings.kineticFisheye.collectAsStateWithLifecycle()
     val automix by settings.automix.collectAsStateWithLifecycle()
     val crossfade by settings.crossfade.collectAsStateWithLifecycle()
     val replayGain by settings.replayGain.collectAsStateWithLifecycle()
@@ -357,6 +358,11 @@ fun SettingsScreen() {
                     "Sets Kinetic lyrics over a slowly spinning disc of the album cover. Off keeps the dark stage with an album-tinted glow frame.",
                     kineticVisual,
                 ) { settings.setKineticVisual(!kineticVisual) }
+                if (lyricsStyle == 3) Toggle(
+                    "Kinetic fisheye lens",
+                    "Curves the kinetic stage and cover disc through a wide-angle fisheye glass lens with subtle chromatic edge shimmer.",
+                    kineticFisheye,
+                ) { settings.setKineticFisheye(!kineticFisheye) }
                 Toggle(
                     "Words in Latin letters",
                     "Lyrics in another script are given in Latin letters too: Korean as it's said, Chinese in pinyin, Japanese where it's in kana, and the rest. Worked out on the phone; nothing is sent. The Latin key on the lyrics turns it off and on.",

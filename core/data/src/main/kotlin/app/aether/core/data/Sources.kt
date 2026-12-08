@@ -357,6 +357,11 @@ class Settings(context: Context) {
     val kineticVisual: StateFlow<Boolean> = _kineticVisual.asStateFlow()
     fun setKineticVisual(on: Boolean) = set(KINETIC_VISUAL, on, _kineticVisual)
 
+    private val _kineticFisheye = flag(KINETIC_FISHEYE, true)
+    /** Applies optical barrel fisheye lens curvature across Kinetic lyrics and spinning disc visuals. */
+    val kineticFisheye: StateFlow<Boolean> = _kineticFisheye.asStateFlow()
+    fun setKineticFisheye(on: Boolean) = set(KINETIC_FISHEYE, on, _kineticFisheye)
+
     private val _keptCollections = MutableStateFlow(prefs.getStringSet(KEPT_COLLECTIONS, emptySet()).orEmpty().toSet())
     /** The playlists and albums whose new songs are kept as well. */
     val keptCollections: StateFlow<Set<String>> = _keptCollections.asStateFlow()
@@ -509,6 +514,7 @@ class Settings(context: Context) {
         const val ARTWORK_CYCLE = "artwork_cycle"
         const val LYRICS_STYLE = "lyrics_style"
         const val KINETIC_VISUAL = "kinetic_visual"
+        const val KINETIC_FISHEYE = "kinetic_fisheye"
         const val SONG_VIDEO = "song_video"
         const val COVER_WORDS = "cover_words"
         const val COVER_LIGHT = "cover_light"

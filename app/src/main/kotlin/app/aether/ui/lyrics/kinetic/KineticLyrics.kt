@@ -94,6 +94,7 @@ fun KineticLyrics(
     playing: Boolean,
     artwork: Artwork,
     visualBackdrop: Boolean,
+    fisheye: Boolean,
     embedded: Boolean,
     hideControls: Boolean,
     onSeek: (Long) -> Unit,
@@ -158,21 +159,41 @@ fun KineticLyrics(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    val fisheyeStrength = if (fisheye && !reduce) (0.23f + 0.08f * beatPulse) else 0f
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .kineticFisheye(enabled = fisheye, strength = fisheyeStrength),
+    ) {
+        val isWideLandscape = maxWidth > maxHeight
         KineticBackdrop(
             palette = palette,
             coverBitmap = coverBitmap,
             visualBackdrop = visualBackdrop,
+            fisheye = fisheye,
             discAngle = discAngle,
             beatPulse = beatPulse,
             embedded = embedded,
             modifier = Modifier.fillMaxSize(),
         )
 
-        val heroSp = (minOf(maxWidth.value * 0.112f, maxHeight.value * 0.095f)).coerceIn(28f, 52f).sp
-        val horizPad = if (embedded) 18.dp else 28.dp
-        val vertPadTop = if (embedded) { if (hideControls) 16.dp else 44.dp } else 88.dp
-        val vertPadBottom = if (embedded) { if (hideControls) 16.dp else 32.dp } else 72.dp
+        val heroSp = if (isWideLandscape) {
+            (minOf(maxWidth.value * 0.088f, maxHeight.value * 0.115f)).coerceIn(28f, 54f).sp
+        } else {
+            (minOf(maxWidth.value * 0.104f, maxHeight.value * 0.092f)).coerceIn(28f, 50f).sp
+        }
+        val horizPad = if (isWideLandscape) 40.dp else if (embedded) 18.dp else 28.dp
+        val vertPadTop = when {
+            isWideLandscape -> if (hideControls) 24.dp else 64.dp
+            embedded -> if (hideControls) 16.dp else 44.dp
+            else -> 88.dp
+        }
+        val vertPadBottom = when {
+            isWideLandscape -> if (hideControls) 24.dp else 68.dp
+            embedded -> if (hideControls) 16.dp else 32.dp
+            else -> 72.dp
+        }
 
         Box(
             Modifier
@@ -210,6 +231,7 @@ private fun KineticBackdrop(
     palette: KineticPalette,
     coverBitmap: ImageBitmap?,
     visualBackdrop: Boolean,
+    fisheye: Boolean,
     discAngle: Float,
     beatPulse: Float,
     embedded: Boolean,
@@ -218,7 +240,7 @@ private fun KineticBackdrop(
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val baseDark = Color(0xFF060504).copy(alpha = if (embedded) 0.88f else 1f)
+        val baseDark = Color(0xFF060504).copy(alpha = if (embedded) 0.90f else 1f)
         drawRect(baseDark)
 
         if (visualBackdrop && coverBitmap != null) {
@@ -242,7 +264,24 @@ private fun KineticBackdrop(
             )
         }
 
-        drawPerimeterGlowFrame(palette = palette, beatPulse = beatPulse, visualBackdrop = visualBackdrop)
+        if (fisheye) {
+            // Soft convex glass dome highlight across the lens center for tactile depth.
+            val domeR = minOf(w, h) * 0.56f
+            drawCircle(
+                Brush.radialGradient(
+                    0f to Color.White.copy(alpha = 0.04f),
+                    0.68f to palette.frameGlow.copy(alpha = 0.03f),
+                    0.94f to Color.White.copy(alpha = 0.05f),
+                    1f to Color.Transparent,
+                    center = Offset(w * 0.5f, h * 0.46f),
+                    radius = domeR,
+                ),
+                radius = domeR,
+                center = Offset(w * 0.5f, h * 0.46f),
+            )
+        }
+
+        drawPerimeterGlowFrame(palette = palette, beatPulse = beatPulse, visualBackdrop = visualBackdrop, fisheye = fisheye)
     }
 }
 
@@ -331,9 +370,10 @@ private fun DrawScope.drawPerimeterGlowFrame(
     palette: KineticPalette,
     beatPulse: Float,
     visualBackdrop: Boolean,
+    fisheye: Boolean,
 ) {
-    val edgeDepth = if (visualBackdrop) 16.dp.toPx() else 28.dp.toPx()
-    val edgeAlpha = (if (visualBackdrop) 0.26f else 0.42f) + 0.14f * beatPulse
+    val edgeDepth = if (visualBackdrop) 18.dp.toPx() else 28.dp.toPx()
+    val edgeAlpha = (if (visualBackdrop) 0.28f else 0.42f) + 0.14f * beatPulse
     val glowColor = palette.frameGlow.copy(alpha = edgeAlpha)
 
     drawRect(Brush.verticalGradient(0f to glowColor, 1f to Color.Transparent, startY = 0f, endY = edgeDepth), size = Size(size.width, edgeDepth))
@@ -341,7 +381,7 @@ private fun DrawScope.drawPerimeterGlowFrame(
     drawRect(Brush.horizontalGradient(0f to glowColor, 1f to Color.Transparent, startX = 0f, endX = edgeDepth), size = Size(edgeDepth, size.height))
     drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to glowColor, startX = size.width - edgeDepth, endX = size.width), topLeft = Offset(size.width - edgeDepth, 0f), size = Size(edgeDepth, size.height))
 
-    val inset = 1.dp.toPx()
+    val inset = if (fisheye) 5.dp.toPx() else 1.dp.toPx()
     drawRect(
         color = palette.frameGlow.copy(alpha = (edgeAlpha * 1.15f).coerceAtMost(0.75f)),
         topLeft = Offset(inset, inset),

@@ -100,6 +100,210 @@ import app.aether.core.designsystem.component.GlassPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private fun nextLyricsStyle(current: Int): Int = when (current) {
+    2 -> 3
+    3 -> 0
+    0 -> 1
+    else -> 2
+}
+
+private fun lyricsStyleLabel(style: Int): String = when (style) {
+    2 -> "Verse"
+    3 -> "Kinetic"
+    1 -> "Line"
+    else -> "Stars"
+}
+
+private fun creditText(words: Words, asLine: Boolean): String? = when (words) {
+    is Words.Timed -> "Words: ${words.credit}" + when {
+        words.estimated -> "  ·  timed by Melodrift"
+        words.lines.any { it.words.isNotEmpty() } -> "  ·  word by word"
+        else -> ""
+    }
+    is Words.Untimed -> "Words: ${words.credit}"
+    Words.Instrumental -> if (asLine) "Instrumental" else null
+    else -> null
+}
+
+@Composable
+private fun rememberGlossState(timedLines: List<LyricsLine>?): State<List<String?>> {
+    val glossState = remember(timedLines) { androidx.compose.runtime.mutableStateOf<List<String?>>(emptyList()) }
+    LaunchedEffect(timedLines) {
+        glossState.value = timedLines?.let { lines -> withContext(Dispatchers.Default) { Romaniser.lines(lines) } }.orEmpty()
+    }
+    return glossState
+}
+
+@Composable
+private fun KineticTimedStage(
+    lines: List<LyricsLine>,
+    shownGlosses: List<String?>,
+    latinFirst: Boolean,
+    positionNow: () -> Long,
+    playing: Boolean,
+    artwork: app.aether.core.model.Artwork,
+    hideControls: Boolean,
+    onSeek: (Long) -> Unit,
+    embedded: Boolean,
+) {
+    val container = LocalContainer.current
+    val kineticVisual by container.settings.kineticVisual.collectAsStateWithLifecycle()
+    val kineticFisheye by container.settings.kineticFisheye.collectAsStateWithLifecycle()
+    val kineticLines = remember(lines, shownGlosses, latinFirst) {
+        if (shownGlosses.isEmpty() || !latinFirst) lines
+        else lines.mapIndexed { i, l -> shownGlosses.getOrNull(i)?.let { g -> l.copy(text = g, words = emptyList()) } ?: l }
+    }
+    val kineticGlosses = if (latinFirst) emptyList() else shownGlosses
+    KineticLyrics(
+        lines = kineticLines,
+        glosses = kineticGlosses,
+        positionNow = positionNow,
+        playing = playing,
+        artwork = artwork,
+        visualBackdrop = kineticVisual,
+        fisheye = kineticFisheye,
+        embedded = embedded,
+        hideControls = hideControls,
+        onSeek = onSeek,
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun KineticModePills() {
+    val container = LocalContainer.current
+    val kineticVisual by container.settings.kineticVisual.collectAsStateWithLifecycle()
+    val kineticFisheye by container.settings.kineticFisheye.collectAsStateWithLifecycle()
+    GlassPill(
+        if (kineticVisual) "Disc" else "Glow",
+        onClick = { container.settings.setKineticVisual(!kineticVisual) },
+        lit = kineticVisual,
+        small = true,
+    )
+    GlassPill(
+        "Fisheye",
+        onClick = { container.settings.setKineticFisheye(!kineticFisheye) },
+        lit = kineticFisheye,
+        small = true,
+    )
+}
+
+/**
+ * Full-screen Kinetic Typography stage for landscape Now Playing: drawn edge-to-edge behind
+ * the dissolving album artwork and floating liquid-glass player controls.
+ */
+@Composable
+fun KineticFullScreenStage(
+    track: Track,
+    hideControls: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val container = LocalContainer.current
+    val words = rememberWords(track)
+    val playback by container.playback.state.collectAsStateWithLifecycle()
+    val romanise by container.settings.romanise.collectAsStateWithLifecycle()
+    val latinFirst by container.settings.latinFirst.collectAsStateWithLifecycle()
+    val positionNow = remember(container) { { container.playback.positionNow() } }
+    val timedLines = (words as? Words.Timed)?.lines
+    val glosses by rememberGlossState(timedLines)
+    val readable = glosses.any { it != null }
+    val shownGlosses = if (romanise && readable) glosses else emptyList()
+
+    Box(modifier.fillMaxSize().background(Ink.Black)) {
+        when (words) {
+            Words.Waiting -> GridDots(Modifier.align(Alignment.Center))
+            is Words.Timed -> KineticTimedStage(
+                lines = words.lines,
+                shownGlosses = shownGlosses,
+                latinFirst = latinFirst,
+                positionNow = positionNow,
+                playing = playback.isPlaying,
+                artwork = track.artwork,
+                hideControls = hideControls,
+                onSeek = onSeek,
+                embedded = true,
+            )
+            is Words.Untimed -> {
+                Untimed(words.lines, Modifier.fillMaxSize(), verticalPadding = 56.dp)
+            }
+            Words.Instrumental -> Quiet("Instrumental", "No words: just listen.", Modifier.align(Alignment.Center))
+            is Words.Silent -> Quiet(words.title, words.body, Modifier.align(Alignment.Center))
+        }
+    }
+}
+
+/**
+ * Floating style/fisheye/Latin pills and source credit aligned into the landscape overlay plane
+ * above [KineticFullScreenStage], dissolving via halftone particles when [hideControls] is true.
+ */
+@Composable
+fun KineticFullScreenOverlay(
+    track: Track,
+    hideControls: Boolean,
+    topCenterModifier: Modifier,
+    bottomRightModifier: Modifier,
+) {
+    val container = LocalContainer.current
+    val words = rememberWords(track)
+    val style by container.settings.lyricsStyle.collectAsStateWithLifecycle()
+    val romanise by container.settings.romanise.collectAsStateWithLifecycle()
+    val timedLines = (words as? Words.Timed)?.lines
+    val glosses by rememberGlossState(timedLines)
+    val readable = glosses.any { it != null }
+
+    if (readable) {
+        HalftoneDissolve(
+            hidden = hideControls,
+            modifier = topCenterModifier,
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                GlassPill(
+                    "Latin",
+                    onClick = { container.settings.setRomanise(!romanise) },
+                    lit = romanise,
+                    small = true,
+                )
+            }
+        }
+    }
+
+    val credit = creditText(words, asLine = style == 1)
+    if (words is Words.Timed || credit != null) {
+        Box(bottomRightModifier, contentAlignment = Alignment.BottomEnd) {
+            HalftoneDissolve(hidden = hideControls) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (credit != null) {
+                        Txt(
+                            credit,
+                            Type.Label,
+                            color = Ink.Dim,
+                            upper = true,
+                        )
+                    }
+                    if (words is Words.Timed) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            KineticModePills()
+                            GlassPill(
+                                lyricsStyleLabel(style),
+                                onClick = { container.settings.setLyricsStyle(nextLyricsStyle(style)) },
+                                lit = style == 3,
+                                small = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** The song's words, as the lyrics view finds them ([wordsFor]), asked again when the consent changes. */
 @Composable
 private fun rememberWords(track: Track): Words {
@@ -140,19 +344,13 @@ fun LyricsStage(
     val style by container.settings.lyricsStyle.collectAsStateWithLifecycle()
     val romanise by container.settings.romanise.collectAsStateWithLifecycle()
     val latinFirst by container.settings.latinFirst.collectAsStateWithLifecycle()
-    val kineticVisual by container.settings.kineticVisual.collectAsStateWithLifecycle()
     val asLine = style == 1
     val asVerse = style == 2
     val asKinetic = style == 3
     val positionNow = remember(container) { { container.playback.positionNow() } }
     // Each line in Latin letters, worked out on the phone, off the main thread; null where a line needs none.
     val timedLines = (words as? Words.Timed)?.lines
-    // Started afresh with each song, so a new song's lines never wear the last one's letters, even for a frame.
-    val glossState = remember(timedLines) { androidx.compose.runtime.mutableStateOf<List<String?>>(emptyList()) }
-    LaunchedEffect(timedLines) {
-        glossState.value = timedLines?.let { lines -> withContext(Dispatchers.Default) { Romaniser.lines(lines) } }.orEmpty()
-    }
-    val glosses = glossState.value
+    val glosses by rememberGlossState(timedLines)
     val readable = glosses.any { it != null }
     val shownGlosses = if (romanise && readable) glosses else emptyList()
     Box(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.background(Ink.Black))) {
@@ -191,25 +389,17 @@ fun LyricsStage(
                         Box(Modifier.fillMaxWidth().height(150.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Ink.Black)))
                     }
                 }
-                asKinetic -> {
-                    val kineticLines = remember(words.lines, shownGlosses, latinFirst) {
-                        if (shownGlosses.isEmpty() || !latinFirst) words.lines
-                        else words.lines.mapIndexed { i, l -> shownGlosses.getOrNull(i)?.let { g -> l.copy(text = g, words = emptyList()) } ?: l }
-                    }
-                    val kineticGlosses = if (latinFirst) emptyList() else shownGlosses
-                    KineticLyrics(
-                        lines = kineticLines,
-                        glosses = kineticGlosses,
-                        positionNow = positionNow,
-                        playing = playback.isPlaying,
-                        artwork = track.artwork,
-                        visualBackdrop = kineticVisual,
-                        embedded = embedded,
-                        hideControls = hideControls,
-                        onSeek = { container.playback.seekTo(it) },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                asKinetic -> KineticTimedStage(
+                    lines = words.lines,
+                    shownGlosses = shownGlosses,
+                    latinFirst = latinFirst,
+                    positionNow = positionNow,
+                    playing = playback.isPlaying,
+                    artwork = track.artwork,
+                    hideControls = hideControls,
+                    onSeek = { container.playback.seekTo(it) },
+                    embedded = embedded,
+                )
                 else -> Constellations(words.lines, if (shownGlosses.isEmpty()) null else Romaniser.japanese(words.lines.map { it.text }), position, playback.isPlaying, Modifier.fillMaxSize())
             }
             is Words.Untimed -> {
@@ -234,10 +424,8 @@ fun LyricsStage(
                 Txt(track.title, Type.Label, color = Ink.Grey, upper = true, maxLines = 1, modifier = Modifier.padding(horizontal = 96.dp))
             }
         }
-        // Style switcher (+ Kinetic backdrop toggle in landscape embedded pane).
+        // Style switcher (+ Kinetic backdrop/fisheye toggles in landscape embedded pane).
         if (words is Words.Timed) {
-            val styleLabel = when (style) { 2 -> "Verse"; 3 -> "Kinetic"; 1 -> "Line"; else -> "Stars" }
-            val nextStyle = when (style) { 2 -> 3; 3 -> 0; 0 -> 1; else -> 2 }
             HalftoneDissolve(
                 hidden = embedded && hideControls,
                 modifier = if (embedded) {
@@ -248,23 +436,18 @@ fun LyricsStage(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlassPill(
-                        styleLabel,
-                        onClick = { container.settings.setLyricsStyle(nextStyle) },
+                        lyricsStyleLabel(style),
+                        onClick = { container.settings.setLyricsStyle(nextLyricsStyle(style)) },
                         lit = asKinetic,
                         small = true,
                     )
                     if (embedded && asKinetic) {
-                        GlassPill(
-                            if (kineticVisual) "Disc" else "Glow",
-                            onClick = { container.settings.setKineticVisual(!kineticVisual) },
-                            lit = kineticVisual,
-                            small = true,
-                        )
+                        KineticModePills()
                     }
                 }
             }
         }
-        // Words in another script can be read in Latin letters as well; portrait also holds Kinetic's Disc toggle here so the centered title stays clear.
+        // Words in another script can be read in Latin letters as well; portrait also holds Kinetic toggles here so the centered title stays clear.
         if (readable || (!embedded && asKinetic)) {
             HalftoneDissolve(
                 hidden = embedded && hideControls,
@@ -284,26 +467,12 @@ fun LyricsStage(
                         )
                     }
                     if (!embedded && asKinetic) {
-                        GlassPill(
-                            if (kineticVisual) "Disc" else "Glow",
-                            onClick = { container.settings.setKineticVisual(!kineticVisual) },
-                            lit = kineticVisual,
-                            small = true,
-                        )
+                        KineticModePills()
                     }
                 }
             }
         }
-        val credit = when (words) {
-            is Words.Timed -> "Words: ${words.credit}" + when {
-                words.estimated -> "  ·  timed by Melodrift"
-                words.lines.any { it.words.isNotEmpty() } -> "  ·  word by word"
-                else -> ""
-            }
-            is Words.Untimed -> "Words: ${words.credit}"
-            Words.Instrumental -> if (asLine) "Instrumental" else null
-            else -> null
-        }
+        val credit = creditText(words, asLine)
         if (credit != null) {
             HalftoneDissolve(
                 hidden = embedded && hideControls,

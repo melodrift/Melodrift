@@ -160,6 +160,11 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import app.aether.ui.lyrics.KineticFullScreenOverlay
+import app.aether.ui.lyrics.KineticFullScreenStage
 import app.aether.ui.lyrics.LyricsStage
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -252,6 +257,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     // so words timed to the song drift from it, and a video's title finds other songs' words. Nothing
     // is asked for one; the key says so, and the words close if one comes on.
     val playingVideo = track.isVideo
+    val lyricsStyle by container.settings.lyricsStyle.collectAsStateWithLifecycle()
     val lyrics = rememberLyrics(track, fetch = shown && !playingVideo)
     LaunchedEffect(playingVideo) {
         if (playingVideo && lyricsPane.visible) lyricsPane.hide()
@@ -288,6 +294,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                 LandscapeStage(maxWidth, maxHeight, lLeft, lTop, lRight, lBottom)
             }
         } else null
+        val kineticFullscreen = lStage != null && landscapePane == LandscapePane.Lyrics && lyricsStyle == 3 && !playingVideo
         LaunchedEffect(landscape) {
             if (landscape) {
                 when {
@@ -393,131 +400,169 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                             .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.2f), 0.5f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black)),
                     )
                 }
-                // The cover as it is can move; a print of it stays a print. A music video plays as
-                // itself instead, and only gives way to its film if it can't play.
-                if (treatment == ArtTreatment.Original) films.toList().forEach { film ->
-                    val video = videos.lastOrNull { it.track.id == film.track.id }
-                    if (!film.track.isVideo || video?.failed == true) key(film) {
-                        SongFilm(
-                            film,
-                            playing = state.isPlaying && !still && (!lyricsUp || landscape) && !morph.carrying,
-                            ready = shown,
-                            onGone = { films.remove(film) },
-                            fade = if (landscape) null else stage.filmFade,
-                            modifier = (if (lStage != null) Modifier.at(lStage.cover).clip(Corners.Medium) else Modifier.fillMaxWidth().height(stage.filmFoot))
-                                .graphicsLayer { alpha = (1f - (videos.maxOfOrNull { it.up.value } ?: 0f).coerceIn(0f, 1f)) * morph.veil.floatValue * grown(Growth::film) },
+                if (lStage != null) {
+                    AnimatedVisibility(
+                        visible = kineticFullscreen,
+                        enter = fadeIn(tween(durationMillis = 300, delayMillis = 80)),
+                        exit = fadeOut(tween(durationMillis = 180)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        KineticFullScreenStage(
+                            track = track,
+                            hideControls = fullscreenButtonsHidden,
+                            onSeek = { actions.playback.seekTo(it) },
                         )
                     }
                 }
-                // A video, as itself, where the print stands: under a sheet or portrait lyrics it holds its picture.
-                videos.toList().forEach { slot ->
-                    key(slot) {
-                        MusicVideo(
-                            slot,
-                            playing = state.isPlaying && (!lyricsUp || landscape) && !queueSheet.visible && shown && !morph.carrying,
-                            allowed = shown,
-                            onGone = { videos.remove(slot) },
-                            onFailed = { actions.keep.note("This video won't play here, so its cover stays") },
-                            modifier = Modifier.at(screenSpot).then(if (lStage != null) Modifier.clip(Corners.Medium) else Modifier).graphicsLayer { alpha = morph.veil.floatValue * grown(Growth::film) },
-                        )
-                    }
-                }
-                Print(
-                    track = track,
-                    grain = !still,
-                    filmUp = {
-                        val film = if (treatment == ArtTreatment.Original) films.filter { f -> !f.track.isVideo || videos.any { it.track.id == f.track.id && it.failed } }.maxOfOrNull { it.up.value } ?: 0f else 0f
-                        val up = maxOf(film, videos.maxOfOrNull { it.up.value } ?: 0f)
-                        // In flight the print is itself, whatever plays over it at rest: it gives way to the song's
-                        // film or video over the last of the way in, as they come up ([Growth.film]), and comes
-                        // back from under them over the first of the way out.
-                        if (window != null) up * Growth.film(player.value) else up
-                    },
-                    index = state.index,
-                    treatment = treatment,
-                    microtype = if (coverWords) microtype(track, state, lyrics) else emptyList(),
-                    onSwipe = { dir -> haptics.strong(); if (dir > 0) actions.playback.previous() else actions.playback.next() },
-                    veil = { morph.veil.floatValue },
-                    instant = { morph.carrying || blendsNow != null },
-                    modifier = Modifier
-                        .at(printSpot)
-                        .onPlaced { actions.keep.cover = it }
-                        // Its drawing is kept: while the window grows or shrinks it's drawn flying, over
-                        // everything else, and here only at rest. The same drawing both ways, so it lands as itself.
-                        .then(if (window != null) Modifier.drawWithContent {
-                            printDrawing.record { this@drawWithContent.drawContent() }
-                            if (!printFlying()) drawLayer(printDrawing)
-                        }.graphicsLayer {
-                            // In flight it's one texture, drawn once at its own size and then only moved:
-                            // drawn at a new size every frame, its shader, its picture and its words were
-                            // all made again each frame (a print-sized upload, frames of 30-45 ms on the GPU).
-                            compositingStrategy = if (printFlying()) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                        } else Modifier),
-                )
-                // Only while Now Playing is up: halftone particle dispersion over poster or active Canvas/video.
-                val canvasActive by remember {
-                    derivedStateOf {
-                        treatment == ArtTreatment.Original && (
-                            films.any { f -> (!f.track.isVideo || videos.any { it.track.id == f.track.id && it.failed }) && f.up.value > 0.002f } ||
-                                videos.any { it.up.value > 0.002f }
-                        )
-                    }
-                }
-                val useCanvasFrame = remember { mutableStateOf(false) }
-                if (!morph.carrying && blendsNow == null) useCanvasFrame.value = canvasActive
-                val morphModifier = if (useCanvasFrame.value && !landscape) {
-                    Modifier
-                        .fillMaxWidth()
-                        .height(stage.filmFoot)
-                        .clipToBounds()
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Offscreen
-                            alpha = grown(Growth::landed)
+                val artCluster: @Composable (Modifier.(Spot) -> Modifier) -> Unit = { placeSpot ->
+                    // The cover as it is can move; a print of it stays a print. A music video plays as
+                    // itself instead, and only gives way to its film if it can't play.
+                    if (treatment == ArtTreatment.Original) films.toList().forEach { film ->
+                        val video = videos.lastOrNull { it.track.id == film.track.id }
+                        if (!film.track.isVideo || video?.failed == true) key(film) {
+                            SongFilm(
+                                film,
+                                playing = state.isPlaying && !still && (!lyricsUp || landscape) && !morph.carrying && !kineticFullscreen,
+                                ready = shown,
+                                onGone = { films.remove(film) },
+                                fade = if (landscape) null else stage.filmFade,
+                                modifier = (if (lStage != null) Modifier.placeSpot(lStage.cover).clip(Corners.Medium) else Modifier.fillMaxWidth().height(stage.filmFoot))
+                                    .graphicsLayer { alpha = (1f - (videos.maxOfOrNull { it.up.value } ?: 0f).coerceIn(0f, 1f)) * morph.veil.floatValue * grown(Growth::film) },
+                            )
                         }
-                        .drawWithCache {
-                            val outer = stage.filmFade.full.toPx()
-                            val start = stage.filmFade.gone.toPx() / outer
-                            val span = 1f - start
-                            val rings = ringFade?.at(size.width / 2f, stage.filmFade.pivotY.toPx(), stage.filmFade.gone.toPx(), outer)
-                                ?: Brush.radialGradient(
-                                    0f to Color.Transparent,
-                                    start to Color.Transparent,
-                                    start + span * 0.25f to Color.Black.copy(alpha = 0.12f),
-                                    start + span * 0.5f to Color.Black.copy(alpha = 0.5f),
-                                    start + span * 0.75f to Color.Black.copy(alpha = 0.88f),
-                                    1f to Color.Black,
-                                    center = Offset(size.width / 2f, stage.filmFade.pivotY.toPx()),
-                                    radius = outer,
-                                )
-                            onDrawWithContent {
-                                drawContent()
-                                drawRect(CanvasTopScrim)
-                                drawRect(rings, blendMode = BlendMode.DstIn)
+                    }
+                    // A video, as itself, where the print stands: under a sheet or portrait lyrics it holds its picture.
+                    videos.toList().forEach { slot ->
+                        key(slot) {
+                            MusicVideo(
+                                slot,
+                                playing = state.isPlaying && (!lyricsUp || landscape) && !queueSheet.visible && shown && !morph.carrying && !kineticFullscreen,
+                                allowed = shown,
+                                onGone = { videos.remove(slot) },
+                                onFailed = { actions.keep.note("This video won't play here, so its cover stays") },
+                                modifier = Modifier.placeSpot(screenSpot).then(if (lStage != null) Modifier.clip(Corners.Medium) else Modifier).graphicsLayer { alpha = morph.veil.floatValue * grown(Growth::film) },
+                            )
+                        }
+                    }
+                    Print(
+                        track = track,
+                        grain = !still && !kineticFullscreen,
+                        filmUp = {
+                            val film = if (treatment == ArtTreatment.Original) films.filter { f -> !f.track.isVideo || videos.any { it.track.id == f.track.id && it.failed } }.maxOfOrNull { it.up.value } ?: 0f else 0f
+                            val up = maxOf(film, videos.maxOfOrNull { it.up.value } ?: 0f)
+                            // In flight the print is itself, whatever plays over it at rest: it gives way to the song's
+                            // film or video over the last of the way in, as they come up ([Growth.film]), and comes
+                            // back from under them over the first of the way out.
+                            if (window != null) up * Growth.film(player.value) else up
+                        },
+                        index = state.index,
+                        treatment = treatment,
+                        microtype = if (coverWords) microtype(track, state, lyrics) else emptyList(),
+                        onSwipe = { dir -> haptics.strong(); if (dir > 0) actions.playback.previous() else actions.playback.next() },
+                        veil = { morph.veil.floatValue },
+                        instant = { morph.carrying || blendsNow != null },
+                        modifier = Modifier
+                            .placeSpot(printSpot)
+                            .onPlaced { actions.keep.cover = it }
+                            // Its drawing is kept: while the window grows or shrinks it's drawn flying, over
+                            // everything else, and here only at rest. The same drawing both ways, so it lands as itself.
+                            .then(if (window != null) Modifier.drawWithContent {
+                                printDrawing.record { this@drawWithContent.drawContent() }
+                                if (!printFlying()) drawLayer(printDrawing)
+                            }.graphicsLayer {
+                                // In flight it's one texture, drawn once at its own size and then only moved:
+                                // drawn at a new size every frame, its shader, its picture and its words were
+                                // all made again each frame (a print-sized upload, frames of 30-45 ms on the GPU).
+                                compositingStrategy = if (printFlying()) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                            } else Modifier),
+                    )
+                    // Only while Now Playing is up: halftone particle dispersion over poster or active Canvas/video.
+                    val canvasActive by remember {
+                        derivedStateOf {
+                            treatment == ArtTreatment.Original && (
+                                films.any { f -> (!f.track.isVideo || videos.any { it.track.id == f.track.id && it.failed }) && f.up.value > 0.002f } ||
+                                    videos.any { it.up.value > 0.002f }
+                            )
+                        }
+                    }
+                    val useCanvasFrame = remember { mutableStateOf(false) }
+                    if (!morph.carrying && blendsNow == null) useCanvasFrame.value = canvasActive
+                    val morphModifier = if (useCanvasFrame.value && !landscape) {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(stage.filmFoot)
+                            .clipToBounds()
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.Offscreen
+                                alpha = grown(Growth::landed)
                             }
-                        }
-                } else {
-                    Modifier.at(printSpot).clip(Corners.Medium).graphicsLayer { alpha = grown(Growth::landed) }
+                            .drawWithCache {
+                                val outer = stage.filmFade.full.toPx()
+                                val start = stage.filmFade.gone.toPx() / outer
+                                val span = 1f - start
+                                val rings = ringFade?.at(size.width / 2f, stage.filmFade.pivotY.toPx(), stage.filmFade.gone.toPx(), outer)
+                                    ?: Brush.radialGradient(
+                                        0f to Color.Transparent,
+                                        start to Color.Transparent,
+                                        start + span * 0.25f to Color.Black.copy(alpha = 0.12f),
+                                        start + span * 0.5f to Color.Black.copy(alpha = 0.5f),
+                                        start + span * 0.75f to Color.Black.copy(alpha = 0.88f),
+                                        1f to Color.Black,
+                                        center = Offset(size.width / 2f, stage.filmFade.pivotY.toPx()),
+                                        radius = outer,
+                                    )
+                                onDrawWithContent {
+                                    drawContent()
+                                    drawRect(CanvasTopScrim)
+                                    drawRect(rings, blendMode = BlendMode.DstIn)
+                                }
+                            }
+                    } else {
+                        Modifier.placeSpot(printSpot).clip(Corners.Medium).graphicsLayer { alpha = grown(Growth::landed) }
+                    }
+                    if (shown) CoverMorph(
+                        blends = container.playback.automixBlend,
+                        planned = container.playback.automixPlanned,
+                        queue = state.queue,
+                        currentId = track.id.value,
+                        treatment = treatment,
+                        state = morph,
+                        modifier = morphModifier,
+                    )
                 }
-                if (shown) CoverMorph(
-                    blends = container.playback.automixBlend,
-                    planned = container.playback.automixPlanned,
-                    queue = state.queue,
-                    currentId = track.id.value,
-                    treatment = treatment,
-                    state = morph,
-                    modifier = morphModifier,
-                )
+                if (lStage != null) {
+                    // Landscape Kinetic Lyrics removes the album cover with halftone dispersion as it expands full screen.
+                    HalftoneDissolve(
+                        hidden = kineticFullscreen,
+                        resetKey = track.id.value,
+                        modifier = Modifier.at(lStage.artSlot),
+                    ) {
+                        artCluster { spot -> this.at(spot.relativeTo(lStage.artSlot)) }
+                    }
+                } else {
+                    artCluster { spot -> this.at(spot) }
+                }
                 val headingSpot = lStage?.heading ?: stage.heading
-                Column(
-                    Modifier.at(headingSpot).bloom(window, player),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Top,
-                ) {
-                    if (lStage == null) Txt("Now playing", Type.Label, upper = true, modifier = Modifier.padding(top = 18.dp))
-                    // On a TV, where it's playing says more than its place in the queue.
-                    val on = cast.connectedName
-                    if (on != null) Txt("On $on", Type.Meta, color = Ink.Grey, maxLines = 1)
-                    else if (state.queue.size > 1) Txt("${state.index + 1} of ${state.queue.size}", Type.Meta, color = Ink.Grey)
+                val headingBody: @Composable () -> Unit = {
+                    Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Top,
+                    ) {
+                        if (lStage == null) Txt("Now playing", Type.Label, upper = true, modifier = Modifier.padding(top = 18.dp))
+                        // On a TV, where it's playing says more than its place in the queue.
+                        val on = cast.connectedName
+                        if (on != null) Txt("On $on", Type.Meta, color = Ink.Grey, maxLines = 1)
+                        else if (state.queue.size > 1) Txt("${state.index + 1} of ${state.queue.size}", Type.Meta, color = Ink.Grey)
+                    }
+                }
+                if (lStage != null) {
+                    HalftoneDissolve(
+                        hidden = kineticFullscreen,
+                        modifier = Modifier.at(headingSpot).bloom(window, player),
+                    ) { headingBody() }
+                } else {
+                    Box(Modifier.at(headingSpot).bloom(window, player)) { headingBody() }
                 }
                 if (lStage == null) Song(
                     track = track,
@@ -741,13 +786,25 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                                )
                            },
                            lyricsPane = {
-                               LyricsStage(track, lyricsPane, lyricsFollowing, embedded = true, hideControls = fullscreenButtonsHidden)
+                               if (!kineticFullscreen) {
+                                   LyricsStage(track, lyricsPane, lyricsFollowing, embedded = true, hideControls = fullscreenButtonsHidden)
+                               } else {
+                                   Box(Modifier.fillMaxSize())
+                               }
                            },
                            queuePane = {
                                QueueSheet(state, embedded = true, hideActions = fullscreenButtonsHidden)
                            },
                            modifier = Modifier.at(lStage.rightPane),
                        )
+                       if (kineticFullscreen) {
+                           KineticFullScreenOverlay(
+                               track = track,
+                               hideControls = fullscreenButtonsHidden,
+                               topCenterModifier = Modifier.at(lStage.heading),
+                               bottomRightModifier = Modifier.at(lStage.rightPane),
+                           )
+                       }
                    }
                }
                if (window != null) {
