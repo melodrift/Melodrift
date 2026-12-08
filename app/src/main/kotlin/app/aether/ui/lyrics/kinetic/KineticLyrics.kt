@@ -3,6 +3,7 @@ package app.aether.ui.lyrics.kinetic
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -247,7 +248,7 @@ fun KineticLyrics(
                             fadeOut(tween(150)) +
                                 slideOutVertically(tween(170)) { -it / 6 } +
                                 scaleOut(tween(170), targetScale = 1.07f)
-                            )
+                            ) using SizeTransform(clip = false)
                     }
                 },
                 contentAlignment = Alignment.Center,
@@ -464,7 +465,7 @@ private fun KineticBeatStage(
                     translationX = (cos(m * 1.1f) * 2.0f).dp.toPx()
                 }
             },
-        horizontalAlignment = if (beat.opposite) Alignment.End else Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         var globalIdx = 0
