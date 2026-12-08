@@ -27,8 +27,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // major * 1,000,000 + minor * 1,000 + patch, so it only ever rises.
-        versionCode = 3_015_031
-        versionName = "3.15.3-opt"
+        versionCode = 3_015_041
+        versionName = "3.15.4-opt"
         ndk {
             // Ship native libraries only for physical 64-bit and 32-bit ARM phones (drops emulator x86/x86_64).
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

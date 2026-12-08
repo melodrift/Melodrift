@@ -4,6 +4,7 @@ package app.aether.ui.lyrics
 
 import app.aether.ui.player.HalftoneDissolve
 import app.aether.ui.player.isVideo
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -162,6 +163,8 @@ fun LyricsStage(
                     ContinuousLine(positionNow, script, track.id.toString(), playback.isPlaying, "Lyrics of ${track.title}, written as one line")
                 }
                 asVerse -> {
+                    val verseTop by animateDpAsState(if (readable && !hideControls) 34.dp else 4.dp, label = "verseTop")
+                    val verseBottom by animateDpAsState(if (!hideControls) 22.dp else 4.dp, label = "verseBottom")
                     Verse(
                         words.lines,
                         shownGlosses,
@@ -171,7 +174,7 @@ fun LyricsStage(
                         onFollowing = { following.value = it },
                         latinFirst = latinFirst,
                         modifier = if (embedded) {
-                            Modifier.fillMaxSize().padding(top = if (readable) 34.dp else 4.dp, bottom = 22.dp)
+                            Modifier.fillMaxSize().padding(top = verseTop, bottom = verseBottom)
                         } else {
                             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility).padding(top = 44.dp)
                         },
@@ -235,17 +238,21 @@ fun LyricsStage(
             else -> null
         }
         if (credit != null) {
-            Txt(
-                credit,
-                Type.Label,
-                color = Ink.Dim,
-                upper = true,
+            HalftoneDissolve(
+                hidden = embedded && hideControls,
                 modifier = if (embedded) {
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
                 } else {
                     Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility.union(safeHoriz)).padding(bottom = 18.dp)
                 },
-            )
+            ) {
+                Txt(
+                    credit,
+                    Type.Label,
+                    color = Ink.Dim,
+                    upper = true,
+                )
+            }
         }
     }
 }

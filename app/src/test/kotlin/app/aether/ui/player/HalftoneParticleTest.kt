@@ -49,4 +49,20 @@ class HalftoneParticleTest {
         assertTrue(particles.size <= 700)
         assertTrue(halftonePixelStrength(255, 255, 255, 255) > halftonePixelStrength(100, 100, 100, 100))
     }
+
+    @Test
+    fun `small label strips resolve dim text strokes at 2 dp floor pitch`() {
+        val w = 300
+        val h = 24
+        val pixels = IntArray(w * h)
+        // Thin dim label strokes (#5E5E5E, a=255) across center band.
+        for (y in 8..15) {
+            for (x in 12 until w - 12 step 4) {
+                pixels[y * w + x] = (0xFF shl 24) or 0x5E5E5E
+                pixels[y * w + x + 1] = (0xFF shl 24) or 0x5E5E5E
+            }
+        }
+        val particles = sampleHalftoneParticles(pixels, w, h, density = 2f)
+        assertTrue(particles.isNotEmpty())
+    }
 }
