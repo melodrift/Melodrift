@@ -7,8 +7,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
-import androidx.compose.foundation.layout.safeDrawingIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -774,7 +775,7 @@ private val DockMaxWidth = 440.dp
 
 @Composable
 internal fun horizontalSafeInsets(): WindowInsets =
-    WindowInsets.safeDrawingIgnoringVisibility.only(WindowInsetsSides.Horizontal)
+    WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
 
 /**
  * The dock folds away as you read down a page and comes back as you head up it, or when you touch

@@ -4,10 +4,12 @@ package app.aether.core.designsystem.component
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
-import androidx.compose.foundation.layout.safeDrawingIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -344,7 +346,8 @@ fun DragSheet(state: DragState, height: Dp = 620.dp, onClosed: () -> Unit = {}, 
     BackHandler(enabled = state.target > 0f) { state.hide() }
     val nested = rememberSheetScroll(state)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val topSafe = WindowInsets.safeDrawingIgnoringVisibility.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+        val safeArea = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+        val topSafe = safeArea.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
         val sheetHeight = minOf(height, (maxHeight - topSafe - 12.dp).coerceAtLeast(180.dp))
         val travel = with(density) { sheetHeight.toPx() }
         val corner = with(density) { 40.dp.toPx() }
@@ -365,7 +368,7 @@ fun DragSheet(state: DragState, height: Dp = 620.dp, onClosed: () -> Unit = {}, 
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawingIgnoringVisibility.only(WindowInsetsSides.Horizontal))
+                .windowInsetsPadding(safeArea.only(WindowInsetsSides.Horizontal))
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .height(sheetHeight)

@@ -7,8 +7,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.DisposableEffect
 import kotlin.math.roundToInt
-import androidx.compose.foundation.layout.safeDrawingIgnoringVisibility
-import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -267,7 +266,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
         }
     }
     val portraitInsets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
-    val landscapeInsets = WindowInsets.safeDrawingIgnoringVisibility.union(WindowInsets.statusBarsIgnoringVisibility).asPaddingValues()
+    val landscapeInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
     // Automix: where it will mix (on the dial), and its change of song (on the cover).
     val automixWindow = container.playback.automixWindow.collectAsStateWithLifecycle()

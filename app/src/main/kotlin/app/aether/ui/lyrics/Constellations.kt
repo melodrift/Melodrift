@@ -4,8 +4,9 @@ package app.aether.ui.lyrics
 
 import app.aether.ui.player.isVideo
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
-import androidx.compose.foundation.layout.safeDrawingIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
@@ -195,7 +196,7 @@ fun LyricsStage(
             }
             is Words.Silent -> Quiet(words.title, words.body, Modifier.align(Alignment.Center))
         }
-        val safeHoriz = WindowInsets.safeDrawingIgnoringVisibility.only(WindowInsetsSides.Horizontal)
+        val safeHoriz = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
         if (!embedded) {
             Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Grabber(pane, touchHeight = 22.dp)

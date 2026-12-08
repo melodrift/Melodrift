@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawingIgnoringVisibility
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
@@ -363,7 +365,7 @@ private fun Page(
             .then(if (over.isEmpty() && page.phase != PagePhase.Kept) Modifier else Modifier.clearAndSetSemantics { })
             .background(Ink.Black),
     ) {
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawingIgnoringVisibility.only(WindowInsetsSides.Horizontal))) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))) {
             CompositionLocalProvider(LocalPage provides page, LocalRoomsHidden provides hidden, LocalPageSettled provides settled) {
                 holder.SaveableStateProvider(page.id) { Screen(page.route) }
             }
