@@ -89,7 +89,7 @@ internal fun sampleHalftoneParticles(
     if (width <= 0 || height <= 0 || pixels.size < width * height) return emptyList()
     val d = density.coerceAtLeast(1f)
     val minStep = sqrt((width.toFloat() * height.toFloat()) / maxDots.toFloat())
-    val step = max(3.2f * d, minStep)
+    val step = max(2.0f * d, minStep)
     val safeW = width.toFloat().coerceAtLeast(1f)
     val safeH = height.toFloat().coerceAtLeast(1f)
     val out = ArrayList<HalftoneParticle>(minOf(maxDots, 1024))
