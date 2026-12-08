@@ -15,9 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Color roles for the kinetic lyric poster stage: lifted directly from the playing track's
- * cover via [AmbientColors.distinctCoverColors], keeping single-hue albums pure to their own
- * colour and expanding multi-colour covers into up to four synced perimeter and text glow tones.
+ * Color roles for the kinetic lyric poster stage: lifted from the playing track's dominant
+ * cover swatch via [AmbientColors.distinctCoverColors], keeping both single-hue and multi-colour
+ * sleeves unified around one synced primary glow and accent colour (or pure neutral monochrome).
  */
 data class KineticPalette(
     val ink: Color,
@@ -25,8 +25,6 @@ data class KineticPalette(
     val deepAccent: Color,
     val onAccent: Color,
     val frameGlow: Color,
-    val glowColors: List<Color>,
-    val isMultiColor: Boolean,
 ) {
     companion object {
         private val DefaultGlow = Color(0xFFF2C15A)
@@ -37,52 +35,32 @@ data class KineticPalette(
             deepAccent = Color(0xFFA94D19),
             onAccent = Color(0xFF14100C),
             frameGlow = DefaultGlow,
-            glowColors = listOf(DefaultGlow),
-            isMultiColor = false,
         )
 
         private const val CHROMATIC_SATURATION_MIN = 0.12f
-        private const val MULTI_COLOR_HUE_THRESHOLD_DEG = 20f
 
-        /** Derives a crisp, album-synced single- or multi-colour poster palette from artwork swatches. */
+        /** Derives a single unified, album-synced poster palette from artwork swatches. */
         fun fromSwatches(swatches: List<Color>): KineticPalette {
             if (swatches.isEmpty()) return Default
 
-            val chromatic = swatches.filter { AmbientColors.saturationOf(it) >= CHROMATIC_SATURATION_MIN }
-            val distinctHues = buildList<Color> {
-                for (c in chromatic) {
-                    if (size < 4 && none { AmbientColors.hueDistanceDeg(it, c) < MULTI_COLOR_HUE_THRESHOLD_DEG }) {
-                        add(c)
-                    }
-                }
-            }
+            val dominantSource = swatches.firstOrNull {
+                AmbientColors.saturationOf(it) >= CHROMATIC_SATURATION_MIN
+            } ?: swatches.first()
 
-            val isMulti = distinctHues.size >= 2
-            val sourcePalette = when {
-                isMulti -> distinctHues
-                chromatic.isNotEmpty() -> listOf(chromatic.first())
-                else -> listOf(swatches.first())
-            }
-
-            val tunedGlows = sourcePalette.mapIndexed { idx, c ->
-                AmbientColors.tunedRange(
-                    color = c,
-                    minSaturation = 0.54f,
-                    minLightness = if (idx == 0) 0.62f else 0.56f,
-                    maxLightness = 0.78f,
-                )
-            }
-
-            val primaryGlow = tunedGlows.first()
+            val primaryGlow = AmbientColors.tunedRange(
+                color = dominantSource,
+                minSaturation = 0.54f,
+                minLightness = 0.62f,
+                maxLightness = 0.78f,
+            )
             val primaryAccent = AmbientColors.tunedRange(
-                color = sourcePalette.first(),
+                color = dominantSource,
                 minSaturation = 0.48f,
                 minLightness = 0.60f,
                 maxLightness = 0.76f,
             )
-            val secondarySource = sourcePalette.getOrElse(1) { swatches.getOrElse(1) { sourcePalette.first() } }
             val deep = AmbientColors.tunedRange(
-                color = secondarySource,
+                color = dominantSource,
                 minSaturation = 0.48f,
                 minLightness = 0.34f,
                 maxLightness = 0.48f,
@@ -95,8 +73,6 @@ data class KineticPalette(
                 deepAccent = deep,
                 onAccent = onAccent,
                 frameGlow = primaryGlow,
-                glowColors = tunedGlows,
-                isMultiColor = isMulti,
             )
         }
     }
