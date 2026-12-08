@@ -36,9 +36,20 @@ val Serif = FontFamily(
     // The heaviest two only for words sung (Verse), where a lit word has to read at a glance.
     face(R.font.eb_garamond, 700), face(R.font.eb_garamond, 800),
     face(R.font.eb_garamond_italic, 400, italic = true), face(R.font.eb_garamond_italic, 500, italic = true),
+    face(R.font.eb_garamond_italic, 600, italic = true), face(R.font.eb_garamond_italic, 700, italic = true),
 )
 
-val Sans = FontFamily(face(R.font.montserrat, 400), face(R.font.montserrat, 500), face(R.font.montserrat, 600))
+/** High-contrast editorial display serif and classic poster serif for kinetic lyrics typography. */
+val DisplaySerif = FontFamily(face(R.font.cormorant_garamond, 500), face(R.font.cormorant_garamond, 600), face(R.font.cormorant_garamond, 700))
+val ClassicSerif = FontFamily(
+    androidx.compose.ui.text.font.Font(R.font.tinos_regular, FontWeight.W400),
+    androidx.compose.ui.text.font.Font(R.font.tinos_italic, FontWeight.W400, FontStyle.Italic),
+)
+
+val Sans = FontFamily(
+    face(R.font.montserrat, 400), face(R.font.montserrat, 500), face(R.font.montserrat, 600),
+    face(R.font.montserrat, 700), face(R.font.montserrat, 800), face(R.font.montserrat, 900),
+)
 val Mono = FontFamily(face(R.font.jetbrains_mono, 400), face(R.font.jetbrains_mono, 700))
 
 private val Tight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)

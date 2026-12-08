@@ -89,6 +89,18 @@ object AmbientColors {
         return Color(Hsl.toArgb(hsl))
     }
 
+    /** Lifts [color] into a readable accent range while keeping neutral covers desaturated. */
+    fun tunedRange(color: Color, minSaturation: Float, minLightness: Float, maxLightness: Float): Color {
+        val hsl = Hsl.of(color.toArgb())
+        if (hsl[1] < 0.08f) {
+            hsl[1] = 0.04f
+        } else {
+            hsl[1] = hsl[1].coerceAtLeast(minSaturation)
+        }
+        hsl[2] = hsl[2].coerceIn(minLightness, maxLightness)
+        return Color(Hsl.toArgb(hsl))
+    }
+
     /** Boost saturation and clamp lightness so any artwork yields a rich, non-muddy light. */
     private fun Color.tuned(): Color {
         val hsl = Hsl.of(toArgb())
