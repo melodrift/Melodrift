@@ -489,13 +489,18 @@ private fun Masthead(
     LaunchedEffect(Unit) { emerge.animateTo(1f, tween(if (reduce) 0 else 2400, easing = Motion.Editorial)) }
 
     // Fill the entire visible Listen hero above the filter ribbon and dock cleanly.
-    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val windowSize = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val windowW = with(density) { windowSize.width.toDp() }
+    val window = with(density) { windowSize.height.toDp() }
+    val isLandscape = windowW > window
     val foot = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + DockHeight + RibbonHeight + 12.dp
+    val heroHeight = if (isLandscape) (window - foot).coerceIn(220.dp, 420.dp) else (window - foot).coerceIn(480.dp, 920.dp)
     val shownArt = if (useOfflineFallback) offlineStatue else activeArt
     Box(
         modifier
             .fillMaxWidth()
-            .height((window - foot).coerceIn(480.dp, 920.dp))
+            .height(heroHeight)
             .onSizeChanged { box = it }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -550,7 +555,7 @@ private fun Masthead(
             "Listen",
             Type.Monument.copy(fontSize = Type.Monument.fontSize * 1.35f, lineHeight = Type.Monument.lineHeight * 1.35f),
             align = TextAlign.Center,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.edge).padding(bottom = if (isLandscape) 20.dp else 36.dp),
         )
     }
 }

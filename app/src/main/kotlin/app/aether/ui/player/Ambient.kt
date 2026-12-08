@@ -175,7 +175,7 @@ private val ambientCache = object : LinkedHashMap<String, List<Color>>(0, 0.75f,
  * exactly as the film does.
  */
 @Composable
-fun AmbientLight(artwork: Artwork, fade: FilmFade, frame: Dp, running: Boolean, modifier: Modifier = Modifier, upcoming: Artwork? = null, rests: () -> Boolean = { false }) {
+fun AmbientLight(artwork: Artwork, fade: FilmFade?, frame: Dp, running: Boolean, modifier: Modifier = Modifier, upcoming: Artwork? = null, rests: () -> Boolean = { false }) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         // Before Android 13 there's no shader to draw it with: the cover's soft glow, as it was.
         Box(modifier) {
@@ -210,7 +210,7 @@ object AmbientPreview {
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun Mesh(artwork: Artwork, upcoming: Artwork?, fade: FilmFade, frame: Dp, running: Boolean, rests: () -> Boolean, modifier: Modifier) {
+private fun Mesh(artwork: Artwork, upcoming: Artwork?, fade: FilmFade?, frame: Dp, running: Boolean, rests: () -> Boolean, modifier: Modifier) {
     val reduce = LocalReduceMotion.current
     val url = artwork.url(PalettePx)
     val picture = rememberPicture(url, PalettePx, software = true)
@@ -288,7 +288,7 @@ private fun Mesh(artwork: Artwork, upcoming: Artwork?, fade: FilmFade, frame: Dp
 /** One light in [colors], drawn once and kept until its colours or the orbit ([time]) move it. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun Light(colors: List<Color>, time: FloatState, fade: FilmFade, frame: Dp, modifier: Modifier) {
+private fun Light(colors: List<Color>, time: FloatState, fade: FilmFade?, frame: Dp, modifier: Modifier) {
     val density = LocalDensity.current
     val shader = remember { RuntimeShader(MESH) }
     val brush = remember(shader) { ShaderBrush(shader) }
@@ -316,7 +316,11 @@ private fun Light(colors: List<Color>, time: FloatState, fade: FilmFade, frame: 
                 }
                 val g = colors[4]
                 shader.setFloatUniform("ground", g.red, g.green, g.blue)
-                with(density) {
+                if (fade == null) {
+                    shader.setFloatUniform("pivot", 0f, 0f)
+                    shader.setFloatUniform("gone", -2f)
+                    shader.setFloatUniform("full", -1f)
+                } else with(density) {
                     shader.setFloatUniform("pivot", size.width / 2f, fade.pivotY.toPx())
                     shader.setFloatUniform("gone", fade.gone.toPx())
                     shader.setFloatUniform("full", fade.full.toPx())

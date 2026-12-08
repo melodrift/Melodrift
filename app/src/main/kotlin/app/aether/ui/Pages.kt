@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.aether.ui
 
 import android.os.Build
@@ -14,6 +16,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawingIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -356,8 +363,10 @@ private fun Page(
             .then(if (over.isEmpty() && page.phase != PagePhase.Kept) Modifier else Modifier.clearAndSetSemantics { })
             .background(Ink.Black),
     ) {
-        CompositionLocalProvider(LocalPage provides page, LocalRoomsHidden provides hidden, LocalPageSettled provides settled) {
-            holder.SaveableStateProvider(page.id) { Screen(page.route) }
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawingIgnoringVisibility.only(WindowInsetsSides.Horizontal))) {
+            CompositionLocalProvider(LocalPage provides page, LocalRoomsHidden provides hidden, LocalPageSettled provides settled) {
+                holder.SaveableStateProvider(page.id) { Screen(page.route) }
+            }
         }
     }
     // Dimmed as it's covered, by a sheet of black over it, not by fading all of it: one rectangle,

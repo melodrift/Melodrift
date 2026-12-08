@@ -31,31 +31,46 @@ import kotlinx.coroutines.launch
  * let go. Touched anywhere along it, the value goes there; dragged, it follows. [value] is 0 to 1.
  */
 @Composable
-fun ThinSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+fun ThinSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    onValueChangeFinished: () -> Unit = {},
+    window: () -> Pair<Float, Float>? = { null },
+) {
     val scope = rememberCoroutineScope()
     val held = remember { Animatable(0f) }
     val change by rememberUpdatedState(onValueChange)
+    val finished by rememberUpdatedState(onValueChangeFinished)
     Spacer(
         modifier
             .height(44.dp)
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
-                setProgress { target -> change(target.coerceIn(0f, 1f)); true }
+                setProgress { target ->
+                    change(target.coerceIn(0f, 1f))
+                    finished()
+                    true
+                }
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
                     scope.launch { held.animateTo(1f, Thickens) }
-                    change((down.position.x / size.width).coerceIn(0f, 1f))
-                    while (true) {
-                        val e = awaitPointerEvent()
-                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!c.pressed) break
-                        c.consume()
-                        change((c.position.x / size.width).coerceIn(0f, 1f))
+                    try {
+                        change((down.position.x / size.width).coerceIn(0f, 1f))
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) break
+                            c.consume()
+                            change((c.position.x / size.width).coerceIn(0f, 1f))
+                        }
+                    } finally {
+                        scope.launch { held.animateTo(0f, Thickens) }
+                        finished()
                     }
-                    scope.launch { held.animateTo(0f, Thickens) }
                 }
             }
             .drawBehind {
@@ -63,6 +78,18 @@ fun ThinSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier 
                 val top = (size.height - thick) / 2f
                 val radius = CornerRadius(thick / 2f)
                 drawRoundRect(Ink.White.copy(alpha = 0.26f), Offset(0f, top), Size(size.width, thick), radius)
+                window()?.let { (from, to) ->
+                    val f = from.coerceIn(0f, 1f)
+                    val t = to.coerceIn(f, 1f)
+                    if (t - f > 0.002f) {
+                        drawRoundRect(
+                            Ink.White.copy(alpha = 0.45f),
+                            Offset(size.width * f, top),
+                            Size((size.width * (t - f)).coerceAtLeast(thick), thick),
+                            radius,
+                        )
+                    }
+                }
                 val filled = size.width * value.coerceIn(0f, 1f)
                 if (filled > 0f) drawRoundRect(Ink.White.copy(alpha = 0.92f), Offset(0f, top), Size(filled.coerceAtLeast(thick), thick), radius)
             },

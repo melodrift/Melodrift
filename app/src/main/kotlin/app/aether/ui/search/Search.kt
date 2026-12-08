@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -201,7 +202,7 @@ fun SearchScreen() {
         else (list.firstVisibleItemScrollOffset / with(density) { 300.dp.toPx() }).coerceIn(0f, 1f)
     }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .onPlaced { page[0] = it }
@@ -239,6 +240,7 @@ fun SearchScreen() {
         AnimatedVisibility(coversShown, enter = fadeIn(Motion.fluid(0.6f, 1f)), exit = fadeOut(Motion.fluid(0.35f, 1f))) {
             DriftingCovers(covers, away, Modifier.layerBackdrop(coversBackdrop))
         }
+        val compactSearchTop = maxHeight < 500.dp
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = if (idle) 0.dp else DockClearance)) {
             item(key = "head") {
                 Column(
@@ -247,7 +249,7 @@ fun SearchScreen() {
                         .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                         .layout { measurable, constraints ->
                             // The head's own height eases with the rise, so what's beneath moves with it.
-                            val top = lerp(150.dp, 72.dp, rise).roundToPx()
+                            val top = lerp(if (compactSearchTop) 72.dp else 150.dp, if (compactSearchTop) 48.dp else 72.dp, rise).roundToPx()
                             val placeable = measurable.measure(constraints)
                             layout(placeable.width, placeable.height + top) { placeable.place(0, top) }
                         },

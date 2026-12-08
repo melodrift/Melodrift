@@ -7,8 +7,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.safeDrawingIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalLayoutDirection
 import app.aether.ui.player.KeepList
 import app.aether.core.designsystem.component.Pull
 import androidx.activity.compose.BackHandler
@@ -390,10 +396,17 @@ fun Shell() {
             val dockUnderPlayer by remember(grows) { derivedStateOf { player.value > (if (grows) DockGone else 0.24f) && !player.holding } }
             // Where the pill stands with the dock open: what the window closes into if the pill can't be found.
             val navBottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
+            val layoutDir = LocalLayoutDirection.current
+            val safeHoriz = horizontalSafeInsets().asPaddingValues()
+            val safeLeft = safeHoriz.calculateLeftPadding(layoutDir)
+            val safeRight = safeHoriz.calculateRightPadding(layoutDir)
             SideEffect {
                 with(density) {
                     val bottom = screen - (navBottom + Gap + Bar + Gap).toPx()
-                    window.restingPill = Rect(Space.edge.toPx(), bottom - Bar.toPx(), screenWidth - Space.edge.toPx(), bottom)
+                    val usableW = (screenWidth - (safeLeft + safeRight).toPx()).coerceAtLeast(0f)
+                    val dockW = minOf((usableW - (Space.edge * 2).toPx()).coerceAtLeast(0f), DockMaxWidth.toPx())
+                    val dockLeft = safeLeft.toPx() + (usableW - dockW) / 2f
+                    window.restingPill = Rect(dockLeft, bottom - Bar.toPx(), dockLeft + dockW, bottom)
                 }
             }
             val menuSheet: @Composable () -> Unit = {
@@ -581,7 +594,7 @@ private fun BoxScope.Corner(nav: Navigator, player: DragState) {
     Box(
         Modifier
             .align(Alignment.TopStart)
-            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(horizontalSafeInsets()))
             .padding(start = Space.edge, top = 6.dp)
             .placedWhile { there }
             .graphicsLayer {
@@ -666,6 +679,8 @@ private val KeyArrives = Motion.fluid(0.34f, 0.82f, 0.002f)
 @Composable
 private fun BoxScope.DayCorner(nav: Navigator, arrival: Arrival, statusTop: Dp, screenWidth: Float) {
     val density = LocalDensity.current
+    val layoutDir = LocalLayoutDirection.current
+    val leftSafe = horizontalSafeInsets().asPaddingValues().calculateLeftPadding(layoutDir)
     val shown by animateFloatAsState(if (nav.depthOf(Tab.Listen) == 1) 1f else 0f, Motion.fluid(0.3f, 1f, 0.002f), label = "day")
     val there by remember { derivedStateOf { shown > 0.004f && nav.rail.showing(Tab.Listen) } }
     DayCapsule(
@@ -674,7 +689,7 @@ private fun BoxScope.DayCorner(nav: Navigator, arrival: Arrival, statusTop: Dp, 
             .placedWhile { there }
             .offset {
                 val scrolled = arrival.homeScroll?.invoke() ?: 0
-                IntOffset(Space.edge.roundToPx(), (statusTop + 6.dp).roundToPx() - scrolled)
+                IntOffset((leftSafe + Space.edge).roundToPx(), (statusTop + 6.dp).roundToPx() - scrolled)
             }
             .onGloballyPositioned { arrival.corner = it.boundsInRoot() }
             .graphicsLayer {
@@ -727,7 +742,7 @@ private fun BoxScope.SettingsKey(nav: Navigator, screenWidth: Float) {
         { nav.open(Route.Settings) },
         modifier = Modifier
             .align(Alignment.TopEnd)
-            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+            .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(horizontalSafeInsets()))
             .padding(end = Space.edge, top = 6.dp)
             .placedWhile { there }
             .graphicsLayer {
@@ -755,6 +770,11 @@ internal val DockHeight get() = Bar + Gap + Bar + Gap
 private val Bar = 64.dp
 private val Folded = 56.dp
 private val Gap = 10.dp
+private val DockMaxWidth = 440.dp
+
+@Composable
+internal fun horizontalSafeInsets(): WindowInsets =
+    WindowInsets.safeDrawingIgnoringVisibility.only(WindowInsetsSides.Horizontal)
 
 /**
  * The dock folds away as you read down a page and comes back as you head up it, or when you touch
@@ -836,9 +856,10 @@ private fun BoxScope.Dock(nav: Navigator, playback: PlaybackState, player: DragS
     BoxWithConstraints(
         Modifier
             .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility.union(horizontalSafeInsets()))
             .padding(horizontal = Space.edge)
+            .widthIn(max = DockMaxWidth)
+            .fillMaxWidth()
             .padding(bottom = Gap)
             .height(Bar + Gap + Bar),
     ) {
@@ -966,8 +987,19 @@ private fun Rooms(nav: Navigator, barGlass: LayerBackdrop, enabled: Boolean, mod
         val lean = remember { Animatable(0f) }
         var holding by remember { mutableStateOf(false) }
         val snap = Motion.snappy<Float>()
-        // Choices made elsewhere (back, "See all"): the capsule glides there.
-        LaunchedEffect(nav.tab, slot) { if (!holding) x.animateTo(nav.tab.ordinal * slot, snap) }
+        var lastTab by remember { mutableStateOf(nav.tab) }
+        // Choices made elsewhere (back, "See all"): the capsule glides there; a pure bar width resize snaps cleanly.
+        LaunchedEffect(nav.tab, slot) {
+            if (!holding) {
+                val target = nav.tab.ordinal * slot
+                if (nav.tab == lastTab) {
+                    x.snapTo(target)
+                } else {
+                    lastTab = nav.tab
+                    x.animateTo(target, snap)
+                }
+            }
+        }
         val at = if (slot > 0f) x.value / slot else 0f
 
         val lensOn = liquidGlassOn && page != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU

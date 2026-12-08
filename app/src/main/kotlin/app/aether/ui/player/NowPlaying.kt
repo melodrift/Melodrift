@@ -7,7 +7,11 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.DisposableEffect
 import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.safeDrawingIgnoringVisibility
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.platform.LocalLayoutDirection
 import app.aether.core.designsystem.component.Pull
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -218,6 +222,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     val castSheet = rememberDragState()
     val cast by CastController.state.collectAsStateWithLifecycle()
     val lyricsPane = rememberDragState(give = Pull.Give, flick = Pull.Flick)
+    var landscapePane by remember { mutableStateOf(LandscapePane.Main) }
     val keepScreenOn by container.settings.keepScreenOn.collectAsStateWithLifecycle()
     KeepScreenOnEffect(shouldKeepScreenOn(keepScreenOn, shown || lyricsPane.visible, state.status))
     val songVideo by container.settings.songVideo.collectAsStateWithLifecycle()
@@ -248,39 +253,77 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     // is asked for one; the key says so, and the words close if one comes on.
     val playingVideo = track.isVideo
     val lyrics = rememberLyrics(track, fetch = shown && !playingVideo)
-    LaunchedEffect(playingVideo) { if (playingVideo && lyricsPane.visible) lyricsPane.hide() }
+    LaunchedEffect(playingVideo) {
+        if (playingVideo && lyricsPane.visible) lyricsPane.hide()
+        if (playingVideo && landscapePane == LandscapePane.Lyrics) landscapePane = LandscapePane.Main
+    }
     // Closed, it comes back as it always has: no words and no Up next left open under it.
     LaunchedEffect(shown) {
         if (!shown) {
+            landscapePane = LandscapePane.Main
             lyricsPane.dismiss()
             queueSheet.dismiss()
             castSheet.dismiss()
         }
     }
-    val insets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
+    val portraitInsets = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
+    val landscapeInsets = WindowInsets.safeDrawingIgnoringVisibility.union(WindowInsets.statusBarsIgnoringVisibility).asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
     // Automix: where it will mix (on the dial), and its change of song (on the cover).
     val automixWindow = container.playback.automixWindow.collectAsStateWithLifecycle()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val top = insets.calculateTopPadding()
-        val bottom = insets.calculateBottomPadding()
+        val top = portraitInsets.calculateTopPadding()
+        val bottom = portraitInsets.calculateBottomPadding()
+        val landscape = landscapePlayerAvailable(maxWidth, maxHeight)
         val stage = remember(maxWidth, maxHeight, top, bottom) { Stage(maxWidth, maxHeight, top, bottom) }
+        val lStage = if (landscape) {
+            val lLeft = landscapeInsets.calculateLeftPadding(layoutDirection)
+            val lTop = landscapeInsets.calculateTopPadding()
+            val lRight = landscapeInsets.calculateRightPadding(layoutDirection)
+            val lBottom = landscapeInsets.calculateBottomPadding()
+            remember(maxWidth, maxHeight, lLeft, lTop, lRight, lBottom) {
+                LandscapeStage(maxWidth, maxHeight, lLeft, lTop, lRight, lBottom)
+            }
+        } else null
+        LaunchedEffect(landscape) {
+            if (landscape) {
+                when {
+                    lyricsPane.target > 0f && !playingVideo -> {
+                        landscapePane = LandscapePane.Lyrics
+                        lyricsPane.dismiss()
+                    }
+                    queueSheet.target > 0f -> {
+                        landscapePane = LandscapePane.Queue
+                        queueSheet.dismiss()
+                    }
+                }
+            } else {
+                when (landscapePane) {
+                    LandscapePane.Lyrics -> if (!playingVideo) lyricsPane.show()
+                    LandscapePane.Queue -> queueSheet.show()
+                    LandscapePane.Main -> Unit
+                }
+                landscapePane = LandscapePane.Main
+            }
+        }
         val screen = with(LocalDensity.current) { maxHeight.toPx() }
         SideEffect { lyricsPane.travelPx = screen }
         // While the words' page follows the song, a pull down anywhere on it takes the lyrics away;
         // once it's been turned by hand, the page is read back first.
         val lyricsFollowing = remember { mutableStateOf(true) }
         val lyricsScroll = rememberSheetScroll(lyricsPane, pullsFirst = { lyricsFollowing.value })
-        BackHandler(enabled = lyricsPane.visible) { lyricsPane.hide() }
-        // Under a sheet or the lyrics, the print stops its grain (it's hidden, and every grain frame
-        // would have every piece of glass over it drawn again); under the lyrics, which cover the
-        // screen, Now Playing isn't drawn at all.
+        BackHandler(enabled = !landscape && lyricsPane.visible) { lyricsPane.hide() }
+        BackHandler(enabled = shown && landscape && landscapePane != LandscapePane.Main) { landscapePane = LandscapePane.Main }
+        // Under a sheet or fullscreen lyrics, the print stops its grain (it's hidden, and every grain frame
+        // would have every piece of glass over it drawn again); in landscape, the left column stays in view
+        // beside right-column lyrics or Up next so its art and film keep playing.
         var scrubbing by remember { mutableStateOf(false) }
-        val lyricsUp by remember { derivedStateOf { lyricsPane.value >= 0.999f } }
+        val lyricsUp by remember { derivedStateOf { if (landscape) landscapePane == LandscapePane.Lyrics else lyricsPane.value >= 0.999f } }
         // While it's being pulled too: the print's grain would have all its glass drawn again under the finger.
         val moving by remember { derivedStateOf { player.value < 0.999f } }
-        val still = queueSheet.visible || castSheet.visible || lyricsPane.visible || menu != null || scrubbing || moving
-        val hidden = { lyricsPane.value >= 0.999f && !lyricsPane.holding }
+        val still = (!landscape && lyricsPane.visible) || queueSheet.visible || castSheet.visible || menu != null || scrubbing || moving
+        val hidden = { !landscape && lyricsPane.value >= 0.999f && !lyricsPane.holding }
         // Growing out of the mini player ([window]): the window opens and shows what's in it, everything
         // standing where it stands at rest ([Growth]). Read while drawing, so nothing is composed again.
         val grown: (part: (Float) -> Float) -> Float = { part -> if (window == null) 1f else part(player.value) }
@@ -288,7 +331,12 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
         val printDrawing = rememberGraphicsLayer()
         val printFlying = { window != null && abs(player.value - 1f) > 0.0005f }
         // The cover as itself is square and whole; a print is 4:5.
-        val printSpot = if (treatment == ArtTreatment.Original) stage.cover else stage.print
+        val printSpot = if (lStage != null) {
+            if (treatment == ArtTreatment.Original) lStage.cover else lStage.print
+        } else {
+            if (treatment == ArtTreatment.Original) stage.cover else stage.print
+        }
+        val screenSpot = lStage?.screen ?: stage.screen
         GlassHost(
             Modifier.fillMaxSize(),
             // Its own black is drawn below (it fades in as the window grows): the plane itself is clear.
@@ -313,10 +361,10 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                 }
                 if (coverLight) AmbientLight(
                     track.artwork,
-                    fade = stage.filmFade,
-                    frame = stage.filmFoot,
+                    fade = if (landscape) null else stage.filmFade,
+                    frame = if (landscape) maxHeight else stage.filmFoot,
                     upcoming = state.queue.getOrNull(state.index + 1)?.artwork,
-                    running = shown && state.isPlaying && !still && !lyricsUp,
+                    running = shown && state.isPlaying && !still && (!lyricsUp || landscape),
                     // Under a music video the video is the motion: the light holds still, and the screen is
                     // drawn only as the video's frames come (measured: the video at its full rate, the
                     // light costing what no light would).
@@ -340,24 +388,25 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     if (!film.track.isVideo || video?.failed == true) key(film) {
                         SongFilm(
                             film,
-                            playing = state.isPlaying && !still && !lyricsUp && !morph.carrying,
+                            playing = state.isPlaying && !still && (!lyricsUp || landscape) && !morph.carrying,
                             ready = shown,
                             onGone = { films.remove(film) },
-                            fade = stage.filmFade,
-                            modifier = Modifier.fillMaxWidth().height(stage.filmFoot).graphicsLayer { alpha = (1f - (videos.maxOfOrNull { it.up.value } ?: 0f).coerceIn(0f, 1f)) * morph.veil.floatValue * grown(Growth::film) },
+                            fade = if (landscape) null else stage.filmFade,
+                            modifier = (if (lStage != null) Modifier.at(lStage.cover).clip(Corners.Medium) else Modifier.fillMaxWidth().height(stage.filmFoot))
+                                .graphicsLayer { alpha = (1f - (videos.maxOfOrNull { it.up.value } ?: 0f).coerceIn(0f, 1f)) * morph.veil.floatValue * grown(Growth::film) },
                         )
                     }
                 }
-                // A video, as itself, where the print stands: under a sheet or the lyrics it holds its picture.
+                // A video, as itself, where the print stands: under a sheet or portrait lyrics it holds its picture.
                 videos.toList().forEach { slot ->
                     key(slot) {
                         MusicVideo(
                             slot,
-                            playing = state.isPlaying && !lyricsUp && !queueSheet.visible && shown && !morph.carrying,
+                            playing = state.isPlaying && (!lyricsUp || landscape) && !queueSheet.visible && shown && !morph.carrying,
                             allowed = shown,
                             onGone = { videos.remove(slot) },
                             onFailed = { actions.keep.note("This video won't play here, so its cover stays") },
-                            modifier = Modifier.at(stage.screen).graphicsLayer { alpha = morph.veil.floatValue * grown(Growth::film) },
+                            modifier = Modifier.at(screenSpot).then(if (lStage != null) Modifier.clip(Corners.Medium) else Modifier).graphicsLayer { alpha = morph.veil.floatValue * grown(Growth::film) },
                         )
                     }
                 }
@@ -404,7 +453,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                 }
                 val useCanvasFrame = remember { mutableStateOf(false) }
                 if (!morph.carrying && blendsNow == null) useCanvasFrame.value = canvasActive
-                val morphModifier = if (useCanvasFrame.value) {
+                val morphModifier = if (useCanvasFrame.value && !landscape) {
                     Modifier
                         .fillMaxWidth()
                         .height(stage.filmFoot)
@@ -446,18 +495,19 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     state = morph,
                     modifier = morphModifier,
                 )
+                val headingSpot = lStage?.heading ?: stage.heading
                 Column(
-                    Modifier.at(stage.heading).bloom(window, player),
+                    Modifier.at(headingSpot).bloom(window, player),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Top,
                 ) {
-                    Txt("Now playing", Type.Label, upper = true, modifier = Modifier.padding(top = 18.dp))
+                    if (lStage == null) Txt("Now playing", Type.Label, upper = true, modifier = Modifier.padding(top = 18.dp))
                     // On a TV, where it's playing says more than its place in the queue.
                     val on = cast.connectedName
                     if (on != null) Txt("On $on", Type.Meta, color = Ink.Grey, maxLines = 1)
                     else if (state.queue.size > 1) Txt("${state.index + 1} of ${state.queue.size}", Type.Meta, color = Ink.Grey)
                 }
-                Song(
+                if (lStage == null) Song(
                     track = track,
                     state = state,
                     moving = shown,
@@ -468,10 +518,12 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
             },
             overlay = {
               Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden()) 0f else 1f }) {
+               val topKeySize = if (lStage?.compact == true) 38.dp else 44.dp
                // Its top, where it stands: it comes in once the island has room for it.
                Box(Modifier.fillMaxSize().bloom(window, player)) {
                 // The grabber: Now Playing is pulled down to go, or touched here.
-                Grabber(player, Modifier.at(stage.grabber), touchHeight = stage.grabber.h)
+                val grabSpot = lStage?.grabber ?: stage.grabber
+                Grabber(player, Modifier.at(grabSpot), touchHeight = grabSpot.h)
                 // It takes the place of the room's back key, whose arrow turned to point down as this
                 // rose: it shows as it arrives, and leaves the same way.
                 // The keys stand over black, where live glass would have nothing to bend: they're the
@@ -481,7 +533,9 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     Glyph.Down,
                     "Close",
                     onClose,
-                    Modifier.at(stage.close).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                    Modifier.at(lStage?.close ?: stage.close).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                    size = topKeySize,
+                    iconSize = if (lStage?.compact == true) 16.dp else 18.dp,
                     backdrop = null,
                 )
                 // One key for the moving picture, kept: a song's film, or a music video itself.
@@ -496,7 +550,9 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                             container.settings.setSongVideo(!songVideo)
                             if (!songVideo && !track.isVideo && !artAllowed) actions.keep.note("Apple Music's films need Artist and album art in Settings")
                         },
-                        Modifier.at(stage.film).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                        Modifier.at(lStage?.film ?: stage.film).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                        size = topKeySize,
+                        iconSize = if (lStage?.compact == true) 16.dp else 18.dp,
                         lit = songVideo,
                         backdrop = null,
                     )
@@ -509,37 +565,106 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                         haptics.tick()
                         castSheet.show()
                     },
-                    Modifier.at(stage.cast).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                    Modifier.at(lStage?.cast ?: stage.cast).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                    size = topKeySize,
+                    iconSize = if (lStage?.compact == true) 16.dp else 18.dp,
                     lit = cast.casting,
                     backdrop = null,
                 )
                }
-               // Its foot (the dial, the ring and the keys either side), where it stands, the same way.
-               Box(Modifier.fillMaxSize().bloom(window, player)) {
-                ClockDial(
-                    position = dialPosition,
-                    durationMs = state.durationMs,
-                    playing = state.isPlaying,
-                    onSeek = { actions.playback.seekTo(it) },
-                    onScrubbing = { scrubbing = it },
-                    running = !lyricsUp && shown,
-                    window = { automixWindow.value?.let { it.start to it.end } },
-                    modifier = Modifier.at(stage.dial),
-                )
-                // Over the dial, so its keys always take the touch where the two meet.
-                RingControls(
-                    stage = stage,
-                    state = state,
-                    liked = liked,
-                    hasLyrics = !playingVideo && lyrics is Load.Ready && lyrics.value != null,
-                    onLike = { scope.launch { container.library.setLiked(track, !liked) } },
-                    onLyrics = { if (playingVideo) actions.keep.note("Videos play without lyrics") else lyricsPane.show() },
-                    onQueue = { queueSheet.show() },
-                    onMore = { actions.openMenu(track) },
-                    pullUp = Modifier.dragsOpen(queueSheet),
-                )
-                GlassCircle(Glyph.Previous, "Previous", { haptics.strong(); actions.playback.previous() }, Modifier.at(stage.previous), size = stage.key, iconSize = 19.dp, backdrop = null)
-                GlassCircle(Glyph.Next, "Next", { haptics.strong(); actions.playback.next() }, Modifier.at(stage.next), size = stage.key, iconSize = 19.dp, backdrop = null)
+               val hasLyrics = !playingVideo && lyrics is Load.Ready && lyrics.value != null
+               if (lStage == null) {
+                   // Portrait foot (the dial, the ring and the keys either side), where it stands.
+                   Box(Modifier.fillMaxSize().bloom(window, player)) {
+                    ClockDial(
+                        position = dialPosition,
+                        durationMs = state.durationMs,
+                        playing = state.isPlaying,
+                        onSeek = { actions.playback.seekTo(it) },
+                        onScrubbing = { scrubbing = it },
+                        running = !lyricsUp && shown,
+                        window = { automixWindow.value?.let { it.start to it.end } },
+                        modifier = Modifier.at(stage.dial),
+                    )
+                    // Over the dial, so its keys always take the touch where the two meet.
+                    RingControls(
+                        stage = stage,
+                        state = state,
+                        liked = liked,
+                        hasLyrics = hasLyrics,
+                        onLike = { scope.launch { container.library.setLiked(track, !liked) } },
+                        onLyrics = { if (playingVideo) actions.keep.note("Videos play without lyrics") else lyricsPane.show() },
+                        onQueue = { queueSheet.show() },
+                        onMore = { actions.openMenu(track) },
+                        pullUp = Modifier.dragsOpen(queueSheet),
+                    )
+                    GlassCircle(Glyph.Previous, "Previous", { haptics.strong(); actions.playback.previous() }, Modifier.at(stage.previous), size = stage.key, iconSize = 19.dp, backdrop = null)
+                    GlassCircle(Glyph.Next, "Next", { haptics.strong(); actions.playback.next() }, Modifier.at(stage.next), size = stage.key, iconSize = 19.dp, backdrop = null)
+                   }
+               } else {
+                   // Landscape left action row + right crossfading column (BitChord two-column arrangement).
+                   Box(Modifier.fillMaxSize().bloom(window, player)) {
+                       LandscapeActionRow(
+                           pane = landscapePane,
+                           state = state,
+                           liked = liked,
+                           hasLyrics = hasLyrics,
+                           compact = lStage.compact,
+                           onToggleShuffle = { actions.playback.setShuffle(!state.shuffle) },
+                           onLike = { scope.launch { container.library.setLiked(track, !liked) } },
+                           onToggleLyrics = {
+                               haptics.light()
+                               if (playingVideo) {
+                                   actions.keep.note("Videos play without lyrics")
+                               } else {
+                                   landscapePane = if (landscapePane == LandscapePane.Lyrics) LandscapePane.Main else LandscapePane.Lyrics
+                               }
+                           },
+                           onToggleQueue = {
+                               haptics.light()
+                               landscapePane = if (landscapePane == LandscapePane.Queue) LandscapePane.Main else LandscapePane.Queue
+                           },
+                           onCycleRepeat = { actions.playback.cycleRepeat() },
+                           onMore = { haptics.light(); actions.openMenu(track) },
+                           modifier = Modifier.at(lStage.actions),
+                       )
+                       LandscapeRightColumn(
+                           pane = landscapePane,
+                           compact = lStage.compact,
+                           mainPane = {
+                               LandscapeMainPane(
+                                   compact = lStage.compact,
+                                   state = state,
+                                   position = dialPosition,
+                                   running = shown && landscapePane == LandscapePane.Main,
+                                   automixWindow = { automixWindow.value?.let { it.start to it.end } },
+                                   onSeek = { actions.playback.seekTo(it) },
+                                   onScrubbing = { scrubbing = it },
+                                   onPrevious = { actions.playback.previous() },
+                                   onTogglePlay = { actions.playback.toggle() },
+                                   onNext = { actions.playback.next() },
+                                   credits = {
+                                       Song(
+                                           track = track,
+                                           state = state,
+                                           moving = shown && landscapePane == LandscapePane.Main,
+                                           onArtist = { track.artists.firstOrNull { it.id != null }?.id?.let { actions.go(Route.Artist(it)) } },
+                                           onAlbum = { track.album?.id?.let { actions.go(Route.Album(it)) } },
+                                           modifier = Modifier.fillMaxWidth(),
+                                           centered = false,
+                                       )
+                                   },
+                               )
+                           },
+                           lyricsPane = {
+                               LyricsStage(track, lyricsPane, lyricsFollowing, embedded = true)
+                           },
+                           queuePane = {
+                               QueueSheet(state, embedded = true)
+                           },
+                           modifier = Modifier.at(lStage.rightPane),
+                       )
+                   }
                }
                if (window != null) {
                    val place = with(density) { Rect(printSpot.x.toPx(), printSpot.y.toPx(), (printSpot.x + printSpot.w).toPx(), (printSpot.y + printSpot.h).toPx()) }
@@ -553,8 +678,8 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                 DragSheet(castSheet, height = 460.dp) { CastPicker(castSheet) }
                 menu?.invoke()
               }
-                // The words, full screen over everything; they follow the finger down to go.
-                if (lyricsPane.visible) {
+                // The words, full screen over everything in portrait; they follow the finger down to go.
+                if (!landscape && lyricsPane.visible) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -568,10 +693,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     }
 }
 
-/** A place on the screen: its top-left corner and its size. */
-private class Spot(val x: Dp, val y: Dp, val w: Dp, val h: Dp)
-
-private fun Modifier.at(spot: Spot): Modifier = this.offset(spot.x, spot.y).size(spot.w, spot.h)
+/** A placed rectangle for portrait [Stage]; [Spot] and [at] live in [LandscapePlayer.kt]. */
 
 /**
  * Where everything on Now Playing sits, worked out once from the screen: both planes (what glass
@@ -642,26 +764,44 @@ private class Stage(w: Dp, h: Dp, top: Dp, bottom: Dp) {
  * decoder measured. A line too long for the screen drifts slowly sideways, fading at its edges.
  */
 @Composable
-private fun Song(track: Track, state: PlaybackState, moving: Boolean, onArtist: () -> Unit, onAlbum: () -> Unit, modifier: Modifier) {
+private fun Song(
+    track: Track,
+    state: PlaybackState,
+    moving: Boolean,
+    onArtist: () -> Unit,
+    onAlbum: () -> Unit,
+    modifier: Modifier,
+    centered: Boolean = true,
+) {
     val (name, aside) = remember(track.title) { splitTitle(track.title) }
     // Playing from one of the listener's own sources, an exact copy: said beside what the decoder measured.
     val served by LocalContainer.current.sources.served.collectAsStateWithLifecycle()
     val from = served[track.id]?.takeIf { it.isNotBlank() }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Drift(Modifier.then(if (track.album?.id != null) Modifier.quietClick(onAlbum) else Modifier), moving) {
+    Column(
+        modifier,
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Drift(Modifier.then(if (track.album?.id != null) Modifier.quietClick(onAlbum) else Modifier), moving, centered = centered) {
             app.aether.core.designsystem.component.MarkedLine(name, track.explicit, SongTitle)
         }
         if (aside != null) {
             Spacer(Modifier.height(2.dp))
-            Drift(moving = moving) { Txt(aside, Type.Meta, color = Ink.Grey, maxLines = 1) }
+            Drift(moving = moving, centered = centered) { Txt(aside, Type.Meta, color = Ink.Grey, maxLines = 1) }
         }
         Spacer(Modifier.height(5.dp))
-        Drift(Modifier.quietClick(onArtist), moving) { Txt(track.artistLine, Type.Body, color = Ink.Grey, maxLines = 1) }
+        Drift(Modifier.quietClick(onArtist), moving, centered = centered) { Txt(track.artistLine, Type.Body, color = Ink.Grey, maxLines = 1) }
         Spacer(Modifier.height(7.dp))
         when (state.status) {
             // The loader's dots only while they can be seen: closed, it would draw for no one.
             PlaybackStatus.LOADING, PlaybackStatus.BUFFERING -> if (moving) GridDots(size = 12.dp, grid = 3) else Spacer(Modifier.size(12.dp))
-            PlaybackStatus.ERROR -> Txt(state.error ?: "Couldn't play", Type.Meta, color = Ink.Grey, align = TextAlign.Center, maxLines = 1)
+            PlaybackStatus.ERROR -> Txt(
+                state.error ?: "Couldn't play",
+                Type.Meta,
+                color = Ink.Grey,
+                align = if (centered) TextAlign.Center else TextAlign.Start,
+                maxLines = 1,
+            )
             else -> {
                 val measured = quality(state.heard)
                 val route = if (state.bitPerfect) "Bit-perfect to ${state.outputDevice ?: "USB DAC"}" else null
@@ -704,8 +844,9 @@ internal fun splitTitle(title: String): Pair<String, String?> {
  * and while Now Playing is closed ([moving] false): a marquee asks for every frame.
  */
 @Composable
-private fun Drift(modifier: Modifier = Modifier, moving: Boolean = true, content: @Composable () -> Unit) {
+private fun Drift(modifier: Modifier = Modifier, moving: Boolean = true, centered: Boolean = true, content: @Composable () -> Unit) {
     val reduce = LocalReduceMotion.current || !moving
+    val pad = if (centered) Modifier.padding(horizontal = 18.dp) else Modifier.padding(end = 18.dp)
     Box(
         modifier
             .fillMaxWidth()
@@ -713,16 +854,18 @@ private fun Drift(modifier: Modifier = Modifier, moving: Boolean = true, content
             .drawWithContent {
                 drawContent()
                 val fade = 18.dp.toPx().coerceAtMost(size.width / 4f)
+                val startStop = if (centered) fade / size.width else 0f
+                val startColor = if (centered) Color.Transparent else Color.Black
                 drawRect(
-                    Brush.horizontalGradient(0f to Color.Transparent, fade / size.width to Color.Black, 1f - fade / size.width to Color.Black, 1f to Color.Transparent),
+                    Brush.horizontalGradient(0f to startColor, startStop to Color.Black, 1f - fade / size.width to Color.Black, 1f to Color.Transparent),
                     blendMode = BlendMode.DstIn,
                 )
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
     ) {
         Box(
-            if (reduce) Modifier.padding(horizontal = 18.dp)
-            else Modifier.padding(horizontal = 18.dp).basicMarquee(
+            if (reduce) pad
+            else pad.basicMarquee(
                 iterations = Int.MAX_VALUE,
                 initialDelayMillis = 1600,
                 repeatDelayMillis = 2600,
@@ -1151,7 +1294,7 @@ private class QueueEntry(val track: Track, val index: Int, val key: String)
  * slide aside to show where it will be. Held near the list's top or foot, the list scrolls on under it.
  */
 @Composable
-private fun QueueSheet(state: PlaybackState) {
+private fun QueueSheet(state: PlaybackState, embedded: Boolean = false) {
     val actions = LocalActions.current
     val haptics = LocalHaptics.current
     val container = LocalContainer.current
@@ -1175,17 +1318,21 @@ private fun QueueSheet(state: PlaybackState) {
         actions.playback.move(from, to)
     }
 
+    val listPad = if (embedded) 0.dp else Space.edge
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.edge, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = listPad, vertical = if (embedded) 6.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
-                Txt("Up next", Type.Display)
-                Spacer(Modifier.height(6.dp))
+                Txt("Up next", if (embedded) Type.Title else Type.Display)
+                Spacer(Modifier.height(if (embedded) 2.dp else 6.dp))
                 Strapline(songCount(state.upcoming.size))
             }
             if (state.upcoming.isNotEmpty()) GlassPill("Clear", icon = Glyph.Trash, onClick = { actions.playback.clearUpcoming() }, small = true)
         }
         Box(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = Space.edge), state = list) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = listPad), state = list) {
                 itemsIndexed(entries, key = { _, e -> e.key }) { i, e ->
                     val isHeld = drag.held?.key == e.key
                     // Scrolled far enough to be let go of, the row takes its gesture with it: the move ends here.
@@ -1211,7 +1358,7 @@ private fun QueueSheet(state: PlaybackState) {
             }
             // The song in hand, over the list where the finger holds it.
             drag.held?.let { held ->
-                Box(Modifier.matchParentSize().padding(horizontal = Space.edge)) {
+                Box(Modifier.matchParentSize().padding(horizontal = listPad)) {
                     QueueRow(
                         track = held.track,
                         current = false,

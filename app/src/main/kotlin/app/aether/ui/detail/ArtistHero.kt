@@ -132,7 +132,8 @@ fun ArtistHero(page: ArtistPage) {
     val portraitCovers by remember { derivedStateOf { portraitUp.value >= 0.999f } }
     val filmCovers by remember { derivedStateOf { filmUp.value >= 0.999f } }
 
-    Box(Modifier.fillMaxWidth().aspectRatio(HeroAspect).clipToBounds()) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = 460.dp).fillMaxWidth().aspectRatio(HeroAspect).clipToBounds()) {
         // The source's picture is a wide banner: blown up to fill this box it was only a pair of eyes.
         // It's only a little larger than it is, below the status bar's frost so that no face is under
         // it, and falls away to black above and below.
@@ -183,7 +184,7 @@ fun ArtistHero(page: ArtistPage) {
                         // BTS's fits by its height, and the page's lines below keep theirs.
                         Modifier
                             .padding(bottom = 4.dp)
-                            .widthIn(max = LocalConfiguration.current.screenWidthDp.dp * 0.68f)
+                            .widthIn(max = minOf(LocalConfiguration.current.screenWidthDp.dp, 460.dp) * 0.68f)
                             .heightIn(max = LogoTallest)
                             .aspectRatio(art?.logoAspect ?: 1f)
                             .graphicsLayer { alpha = logoUp.value },
@@ -197,6 +198,7 @@ fun ArtistHero(page: ArtistPage) {
                 Strapline(it, color = Color.White.copy(alpha = 0.78f))
             }
         }
+    }
     }
 }
 
