@@ -4,7 +4,11 @@ package app.aether.ui.lyrics
 
 import app.aether.ui.player.HalftoneDissolve
 import app.aether.ui.player.isVideo
+import app.aether.ui.lyrics.kinetic.KineticLyrics
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
@@ -136,8 +140,10 @@ fun LyricsStage(
     val style by container.settings.lyricsStyle.collectAsStateWithLifecycle()
     val romanise by container.settings.romanise.collectAsStateWithLifecycle()
     val latinFirst by container.settings.latinFirst.collectAsStateWithLifecycle()
+    val kineticVisual by container.settings.kineticVisual.collectAsStateWithLifecycle()
     val asLine = style == 1
     val asVerse = style == 2
+    val asKinetic = style == 3
     val positionNow = remember(container) { { container.playback.positionNow() } }
     // Each line in Latin letters, worked out on the phone, off the main thread; null where a line needs none.
     val timedLines = (words as? Words.Timed)?.lines
@@ -163,7 +169,7 @@ fun LyricsStage(
                     ContinuousLine(positionNow, script, track.id.toString(), playback.isPlaying, "Lyrics of ${track.title}, written as one line")
                 }
                 asVerse -> {
-                    val verseTop by animateDpAsState(if (readable && !hideControls) 34.dp else 4.dp, label = "verseTop")
+                    val verseTop by animateDpAsState(if (!hideControls) 34.dp else 4.dp, label = "verseTop")
                     val verseBottom by animateDpAsState(if (!hideControls) 22.dp else 4.dp, label = "verseBottom")
                     Verse(
                         words.lines,
@@ -184,6 +190,25 @@ fun LyricsStage(
                         Box(Modifier.fillMaxWidth().height(170.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(0.45f to Ink.Black, 1f to Color.Transparent)))
                         Box(Modifier.fillMaxWidth().height(150.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Ink.Black)))
                     }
+                }
+                asKinetic -> {
+                    val kineticLines = remember(words.lines, shownGlosses, latinFirst) {
+                        if (shownGlosses.isEmpty() || !latinFirst) words.lines
+                        else words.lines.mapIndexed { i, l -> shownGlosses.getOrNull(i)?.let { g -> l.copy(text = g, words = emptyList()) } ?: l }
+                    }
+                    val kineticGlosses = if (latinFirst) emptyList() else shownGlosses
+                    KineticLyrics(
+                        lines = kineticLines,
+                        glosses = kineticGlosses,
+                        positionNow = positionNow,
+                        playing = playback.isPlaying,
+                        artwork = track.artwork,
+                        visualBackdrop = kineticVisual,
+                        embedded = embedded,
+                        hideControls = hideControls,
+                        onSeek = { container.playback.seekTo(it) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
                 else -> Constellations(words.lines, if (shownGlosses.isEmpty()) null else Romaniser.japanese(words.lines.map { it.text }), position, playback.isPlaying, Modifier.fillMaxSize())
             }
@@ -209,8 +234,38 @@ fun LyricsStage(
                 Txt(track.title, Type.Label, color = Ink.Grey, upper = true, maxLines = 1, modifier = Modifier.padding(horizontal = 96.dp))
             }
         }
-        // Words in another script can be read in Latin letters as well: the key says so, and is lit when they are.
-        if (readable) {
+        // Style switcher (+ Kinetic backdrop toggle in landscape embedded pane).
+        if (words is Words.Timed) {
+            val styleLabel = when (style) { 2 -> "Verse"; 3 -> "Kinetic"; 1 -> "Line"; else -> "Stars" }
+            val nextStyle = when (style) { 2 -> 3; 3 -> 0; 0 -> 1; else -> 2 }
+            HalftoneDissolve(
+                hidden = embedded && hideControls,
+                modifier = if (embedded) {
+                    Modifier.align(Alignment.TopStart).padding(top = 2.dp, start = 2.dp)
+                } else {
+                    Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 12.dp, start = 16.dp)
+                },
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlassPill(
+                        styleLabel,
+                        onClick = { container.settings.setLyricsStyle(nextStyle) },
+                        lit = asKinetic,
+                        small = true,
+                    )
+                    if (embedded && asKinetic) {
+                        GlassPill(
+                            if (kineticVisual) "Disc" else "Glow",
+                            onClick = { container.settings.setKineticVisual(!kineticVisual) },
+                            lit = kineticVisual,
+                            small = true,
+                        )
+                    }
+                }
+            }
+        }
+        // Words in another script can be read in Latin letters as well; portrait also holds Kinetic's Disc toggle here so the centered title stays clear.
+        if (readable || (!embedded && asKinetic)) {
             HalftoneDissolve(
                 hidden = embedded && hideControls,
                 modifier = if (embedded) {
@@ -219,12 +274,24 @@ fun LyricsStage(
                     Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(safeHoriz)).padding(top = 12.dp, end = 16.dp)
                 },
             ) {
-                GlassPill(
-                    "Latin",
-                    onClick = { container.settings.setRomanise(!romanise) },
-                    lit = romanise,
-                    small = true,
-                )
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (readable) {
+                        GlassPill(
+                            "Latin",
+                            onClick = { container.settings.setRomanise(!romanise) },
+                            lit = romanise,
+                            small = true,
+                        )
+                    }
+                    if (!embedded && asKinetic) {
+                        GlassPill(
+                            if (kineticVisual) "Disc" else "Glow",
+                            onClick = { container.settings.setKineticVisual(!kineticVisual) },
+                            lit = kineticVisual,
+                            small = true,
+                        )
+                    }
+                }
             }
         }
         val credit = when (words) {

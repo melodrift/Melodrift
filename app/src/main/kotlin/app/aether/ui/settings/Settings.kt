@@ -110,6 +110,7 @@ fun SettingsScreen() {
     val timedLyrics by settings.timedLyrics.collectAsStateWithLifecycle()
     val artistArt by settings.artistArt.collectAsStateWithLifecycle()
     val lyricsStyle by settings.lyricsStyle.collectAsStateWithLifecycle()
+    val kineticVisual by settings.kineticVisual.collectAsStateWithLifecycle()
     val automix by settings.automix.collectAsStateWithLifecycle()
     val crossfade by settings.crossfade.collectAsStateWithLifecycle()
     val replayGain by settings.replayGain.collectAsStateWithLifecycle()
@@ -349,11 +350,16 @@ fun SettingsScreen() {
                 }
                 Choice(
                     title = "How lyrics are drawn",
-                    detail = "Verse sets the song as a page that's sung, each word lighting as it's sung; touch a line to go to it. Constellations sets each word as a star in a night sky. Line writes the song by hand, as one unbroken line.",
-                    options = listOf("Verse", "Constellations", "Line"),
-                    selected = when (lyricsStyle) { 2 -> 0; 1 -> 2; else -> 1 },
-                    onSelect = { settings.setLyricsStyle(when (it) { 0 -> 2; 2 -> 1; else -> 0 }) },
+                    detail = "Verse sets the song as a page that's sung, each word lighting as it's sung; touch a line to go to it. Kinetic sets a few words at a time in shifting editorial type and inline symbols. Constellations sets each word as a star in a night sky. Line writes the song by hand, as one unbroken line.",
+                    options = listOf("Verse", "Kinetic", "Constellations", "Line"),
+                    selected = when (lyricsStyle) { 2 -> 0; 3 -> 1; 1 -> 3; else -> 2 },
+                    onSelect = { settings.setLyricsStyle(when (it) { 0 -> 2; 1 -> 3; 3 -> 1; else -> 0 }) },
                 )
+                if (lyricsStyle == 3) Toggle(
+                    "Kinetic cover disc",
+                    "Sets Kinetic lyrics over a slowly spinning disc of the album cover. Off keeps the dark stage with an album-tinted glow frame.",
+                    kineticVisual,
+                ) { settings.setKineticVisual(!kineticVisual) }
                 Toggle(
                     "Words in Latin letters",
                     "Lyrics in another script are given in Latin letters too: Korean as it's said, Chinese in pinyin, Japanese where it's in kana, and the rest. Worked out on the phone; nothing is sent. The Latin key on the lyrics turns it off and on.",

@@ -349,8 +349,13 @@ class Settings(context: Context) {
     val artwork: StateFlow<Int> = _artwork.asStateFlow()
 
     private val _lyricsStyle = MutableStateFlow(prefs.getInt(LYRICS_STYLE, 0))
-    /** How timed lyrics are drawn: 0 as constellations, 1 as one continuous line. */
+    /** How timed lyrics are drawn: 0 constellations, 1 continuous line, 2 verse, 3 kinetic typography. */
     val lyricsStyle: StateFlow<Int> = _lyricsStyle.asStateFlow()
+
+    private val _kineticVisual = flag(KINETIC_VISUAL, false)
+    /** Kinetic lyrics backdrop: true draws the spinning cover disc; false keeps dark stage with edge glow. */
+    val kineticVisual: StateFlow<Boolean> = _kineticVisual.asStateFlow()
+    fun setKineticVisual(on: Boolean) = set(KINETIC_VISUAL, on, _kineticVisual)
 
     private val _keptCollections = MutableStateFlow(prefs.getStringSet(KEPT_COLLECTIONS, emptySet()).orEmpty().toSet())
     /** The playlists and albums whose new songs are kept as well. */
@@ -503,6 +508,7 @@ class Settings(context: Context) {
         const val ARTWORK = "artwork_treatment"
         const val ARTWORK_CYCLE = "artwork_cycle"
         const val LYRICS_STYLE = "lyrics_style"
+        const val KINETIC_VISUAL = "kinetic_visual"
         const val SONG_VIDEO = "song_video"
         const val COVER_WORDS = "cover_words"
         const val COVER_LIGHT = "cover_light"
