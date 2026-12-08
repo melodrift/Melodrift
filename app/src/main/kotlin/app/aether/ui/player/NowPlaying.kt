@@ -222,6 +222,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     val cast by CastController.state.collectAsStateWithLifecycle()
     val lyricsPane = rememberDragState(give = Pull.Give, flick = Pull.Flick)
     var landscapePane by remember { mutableStateOf(LandscapePane.Main) }
+    var fullscreenButtonsHidden by remember { mutableStateOf(false) }
     val keepScreenOn by container.settings.keepScreenOn.collectAsStateWithLifecycle()
     KeepScreenOnEffect(shouldKeepScreenOn(keepScreenOn, shown || lyricsPane.visible, state.status))
     val songVideo by container.settings.songVideo.collectAsStateWithLifecycle()
@@ -260,6 +261,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
     LaunchedEffect(shown) {
         if (!shown) {
             landscapePane = LandscapePane.Main
+            fullscreenButtonsHidden = false
             lyricsPane.dismiss()
             queueSheet.dismiss()
             castSheet.dismiss()
@@ -299,6 +301,7 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                     }
                 }
             } else {
+                fullscreenButtonsHidden = false
                 when (landscapePane) {
                     LandscapePane.Lyrics -> if (!playingVideo) lyricsPane.show()
                     LandscapePane.Queue -> queueSheet.show()
@@ -314,7 +317,8 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
         val lyricsFollowing = remember { mutableStateOf(true) }
         val lyricsScroll = rememberSheetScroll(lyricsPane, pullsFirst = { lyricsFollowing.value })
         BackHandler(enabled = !landscape && lyricsPane.visible) { lyricsPane.hide() }
-        BackHandler(enabled = shown && landscape && landscapePane != LandscapePane.Main) { landscapePane = LandscapePane.Main }
+        BackHandler(enabled = shown && landscape && fullscreenButtonsHidden) { fullscreenButtonsHidden = false }
+        BackHandler(enabled = shown && landscape && !fullscreenButtonsHidden && landscapePane != LandscapePane.Main) { landscapePane = LandscapePane.Main }
         // Under a sheet or fullscreen lyrics, the print stops its grain (it's hidden, and every grain frame
         // would have every piece of glass over it drawn again); in landscape, the left column stays in view
         // beside right-column lyrics or Up next so its art and film keep playing.
@@ -338,7 +342,15 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
         }
         val screenSpot = lStage?.screen ?: stage.screen
         GlassHost(
-            Modifier.fillMaxSize(),
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (landscape && fullscreenButtonsHidden) {
+                        Modifier.pointerInput(true) { detectTapGestures { fullscreenButtonsHidden = false } }
+                    } else {
+                        Modifier
+                    },
+                ),
             // Its own black is drawn below (it fades in as the window grows): the plane itself is clear.
             ground = Color.Transparent,
             hideContent = hidden,
@@ -519,58 +531,118 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
             overlay = {
               Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden()) 0f else 1f }) {
                val topKeySize = if (lStage?.compact == true) 38.dp else 44.dp
+               val topIconSize = if (lStage?.compact == true) 16.dp else 18.dp
                // Its top, where it stands: it comes in once the island has room for it.
-               Box(Modifier.fillMaxSize().bloom(window, player)) {
-                // The grabber: Now Playing is pulled down to go, or touched here.
-                val grabSpot = lStage?.grabber ?: stage.grabber
-                Grabber(player, Modifier.at(grabSpot), touchHeight = grabSpot.h)
-                // It takes the place of the room's back key, whose arrow turned to point down as this
-                // rose: it shows as it arrives, and leaves the same way.
-                // The keys stand over black, where live glass would have nothing to bend: they're the
-                // same glass drawn as on a page (its surface, its lit rim, the lens's edge), and cost
-                // nothing on each frame the screen draws.
-                GlassCircle(
-                    Glyph.Down,
-                    "Close",
-                    onClose,
-                    Modifier.at(lStage?.close ?: stage.close).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
-                    size = topKeySize,
-                    iconSize = if (lStage?.compact == true) 16.dp else 18.dp,
-                    backdrop = null,
-                )
-                // One key for the moving picture, kept: a song's film, or a music video itself.
-                run {
-                    // A music video needs nothing else, nor does a cover from the community's index; Apple's
-                    // films need the art from Apple's pages, and are said to when it's off.
+               if (lStage == null) {
+                   Box(Modifier.fillMaxSize().bloom(window, player)) {
+                    // The grabber: Now Playing is pulled down to go, or touched here.
+                    Grabber(player, Modifier.at(stage.grabber), touchHeight = stage.grabber.h)
+                    // It takes the place of the room's back key, whose arrow turned to point down as this
+                    // rose: it shows as it arrives, and leaves the same way.
+                    // The keys stand over black, where live glass would have nothing to bend: they're the
+                    // same glass drawn as on a page (its surface, its lit rim, the lens's edge), and cost
+                    // nothing on each frame the screen draws.
                     GlassCircle(
-                        Glyph.Video,
-                        if (songVideo) "Video on" else "Video off",
-                        {
-                            haptics.tick()
-                            container.settings.setSongVideo(!songVideo)
-                            if (!songVideo && !track.isVideo && !artAllowed) actions.keep.note("Apple Music's films need Artist and album art in Settings")
-                        },
-                        Modifier.at(lStage?.film ?: stage.film).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                        Glyph.Down,
+                        "Close",
+                        onClose,
+                        Modifier.at(stage.close).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
                         size = topKeySize,
-                        iconSize = if (lStage?.compact == true) 16.dp else 18.dp,
-                        lit = songVideo,
+                        iconSize = topIconSize,
                         backdrop = null,
                     )
-                }
-                // Cast: beside the video's key, lit while a TV plays (where Google Cast is on this phone at all).
-                if (cast.supported) GlassCircle(
-                    Glyph.Cast,
-                    cast.connectedName?.let { "Playing on $it" } ?: "Play on a TV",
-                    {
-                        haptics.tick()
-                        castSheet.show()
-                    },
-                    Modifier.at(lStage?.cast ?: stage.cast).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
-                    size = topKeySize,
-                    iconSize = if (lStage?.compact == true) 16.dp else 18.dp,
-                    lit = cast.casting,
-                    backdrop = null,
-                )
+                    // One key for the moving picture, kept: a song's film, or a music video itself.
+                    run {
+                        // A music video needs nothing else, nor does a cover from the community's index; Apple's
+                        // films need the art from Apple's pages, and are said to when it's off.
+                        GlassCircle(
+                            Glyph.Video,
+                            if (songVideo) "Video on" else "Video off",
+                            {
+                                haptics.tick()
+                                container.settings.setSongVideo(!songVideo)
+                                if (!songVideo && !track.isVideo && !artAllowed) actions.keep.note("Apple Music's films need Artist and album art in Settings")
+                            },
+                            Modifier.at(stage.film).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                            size = topKeySize,
+                            iconSize = topIconSize,
+                            lit = songVideo,
+                            backdrop = null,
+                        )
+                    }
+                    // Cast: beside the video's key, lit while a TV plays (where Google Cast is on this phone at all).
+                    if (cast.supported) GlassCircle(
+                        Glyph.Cast,
+                        cast.connectedName?.let { "Playing on $it" } ?: "Play on a TV",
+                        {
+                            haptics.tick()
+                            castSheet.show()
+                        },
+                        Modifier.at(stage.cast).graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                        size = topKeySize,
+                        iconSize = topIconSize,
+                        lit = cast.casting,
+                        backdrop = null,
+                    )
+                   }
+               } else {
+                   Box(Modifier.at(lStage.topBar).bloom(window, player)) {
+                       HalftoneDissolve(
+                           hidden = fullscreenButtonsHidden,
+                           modifier = Modifier.fillMaxSize().graphicsLayer { if (window == null) alpha = ((player.value - 0.86f) / 0.14f).coerceIn(0f, 1f) },
+                       ) {
+                           Grabber(player, Modifier.align(Alignment.TopCenter), touchHeight = 16.dp)
+                           GlassCircle(
+                               Glyph.Down,
+                               "Close",
+                               onClose,
+                               Modifier.align(Alignment.BottomStart),
+                               size = topKeySize,
+                               iconSize = topIconSize,
+                               backdrop = null,
+                           )
+                           Row(
+                               Modifier.align(Alignment.BottomEnd),
+                               horizontalArrangement = Arrangement.spacedBy(if (lStage.compact) 8.dp else 10.dp),
+                               verticalAlignment = Alignment.CenterVertically,
+                           ) {
+                               if (cast.supported) GlassCircle(
+                                   Glyph.Cast,
+                                   cast.connectedName?.let { "Playing on $it" } ?: "Play on a TV",
+                                   { haptics.tick(); castSheet.show() },
+                                   size = topKeySize,
+                                   iconSize = topIconSize,
+                                   lit = cast.casting,
+                                   backdrop = null,
+                               )
+                               GlassCircle(
+                                   Glyph.Video,
+                                   if (songVideo) "Video on" else "Video off",
+                                   {
+                                       haptics.tick()
+                                       container.settings.setSongVideo(!songVideo)
+                                       if (!songVideo && !track.isVideo && !artAllowed) actions.keep.note("Apple Music's films need Artist and album art in Settings")
+                                   },
+                                   size = topKeySize,
+                                   iconSize = topIconSize,
+                                   lit = songVideo,
+                                   backdrop = null,
+                               )
+                               GlassCircle(
+                                   Glyph.Fullscreen,
+                                   if (fullscreenButtonsHidden) "Show buttons" else "Hide buttons",
+                                   {
+                                       haptics.light()
+                                       fullscreenButtonsHidden = true
+                                   },
+                                   size = topKeySize,
+                                   iconSize = topIconSize,
+                                   lit = fullscreenButtonsHidden,
+                                   backdrop = null,
+                               )
+                           }
+                       }
+                   }
                }
                val hasLyrics = !playingVideo && lyrics is Load.Ready && lyrics.value != null
                if (lStage == null) {
@@ -604,36 +676,42 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                } else {
                    // Landscape left action row + right crossfading column (BitChord two-column arrangement).
                    Box(Modifier.fillMaxSize().bloom(window, player)) {
-                       LandscapeActionRow(
-                           pane = landscapePane,
-                           state = state,
-                           liked = liked,
-                           hasLyrics = hasLyrics,
-                           compact = lStage.compact,
-                           onToggleShuffle = { actions.playback.setShuffle(!state.shuffle) },
-                           onLike = { scope.launch { container.library.setLiked(track, !liked) } },
-                           onToggleLyrics = {
-                               haptics.light()
-                               if (playingVideo) {
-                                   actions.keep.note("Videos play without lyrics")
-                               } else {
-                                   landscapePane = if (landscapePane == LandscapePane.Lyrics) LandscapePane.Main else LandscapePane.Lyrics
-                               }
-                           },
-                           onToggleQueue = {
-                               haptics.light()
-                               landscapePane = if (landscapePane == LandscapePane.Queue) LandscapePane.Main else LandscapePane.Queue
-                           },
-                           onCycleRepeat = { actions.playback.cycleRepeat() },
-                           onMore = { haptics.light(); actions.openMenu(track) },
+                       HalftoneDissolve(
+                           hidden = fullscreenButtonsHidden,
                            modifier = Modifier.at(lStage.actions),
-                       )
+                       ) {
+                           LandscapeActionRow(
+                               pane = landscapePane,
+                               state = state,
+                               liked = liked,
+                               hasLyrics = hasLyrics,
+                               compact = lStage.compact,
+                               onToggleShuffle = { actions.playback.setShuffle(!state.shuffle) },
+                               onLike = { scope.launch { container.library.setLiked(track, !liked) } },
+                               onToggleLyrics = {
+                                   haptics.light()
+                                   if (playingVideo) {
+                                       actions.keep.note("Videos play without lyrics")
+                                   } else {
+                                       landscapePane = if (landscapePane == LandscapePane.Lyrics) LandscapePane.Main else LandscapePane.Lyrics
+                                   }
+                               },
+                               onToggleQueue = {
+                                   haptics.light()
+                                   landscapePane = if (landscapePane == LandscapePane.Queue) LandscapePane.Main else LandscapePane.Queue
+                               },
+                               onCycleRepeat = { actions.playback.cycleRepeat() },
+                               onMore = { haptics.light(); actions.openMenu(track) },
+                               modifier = Modifier.fillMaxSize(),
+                           )
+                       }
                        LandscapeRightColumn(
                            pane = landscapePane,
                            compact = lStage.compact,
                            mainPane = {
                                LandscapeMainPane(
                                    compact = lStage.compact,
+                                   buttonsHidden = fullscreenButtonsHidden,
                                    state = state,
                                    position = dialPosition,
                                    running = shown && landscapePane == LandscapePane.Main,
@@ -648,8 +726,14 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                                            track = track,
                                            state = state,
                                            moving = shown && landscapePane == LandscapePane.Main,
-                                           onArtist = { track.artists.firstOrNull { it.id != null }?.id?.let { actions.go(Route.Artist(it)) } },
-                                           onAlbum = { track.album?.id?.let { actions.go(Route.Album(it)) } },
+                                           onArtist = {
+                                               if (fullscreenButtonsHidden) fullscreenButtonsHidden = false
+                                               else track.artists.firstOrNull { it.id != null }?.id?.let { actions.go(Route.Artist(it)) }
+                                           },
+                                           onAlbum = {
+                                               if (fullscreenButtonsHidden) fullscreenButtonsHidden = false
+                                               else track.album?.id?.let { actions.go(Route.Album(it)) }
+                                           },
                                            modifier = Modifier.fillMaxWidth(),
                                            centered = false,
                                        )
@@ -657,10 +741,10 @@ fun NowPlaying(player: DragState, onClose: () -> Unit, menu: (@Composable () -> 
                                )
                            },
                            lyricsPane = {
-                               LyricsStage(track, lyricsPane, lyricsFollowing, embedded = true)
+                               LyricsStage(track, lyricsPane, lyricsFollowing, embedded = true, hideControls = fullscreenButtonsHidden)
                            },
                            queuePane = {
-                               QueueSheet(state, embedded = true)
+                               QueueSheet(state, embedded = true, hideActions = fullscreenButtonsHidden)
                            },
                            modifier = Modifier.at(lStage.rightPane),
                        )
@@ -1294,7 +1378,7 @@ private class QueueEntry(val track: Track, val index: Int, val key: String)
  * slide aside to show where it will be. Held near the list's top or foot, the list scrolls on under it.
  */
 @Composable
-private fun QueueSheet(state: PlaybackState, embedded: Boolean = false) {
+private fun QueueSheet(state: PlaybackState, embedded: Boolean = false, hideActions: Boolean = false) {
     val actions = LocalActions.current
     val haptics = LocalHaptics.current
     val container = LocalContainer.current
@@ -1329,7 +1413,11 @@ private fun QueueSheet(state: PlaybackState, embedded: Boolean = false) {
                 Spacer(Modifier.height(if (embedded) 2.dp else 6.dp))
                 Strapline(songCount(state.upcoming.size))
             }
-            if (state.upcoming.isNotEmpty()) GlassPill("Clear", icon = Glyph.Trash, onClick = { actions.playback.clearUpcoming() }, small = true)
+            if (state.upcoming.isNotEmpty()) {
+                HalftoneDissolve(hidden = embedded && hideActions) {
+                    GlassPill("Clear", icon = Glyph.Trash, onClick = { actions.playback.clearUpcoming() }, small = true)
+                }
+            }
         }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = listPad), state = list) {
