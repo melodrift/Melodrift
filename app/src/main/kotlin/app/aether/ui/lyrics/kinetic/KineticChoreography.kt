@@ -65,6 +65,17 @@ data class KineticWord(
     val symbolAfter: Boolean = true,
 )
 
+/** Continuous word stream for one [LyricsLine], driving the vertical escalator stage. */
+data class KineticLineStream(
+    val lineIndex: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val opposite: Boolean,
+    val backgroundLine: String?,
+    val gloss: String?,
+    val words: List<KineticWord>,
+)
+
 /** One poster-style visual phrase (typically 1–4 words) shown centered during [startMs]..[endMs]. */
 data class KineticBeat(
     val lineIndex: Int,
@@ -210,6 +221,66 @@ object KineticChoreographer {
             return -1
         }
         return ans
+    }
+
+    /** Groups adjacent [beats] sharing a [KineticBeat.lineIndex] into one continuous word stream per line. */
+    fun buildLineStreams(beats: List<KineticBeat>): List<KineticLineStream> {
+        if (beats.isEmpty()) return emptyList()
+        val streams = ArrayList<KineticLineStream>()
+        var idx = 0
+        while (idx < beats.size) {
+            val lineIndex = beats[idx].lineIndex
+            val startMs = beats[idx].startMs
+            var endMs = beats[idx].endMs
+            val opposite = beats[idx].opposite
+            var backgroundLine: String? = beats[idx].backgroundLine
+            var gloss: String? = beats[idx].gloss
+            val words = ArrayList<KineticWord>(beats[idx].words)
+            var next = idx + 1
+            while (next < beats.size && beats[next].lineIndex == lineIndex) {
+                val b = beats[next]
+                endMs = maxOf(endMs, b.endMs)
+                if (!b.backgroundLine.isNullOrBlank()) backgroundLine = b.backgroundLine
+                if (!b.gloss.isNullOrBlank()) gloss = b.gloss
+                words.addAll(b.words)
+                next++
+            }
+            if (words.isNotEmpty()) {
+                streams += KineticLineStream(
+                    lineIndex = lineIndex,
+                    startMs = startMs,
+                    endMs = endMs,
+                    opposite = opposite,
+                    backgroundLine = backgroundLine,
+                    gloss = gloss,
+                    words = words,
+                )
+            }
+            idx = next
+        }
+        return streams
+    }
+
+    /** Resolves the active [KineticLineStream] at [positionMs], clearing long instrumental rests cleanly. */
+    fun lineStreamAt(
+        streams: List<KineticLineStream>,
+        beats: List<KineticBeat>,
+        positionMs: Long,
+    ): KineticLineStream? {
+        val activeBeatIdx = beatAt(beats, positionMs)
+        if (activeBeatIdx < 0) return null
+        val targetLine = beats[activeBeatIdx].lineIndex
+        return streams.firstOrNull { it.lineIndex == targetLine }
+    }
+
+    /** Returns the latest word index in [words] whose [KineticWord.startMs] is at or before [positionMs]. */
+    fun activeWordIndexAt(words: List<KineticWord>, positionMs: Long): Int {
+        if (words.isEmpty()) return 0
+        var active = 0
+        for (i in words.indices) {
+            if (words[i].startMs <= positionMs) active = i else break
+        }
+        return active
     }
 
     private fun timedUnitsFor(line: LyricsLine, nextStartMs: Long?): List<WordTiming.Unit> {

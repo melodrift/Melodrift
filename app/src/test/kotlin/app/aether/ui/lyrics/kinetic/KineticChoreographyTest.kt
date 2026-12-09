@@ -6,6 +6,7 @@ import app.aether.core.designsystem.art.AmbientColors
 import app.aether.core.lyrics.LyricsLine
 import app.aether.core.lyrics.LyricsWord
 import org.junit.Test
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -164,5 +165,62 @@ class KineticChoreographyTest {
             assertTrue(textEdge < corner)
             assertTrue(abs(1f - corner) < 0.0001f)
         }
+    }
+
+    @Test
+    fun `line streams merge same-line beats cleanly and track active word progression`() {
+        val lines = listOf(
+            LyricsLine(startMs = 1_000L, endMs = 4_200L, text = "Petal off the rose like I love her not"),
+            LyricsLine(startMs = 12_000L, endMs = 14_000L, text = "Two hundred"),
+        )
+        val beats = KineticChoreographer.buildBeats(lines, listOf("petal gloss", null))
+        val streams = KineticChoreographer.buildLineStreams(beats)
+        assertEquals(2, streams.size)
+        assertEquals(0, streams[0].lineIndex)
+        assertEquals("petal gloss", streams[0].gloss)
+        assertEquals(
+            listOf("Petal", "off", "the", "rose", "like", "I", "love", "her", "not"),
+            streams[0].words.map { it.text },
+        )
+
+        val firstWordIdx = KineticChoreographer.activeWordIndexAt(streams[0].words, streams[0].words.first().startMs)
+        val midWordIdx = KineticChoreographer.activeWordIndexAt(streams[0].words, streams[0].words[4].startMs)
+        assertEquals(0, firstWordIdx)
+        assertEquals(4, midWordIdx)
+
+        // Clears during >4.5s instrumental rest just like beatAt.
+        assertNull(KineticChoreographer.lineStreamAt(streams, beats, 9_500L))
+        assertEquals(1, KineticChoreographer.lineStreamAt(streams, beats, 12_200L)?.lineIndex)
+    }
+
+    @Test
+    fun `perimeter sweep glow wraps seamlessly around 2pi and moves over time`() {
+        val twoPi = (2.0 * PI).toFloat()
+        val a0 = perimeterSweepIntensity(0f, motionSec = 1.4f, beatPulse = 0.5f)
+        val a2Pi = perimeterSweepIntensity(twoPi, motionSec = 1.4f, beatPulse = 0.5f)
+        assertTrue(abs(a0 - a2Pi) < 0.0001f)
+
+        // Sampling at t=0 vs t=2s shifts where peak brightness falls along the perimeter.
+        val samplesT0 = (0 until 16).map { i -> perimeterSweepIntensity(twoPi * i / 16f, motionSec = 0f, beatPulse = 0f) }
+        val samplesT2 = (0 until 16).map { i -> perimeterSweepIntensity(twoPi * i / 16f, motionSec = 2.0f, beatPulse = 0f) }
+        val maxT0 = samplesT0.maxOrNull() ?: 0f
+        val minT0 = samplesT0.minOrNull() ?: 1f
+        assertTrue(maxT0 > 0.7f && minT0 < 0.25f)
+        assertTrue(samplesT0.indices.maxByOrNull { samplesT0[it] } != samplesT2.indices.maxByOrNull { samplesT2[it] })
+
+        val corner = perimeterBoundaryPoint(400f, 800f, (PI / 4.0).toFloat())
+        assertTrue(abs(corner.x - 400f) < 0.1f && abs(corner.y - 800f) < 0.1f)
+    }
+
+    @Test
+    fun `escalator word scale peaks at center hero and tapers cleanly above and below`() {
+        val hero = escalatorWordScale(0f, beatPulse = 0f)
+        val eyebrow = escalatorWordScale(-1f, beatPulse = 0f)
+        val sub = escalatorWordScale(1f, beatPulse = 0f)
+        val exitTop = escalatorWordScale(-2f, beatPulse = 0f)
+        assertEquals(1f, hero)
+        assertTrue(sub in 0.45f..0.55f)
+        assertTrue(eyebrow in 0.42f..0.50f)
+        assertTrue(exitTop < eyebrow)
     }
 }
