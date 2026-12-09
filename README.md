@@ -7,8 +7,8 @@ Built around the sound — Liquid Glass UI, native C++ DSP Automix, halftone Can
 
 <p align="center">
   <a href="https://melodrift.github.io/"><img alt="Melodrift Official Website" src="https://img.shields.io/badge/Official%20Website-Melodrift-ffffff?style=for-the-badge&labelColor=000000" /></a>
-  <a href="https://github.com/munnighosh965-droid/AURA/releases/latest/download/Melodrift.apk"><img alt="Download Melodrift APK" src="https://img.shields.io/badge/Download-APK-ffffff?style=for-the-badge&labelColor=000000" /></a>
-  <a href="https://github.com/munnighosh965-droid/AURA/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/munnighosh965-droid/AURA?style=for-the-badge&labelColor=000000&color=ffffff" /></a>
+  <a href="https://github.com/melodrift/Melodrift/releases/latest/download/Melodrift.apk"><img alt="Download Melodrift APK" src="https://img.shields.io/badge/Download-APK-ffffff?style=for-the-badge&labelColor=000000" /></a>
+  <a href="https://github.com/melodrift/Melodrift/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/melodrift/Melodrift?style=for-the-badge&labelColor=000000&color=ffffff" /></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-ffffff?style=for-the-badge&labelColor=000000" /></a>
   <img alt="Android 10 or later" src="https://img.shields.io/badge/Android-10%2B-ffffff?style=for-the-badge&labelColor=000000" />
 </p>
@@ -25,7 +25,7 @@ Built around the sound — Liquid Glass UI, native C++ DSP Automix, halftone Can
 
 Melodrift is crafted like a fine instrument: true `#000000` AMOLED black across surfaces and glass backdrops, Liquid Glass refraction, spring-physics navigation, three editorial typefaces, seamless beat-aligned **Automix**, and colour drawn strictly from the music you play.
 
-<p align="center"><a href="https://melodrift.github.io/">Melodrift Official Website</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/munnighosh965-droid/AURA/releases/latest/download/Melodrift.apk">Download APK</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/munnighosh965-droid/AURA/releases/latest">Releases</a></p>
+<p align="center"><a href="https://melodrift.github.io/">Melodrift Official Website</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/melodrift/Melodrift/releases/latest/download/Melodrift.apk">Download APK</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/melodrift/Melodrift/releases/latest">Releases</a></p>
 
 ## Why Melodrift?
 
@@ -41,7 +41,7 @@ Guides on the official site:
 
 ## Download
 
-1. Download **[Melodrift.apk](https://github.com/munnighosh965-droid/AURA/releases/latest/download/Melodrift.apk)** from the [latest release](https://github.com/munnighosh965-droid/AURA/releases/latest).
+1. Download **[Melodrift.apk](https://github.com/melodrift/Melodrift/releases/latest/download/Melodrift.apk)** from the [latest release](https://github.com/melodrift/Melodrift/releases/latest).
 2. Open it on your Android phone. Android asks once to allow installs from your browser or file manager.
 3. Open **Melodrift** and press play.
 

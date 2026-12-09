@@ -309,7 +309,7 @@ class UpdateCenter internal constructor(
     }
 
     companion object {
-        const val REPOSITORY = "munnighosh965-droid/AURA"
+        const val REPOSITORY = "melodrift/Melodrift"
         const val LATEST_URL = "https://api.github.com/repos/$REPOSITORY/releases/latest"
         const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases/latest"
 

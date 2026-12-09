@@ -79,13 +79,13 @@ class UpdateCheckTest {
     fun releasesPreferMelodriftApkAndExtractMelodriftSummary() {
         val json = """{
             "tag_name": "v3.15.0",
-            "html_url": "https://github.com/munnighosh965-droid/AURA/releases/tag/v3.15.0",
+            "html_url": "https://github.com/melodrift/Melodrift/releases/tag/v3.15.0",
             "body": "**Melodrift 3.15.0** rebrands cleanly and keeps all user data.\n\n### Highlights\n- Renamed UI to Melodrift",
             "draft": false,
             "prerelease": false,
             "assets": [
-                {"name": "AURA.apk", "browser_download_url": "https://github.com/munnighosh965-droid/AURA/releases/download/v3.15.0/AURA.apk", "size": 100},
-                {"name": "Melodrift.apk", "browser_download_url": "https://github.com/munnighosh965-droid/AURA/releases/download/v3.15.0/Melodrift.apk", "size": 200}
+                {"name": "AURA.apk", "browser_download_url": "https://github.com/melodrift/Melodrift/releases/download/v3.15.0/AURA.apk", "size": 100},
+                {"name": "Melodrift.apk", "browser_download_url": "https://github.com/melodrift/Melodrift/releases/download/v3.15.0/Melodrift.apk", "size": 200}
             ]
         }"""
         val parsed = Releases.parse(json)!!
