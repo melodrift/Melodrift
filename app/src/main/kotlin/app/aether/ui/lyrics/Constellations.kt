@@ -400,7 +400,7 @@ fun LyricsStage(
                         else words.lines.mapIndexed { i, l -> shownGlosses.getOrNull(i)?.let { g -> l.copy(text = g, words = emptyList(), background = null) } ?: l }
                     }
                     val script = remember(lines, track.durationMs) { LineScript.synced(lines, track.durationMs) }
-                    ContinuousLine(positionNow, script, track.id.toString(), playback.isPlaying, "Lyrics of ${track.title}, written as one line")
+                    ContinuousLine(positionNow, script, track.id.toString(), playback.isPlaying, "Lyrics of ${track.title}, written as one line", transparent = embedded)
                 }
                 asVerse -> {
                     val verseTop by animateDpAsState(if (!effectiveHide) 34.dp else 4.dp, label = "verseTop")
@@ -447,7 +447,7 @@ fun LyricsStage(
             Words.Instrumental -> if (asLine) {
                 // A song without words is drawn too: one composition across it.
                 val script = remember(track.durationMs) { LineScript.instrumental(track.durationMs) }
-                ContinuousLine(positionNow, script, track.id.toString(), playback.isPlaying, "Instrumental. This song has no words.")
+                ContinuousLine(positionNow, script, track.id.toString(), playback.isPlaying, "Instrumental. This song has no words.", transparent = embedded)
             } else {
                 Quiet("Instrumental", "No words: just listen.", Modifier.align(Alignment.Center))
             }

@@ -1,6 +1,8 @@
 // Ported from PODIUM (feature/nowplaying/line, GPL-3.0). Its comments still cite PODIUM's design notes (D-81, LYRICS_ARCHITECTURE.md).
 package app.aether.ui.lyrics.line
 
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
@@ -17,9 +19,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -49,6 +56,7 @@ internal fun ContinuousLine(
     advancing: Boolean,
     description: String,
     modifier: Modifier = Modifier,
+    transparent: Boolean = false,
 ) {
     val reduced = LocalReduceMotion.current
     val density = LocalDensity.current.density
@@ -72,6 +80,15 @@ internal fun ContinuousLine(
         }
         val current = composition ?: return@BoxWithConstraints
         val painter = remember(density) { LinePainter(density) }
+        val lumaLayerPaint = remember(transparent) {
+            if (transparent) {
+                Paint().apply {
+                    colorFilter = ColorMatrixColorFilter(ColorMatrix(lineLumaToWhiteAlphaMatrix()))
+                }
+            } else {
+                null
+            }
+        }
         val frame = remember(current) { LineFrame() }
         val playhead = remember(current) { LinePlayhead() }
         val clock = remember(current) { LyricClock() }
@@ -103,8 +120,28 @@ internal fun ContinuousLine(
         Canvas(Modifier.fillMaxSize()) {
             @Suppress("UNUSED_EXPRESSION")
             tick // read in the draw phase: a new frame redraws without recomposing
-            drawRect(LineInk.Paper)
-            drawIntoCanvas { painter.draw(it.nativeCanvas, size.width, size.height, current, frame, reduced) }
+            if (transparent && size.width > 0f && size.height > 0f && lumaLayerPaint != null) {
+                drawIntoCanvas { canvas ->
+                    val nc = canvas.nativeCanvas
+                    val save = nc.saveLayer(0f, 0f, size.width, size.height, lumaLayerPaint)
+                    drawRect(LineInk.Paper)
+                    painter.draw(nc, size.width, size.height, current, frame, reduced)
+                    val fadePx = 28.dp.toPx().coerceAtMost(size.height * 0.16f)
+                    drawRect(
+                        Brush.verticalGradient(0f to LineInk.Paper, 1f to Color.Transparent, startY = 0f, endY = fadePx),
+                        size = Size(size.width, fadePx),
+                    )
+                    drawRect(
+                        Brush.verticalGradient(0f to Color.Transparent, 1f to LineInk.Paper, startY = size.height - fadePx, endY = size.height),
+                        topLeft = Offset(0f, size.height - fadePx),
+                        size = Size(size.width, fadePx),
+                    )
+                    nc.restoreToCount(save)
+                }
+            } else {
+                drawRect(LineInk.Paper)
+                drawIntoCanvas { painter.draw(it.nativeCanvas, size.width, size.height, current, frame, reduced) }
+            }
         }
     }
 }
@@ -205,5 +242,17 @@ internal class OutlineGlyphs {
         const val SLANT = 0.16f
     }
 }
+
+/**
+ * Color matrix turning opaque monochrome ink over `#000000` paper (`[R, R, R, 255]`) into pure
+ * white ink with alpha proportional to luminance (`[255, 255, 255, R]`) so embedded landscape
+ * Continuous Line lyrics blend seamlessly over ambient backgrounds without joint beading.
+ */
+internal fun lineLumaToWhiteAlphaMatrix(): FloatArray = floatArrayOf(
+    0f, 0f, 0f, 0f, 255f,
+    0f, 0f, 0f, 0f, 255f,
+    0f, 0f, 0f, 0f, 255f,
+    1f, 0f, 0f, 0f, 0f,
+)
 
 private const val PAUSED_POLL_MS = 250L
