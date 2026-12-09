@@ -87,9 +87,47 @@ class CrossfadeTest {
         // A sine at half scale has an RMS of 0.5/√2.
         assertTrue(abs(meter.levelAt(5_050) - 0.3536f) < 0.01f)
         assertEquals(-1f, meter.levelAt(4_000))
+
+        // Spectrum splits low/high energy accurately without modifying samples.
+        val spec = FloatArray(3)
+        assertTrue(meter.spectrumAt(5_050, spec))
+        assertTrue(abs(spec[0] - 0.3536f) < 0.01f)
+        // Brief slack just past last recorded block returns latest energy instead of dropping out.
+        assertTrue(meter.spectrumAt(5_120, spec))
+
         listening.close()
         // A seek starts the record afresh.
         meter.onStreamStart(60_000_000)
         assertEquals(-1f, meter.levelAt(5_050))
+        assertTrue(!meter.spectrumAt(5_050, spec))
+    }
+
+    @Test
+    fun `audio meter distinguishes sub-bass waves from high-frequency content`() {
+        val meter = AudioMeter()
+        meter.configure(48_000, 1)
+        meter.onStreamStart(0L)
+        val listening = meter.listen()
+        val frames = 4_800
+        val bassBlock = app.aether.player.automix.AudioBlock(1, frames).apply {
+            reset(frames)
+            for (i in 0 until frames) samples[i] = (sin(2 * PI * 60 * i / 48_000) * 0.6).toFloat()
+        }
+        meter.process(bassBlock)
+        val bassSpec = FloatArray(3)
+        assertTrue(meter.spectrumAt(80L, bassSpec))
+
+        val highBlock = app.aether.player.automix.AudioBlock(1, frames).apply {
+            reset(frames)
+            for (i in 0 until frames) samples[i] = (sin(2 * PI * 6_000 * i / 48_000) * 0.6).toFloat()
+        }
+        meter.onStreamStart(1_000_000L)
+        meter.process(highBlock)
+        val highSpec = FloatArray(3)
+        assertTrue(meter.spectrumAt(1_080L, highSpec))
+
+        assertTrue(bassSpec[1] > highSpec[1] * 3f, "60 Hz bass energy should dominate 6 kHz bass bin")
+        assertTrue(highSpec[2] > bassSpec[2] * 3f, "6 kHz high energy should dominate 60 Hz high bin")
+        listening.close()
     }
 }

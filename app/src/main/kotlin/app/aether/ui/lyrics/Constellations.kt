@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -155,6 +156,14 @@ private fun KineticTimedStage(
     val container = LocalContainer.current
     val kineticVisual by container.settings.kineticVisual.collectAsStateWithLifecycle()
     val kineticFisheye by container.settings.kineticFisheye.collectAsStateWithLifecycle()
+    val playbackState by container.playback.state.collectAsStateWithLifecycle()
+    DisposableEffect(container.playback, playbackState.status != app.aether.core.model.PlaybackStatus.IDLE) {
+        val meterHandle = container.playback.listenAudioSpectrum()
+        onDispose { meterHandle.close() }
+    }
+    val audioSpectrumReader = remember(container) {
+        { ms: Long, out: FloatArray -> container.playback.audioSpectrumAt(ms, out) }
+    }
     val kineticLines = remember(lines, shownGlosses, latinFirst) {
         if (shownGlosses.isEmpty() || !latinFirst) lines
         else lines.mapIndexed { i, l -> shownGlosses.getOrNull(i)?.let { g -> l.copy(text = g, words = emptyList()) } ?: l }
@@ -171,6 +180,7 @@ private fun KineticTimedStage(
         embedded = embedded,
         hideControls = hideControls,
         onSeek = onSeek,
+        audioSpectrumAt = audioSpectrumReader,
         modifier = Modifier.fillMaxSize(),
     )
 }

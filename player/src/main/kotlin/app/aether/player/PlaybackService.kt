@@ -240,9 +240,46 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var analyzer: TrackAnalyzer
     private lateinit var automixAudio: AutomixAudio
 
+    /** How far ahead of visuals UI audio-reactive lighting has listeners registered. */
+    private val uiMeterLock = Any()
+    private var uiMeterCount = 0
+    private var uiActiveListen: AutoCloseable? = null
+    private var uiSpareListen: AutoCloseable? = null
+
+    private fun acquireUiMeter(): AutoCloseable {
+        synchronized(uiMeterLock) {
+            if (uiMeterCount++ == 0) {
+                uiActiveListen = active.meter.listen()
+                uiSpareListen = spare?.meter?.listen()
+            }
+        }
+        var closed = false
+        return AutoCloseable {
+            synchronized(uiMeterLock) {
+                if (!closed) {
+                    closed = true
+                    if (--uiMeterCount <= 0) {
+                        uiMeterCount = 0
+                        uiActiveListen?.close()
+                        uiActiveListen = null
+                        uiSpareListen?.close()
+                        uiSpareListen = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readLiveSpectrum(positionMs: Long, out: FloatArray): Boolean {
+        if (active.meter.spectrumAt(positionMs, out)) return true
+        return crossfader.busy && helperMeter.spectrumAt(positionMs, out)
+    }
+
     override fun onCreate() {
         super.onCreate()
         env = application as PlaybackEnvironment
+        LiveAudioMeter.listenFn = ::acquireUiMeter
+        LiveAudioMeter.readAtFn = ::readLiveSpectrum
         output = OutputRoute(this).also { it.start() }
         // Lossless songs to a USB DAC untouched, while the listener has asked for it (BitChord's).
         BitPerfectOutput.enabled = { env.bitPerfect.value }
@@ -425,6 +462,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        synchronized(uiMeterLock) {
+            uiMeterCount = 0
+            uiActiveListen?.close()
+            uiActiveListen = null
+            uiSpareListen?.close()
+            uiSpareListen = null
+        }
+        LiveAudioMeter.listenFn = null
+        LiveAudioMeter.readAtFn = null
         output.stop()
         saveNow()
         widgetShown?.let { if (it.playing) { WidgetState.save(this, it.copy(playing = false)); env.widgetsChanged() } }
@@ -470,7 +516,14 @@ class PlaybackService : MediaLibraryService() {
         return Peer(built, equaliser, meter, filter, replayGain, volumeLevel)
     }
 
-    private fun standby(): Peer = spare ?: buildPeer(ownsSession = false).also { spare = it }
+    private fun standby(): Peer = spare ?: buildPeer(ownsSession = false).also { built ->
+        spare = built
+        synchronized(uiMeterLock) {
+            if (uiMeterCount > 0 && uiSpareListen == null) {
+                uiSpareListen = built.meter.listen()
+            }
+        }
+    }
 
     /**
      * Automix (BitChord's): the analyser, the audio it reads, and the controller that plans and plays
@@ -591,6 +644,11 @@ class PlaybackService : MediaLibraryService() {
         // The roles move before anything is told, so what's read first describes the new arrangement.
         active = to
         spare = from
+        synchronized(uiMeterLock) {
+            val prevActive = uiActiveListen
+            uiActiveListen = uiSpareListen
+            uiSpareListen = prevActive
+        }
         incoming.addListener(watcher)
         crossfader.adopt(incoming)
         session?.player = SessionPlayer(incoming, cast)

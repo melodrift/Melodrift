@@ -75,6 +75,14 @@ class PlaybackConnection(private val context: Context, private val scope: Corout
     /** Where the music is this instant, for what's drawn frame by frame ([position] moves four times a second). */
     fun positionNow(): Long = controller?.currentPosition?.coerceAtLeast(0) ?: _position.value
 
+    /** Keeps real-time audio spectrum metering active while the returned handle is open. */
+    fun listenAudioSpectrum(): AutoCloseable =
+        LiveAudioMeter.listenFn?.invoke() ?: AutoCloseable { }
+
+    /** Reads `(rms, bass, high)` energy at [positionMs] into [out] (`size >= 3`) without allocations. */
+    fun audioSpectrumAt(positionMs: Long, out: FloatArray): Boolean =
+        LiveAudioMeter.readAtFn?.invoke(positionMs, out) == true
+
     private var controller: MediaController? = null
     private val pending = ArrayList<(MediaController) -> Unit>()
     private var queue: List<Track> = emptyList()

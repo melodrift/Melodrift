@@ -198,6 +198,7 @@ fun KineticLyrics(
     hideControls: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    audioSpectrumAt: ((Long, FloatArray) -> Boolean)? = null,
 ) {
     val reduce = LocalReduceMotion.current
     val palette = rememberAnimatedKineticPalette(rememberKineticPalette(artwork))
@@ -206,18 +207,31 @@ fun KineticLyrics(
     val streams = remember(beats) { KineticChoreographer.buildLineStreams(beats) }
 
     val clock = remember(beats) { LyricClock() }
+    val audioEnvelope = remember { KineticAudioEnvelope() }
+    val spectrumBuf = remember { FloatArray(3) }
+
     var timeMs by remember(beats) { mutableLongStateOf(positionNow()) }
+    var activeLineIdx by remember(beats) {
+        mutableIntStateOf(KineticChoreographer.lineStreamAt(streams, beats, timeMs)?.lineIndex ?: -1)
+    }
+    var inIntro by remember(beats) {
+        mutableIntStateOf(if (beats.isNotEmpty() && timeMs < beats.first().startMs) 1 else 0)
+    }
     var discAngle by remember { mutableFloatStateOf(0f) }
     var motionSec by remember { mutableFloatStateOf(0f) }
     var beatPulse by remember { mutableFloatStateOf(0f) }
+    var musicEnergy by remember { mutableFloatStateOf(0f) }
+    var musicKick by remember { mutableFloatStateOf(0f) }
+    var musicSparkle by remember { mutableFloatStateOf(0f) }
     var lastBeatIdx by remember(beats) { mutableIntStateOf(-1) }
 
     val isPlaying by rememberUpdatedState(playing)
     val isReduced by rememberUpdatedState(reduce)
     val posFn by rememberUpdatedState(positionNow)
     val isVisual by rememberUpdatedState(visualBackdrop)
+    val spectrumFn by rememberUpdatedState(audioSpectrumAt)
 
-    LaunchedEffect(beats) {
+    LaunchedEffect(beats, streams) {
         var prevNanos = 0L
         while (isActive) {
             val nanos = withFrameNanos { it }
@@ -226,6 +240,11 @@ fun KineticLyrics(
 
             val t = clock.update(nanos, posFn(), isPlaying).toLong()
             timeMs = t
+            val curLine = KineticChoreographer.lineStreamAt(streams, beats, t)?.lineIndex ?: -1
+            if (curLine != activeLineIdx) activeLineIdx = curLine
+            val introFlag = if (beats.isNotEmpty() && t < beats.first().startMs) 1 else 0
+            if (introFlag != inIntro) inIntro = introFlag
+
             val idx = KineticChoreographer.beatAt(beats, t)
             if (idx != lastBeatIdx) {
                 lastBeatIdx = idx
@@ -236,24 +255,48 @@ fun KineticLyrics(
                 beatPulse = 0f
             }
 
-            if (isPlaying && !isReduced) {
-                motionSec = (motionSec + dt) % 3600f
-                if (isVisual) discAngle = (discAngle + dt * DISC_DEG_PER_SEC) % 360f
+            val hasAudio = isPlaying && !isReduced && spectrumFn?.invoke(t, spectrumBuf) == true
+            if (hasAudio) {
+                audioEnvelope.update(spectrumBuf[0], spectrumBuf[1], spectrumBuf[2], dt)
+                musicEnergy = audioEnvelope.energy
+                musicKick = maxOf(audioEnvelope.kick, beatPulse * 0.25f)
+                musicSparkle = audioEnvelope.sparkle
+            } else {
+                audioEnvelope.decay(dt)
+                musicEnergy = if (isPlaying && !isReduced) maxOf(audioEnvelope.energy, beatPulse * 0.28f) else audioEnvelope.energy
+                musicKick = if (isPlaying && !isReduced) maxOf(audioEnvelope.kick, beatPulse * 0.72f) else audioEnvelope.kick
+                musicSparkle = audioEnvelope.sparkle
             }
-            if (!isPlaying && beatPulse == 0f) {
+
+            if (isPlaying && !isReduced) {
+                val orbitTempo = 0.65f + 0.75f * musicEnergy + 0.90f * musicKick
+                motionSec = (motionSec + dt * orbitTempo) % 3600f
+                if (isVisual) {
+                    val discTempo = DISC_DEG_PER_SEC * (0.92f + 0.32f * musicEnergy + 0.28f * musicKick)
+                    discAngle = (discAngle + dt * discTempo) % 360f
+                }
+            }
+            val settled = !isPlaying && beatPulse == 0f && audioEnvelope.energy == 0f && audioEnvelope.kick == 0f
+            if (settled) {
                 delay(PAUSED_POLL_MS)
                 prevNanos = 0L
             }
         }
     }
 
-    val activeStream = remember(streams, beats, timeMs) {
-        KineticChoreographer.lineStreamAt(streams, beats, timeMs)
+    val activeStream = remember(streams, activeLineIdx) {
+        if (activeLineIdx >= 0) streams.firstOrNull { it.lineIndex == activeLineIdx } else null
     }
 
     val timeReader = remember { { timeMs } }
     val motionReader = remember { { motionSec } }
-    val fisheyeStrength = if (fisheye && !reduce) (0.28f + 0.08f * beatPulse) else 0f
+    val discAngleReader = remember { { discAngle } }
+    val beatReader = remember { { beatPulse } }
+    val energyReader = remember { { musicEnergy } }
+    val kickReader = remember { { musicKick } }
+    val sparkleReader = remember { { musicSparkle } }
+    val lightDriveReader = remember { { maxOf(beatPulse, musicKick * 0.92f, musicEnergy * 0.55f) } }
+    val fisheyeStrength = if (fisheye && !reduce) 0.29f else 0f
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val isWideLandscape = maxWidth > maxHeight
@@ -261,9 +304,12 @@ fun KineticLyrics(
             palette = palette,
             coverBitmap = coverBitmap,
             visualBackdrop = visualBackdrop,
-            discAngle = discAngle,
-            motionSec = motionSec,
-            beatPulse = beatPulse,
+            discAngleNow = discAngleReader,
+            motionNow = motionReader,
+            beatNow = beatReader,
+            energyNow = energyReader,
+            kickNow = kickReader,
+            sparkleNow = sparkleReader,
             embedded = embedded,
             modifier = Modifier.fillMaxSize(),
         )
@@ -329,17 +375,22 @@ fun KineticLyrics(
                         heroSp = heroSp,
                         stageMaxWidthDp = stageMaxWidthDp,
                         palette = palette,
-                        beatPulse = beatPulse,
+                        lightDriveNow = lightDriveReader,
                         reduceMotion = reduce,
                         onSeek = if (hideControls) null else onSeek,
                     )
-                    beats.isNotEmpty() && timeMs < beats.first().startMs -> IntroBeatCue(
+                    beats.isNotEmpty() && inIntro == 1 -> IntroBeatCue(
                         nextStartMs = beats.first().startMs,
-                        timeMs = timeMs,
+                        timeNow = timeReader,
                         glowColor = palette.frameGlow,
                         heroSp = heroSp,
+                        lightDriveNow = lightDriveReader,
                     )
-                    beats.isNotEmpty() -> InstrumentalPulseDots(timeMs = timeMs, glowColor = palette.frameGlow)
+                    beats.isNotEmpty() -> InstrumentalPulseDots(
+                        timeNow = timeReader,
+                        glowColor = palette.frameGlow,
+                        lightDriveNow = lightDriveReader,
+                    )
                 }
             }
         }
@@ -351,9 +402,12 @@ private fun KineticBackdrop(
     palette: KineticPalette,
     coverBitmap: ImageBitmap?,
     visualBackdrop: Boolean,
-    discAngle: Float,
-    motionSec: Float,
-    beatPulse: Float,
+    discAngleNow: () -> Float,
+    motionNow: () -> Float,
+    beatNow: () -> Float,
+    energyNow: () -> Float,
+    kickNow: () -> Float,
+    sparkleNow: () -> Float,
     embedded: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -366,13 +420,18 @@ private fun KineticBackdrop(
     Canvas(modifier) {
         val w = size.width
         val h = size.height
+        val motionSec = motionNow()
+        val beatPulse = beatNow()
+        val musicEnergy = energyNow()
+        val musicKick = kickNow()
+        val musicSparkle = sparkleNow()
         val baseDark = Color(0xFF060504).copy(alpha = if (embedded) 0.92f else 1f)
         drawRect(baseDark)
 
         if (visualBackdrop && coverBitmap != null) {
             drawSpinningDiscBackdrop(
                 cover = coverBitmap,
-                discAngle = discAngle,
+                discAngle = discAngleNow(),
                 palette = palette,
                 w = w,
                 h = h,
@@ -382,17 +441,18 @@ private fun KineticBackdrop(
             val hotspot = perimeterBoundaryPoint(w, h, orbitAngle)
             val center = Offset(w * 0.5f, h * 0.5f)
             val auraCenter = Offset(
-                x = center.x + (hotspot.x - center.x) * 0.16f + sin(motionSec * 0.62f) * (w * 0.05f),
-                y = center.y + (hotspot.y - center.y) * 0.16f + cos(motionSec * 0.48f) * (h * 0.05f),
+                x = center.x + (hotspot.x - center.x) * (0.14f + 0.08f * musicKick) + sin(motionSec * 0.62f) * (w * 0.05f),
+                y = center.y + (hotspot.y - center.y) * (0.14f + 0.08f * musicKick) + cos(motionSec * 0.48f) * (h * 0.05f),
             )
-            val pulseScale = 0.88f + 0.16f * ((sin(motionSec * 1.5f) + 1f) * 0.5f)
+            val pulseScale = 0.84f + 0.14f * ((sin(motionSec * 1.5f) + 1f) * 0.5f) + 0.18f * musicKick + 0.10f * musicEnergy
+            val coreAlpha = (0.10f + 0.14f * musicEnergy + 0.16f * musicKick + 0.05f * beatPulse).coerceIn(0f, 0.44f)
             drawRect(
                 Brush.radialGradient(
-                    0f to palette.frameGlow.copy(alpha = 0.18f + 0.10f * beatPulse),
-                    0.52f to palette.deepAccent.copy(alpha = 0.09f + 0.04f * beatPulse),
+                    0f to palette.frameGlow.copy(alpha = coreAlpha),
+                    0.52f to palette.deepAccent.copy(alpha = coreAlpha * 0.48f),
                     1f to Color.Transparent,
                     center = auraCenter,
-                    radius = maxOf(w, h) * 0.62f * pulseScale,
+                    radius = maxOf(w, h) * 0.60f * pulseScale,
                 ),
             )
         }
@@ -401,6 +461,9 @@ private fun KineticBackdrop(
             palette = palette,
             motionSec = motionSec,
             beatPulse = beatPulse,
+            musicEnergy = musicEnergy,
+            musicKick = musicKick,
+            musicSparkle = musicSparkle,
             visualBackdrop = visualBackdrop,
             perimeterShader = perimeterShader,
         )
@@ -489,6 +552,9 @@ private const val PERIMETER_GLOW_SHADER = """
     uniform float2 size;
     uniform float motionSec;
     uniform float beatPulse;
+    uniform float musicEnergy;
+    uniform float musicKick;
+    uniform float musicSparkle;
     uniform float intensity;
     uniform float edgeDepthPx;
     uniform float rimPx;
@@ -518,27 +584,28 @@ private const val PERIMETER_GLOW_SHADER = """
         float mainLobe = pow(base1, 3.6);
         float oppLobe = 0.68 * pow(base2, 4.0);
         float ripple = 0.16 * pow(base3, 3.0);
-        float beatGain = 1.0 + 0.28 * clamp(beatPulse, 0.0, 1.0);
-        float sweep = clamp((0.03 + (mainLobe + oppLobe + ripple) * 0.90) * beatGain, 0.03, 1.0);
+        float beatGain = 0.82 + 0.34 * clamp(musicEnergy, 0.0, 1.0) + 0.48 * clamp(musicKick, 0.0, 1.0) + 0.22 * clamp(beatPulse, 0.0, 1.0);
+        float sweep = clamp((0.03 + (mainLobe + oppLobe + ripple) * 0.86) * beatGain, 0.03, 1.0);
 
         float dx = max(min(coord.x, size.x - coord.x), 0.0);
         float dy = max(min(coord.y, size.y - coord.y), 0.0);
 
         // Continuous exponential falloff inward from all 4 screen edges (no discrete step bands).
-        float fx = exp(-dx / max(edgeDepthPx, 1.0) * 1.9);
-        float fy = exp(-dy / max(edgeDepthPx, 1.0) * 1.9);
+        float fx = exp(-dx / max(edgeDepthPx, 1.0) * 1.85);
+        float fy = exp(-dy / max(edgeDepthPx, 1.0) * 1.85);
         float bloom = 1.0 - (1.0 - fx) * (1.0 - fy);
 
         float rx = exp(-dx / max(rimPx, 1.0));
         float ry = exp(-dy / max(rimPx, 1.0));
         float rim = 1.0 - (1.0 - rx) * (1.0 - ry);
 
-        float alpha = clamp((rim * 0.68 + bloom * 0.36) * sweep * intensity, 0.0, 0.96);
+        float alpha = clamp((rim * 0.68 + bloom * 0.38) * sweep * intensity, 0.0, 0.98);
         if (alpha > 0.002) {
-            alpha = clamp(alpha + (hash(coord) - 0.5) / 255.0, 0.0, 0.96);
+            alpha = clamp(alpha + (hash(coord) - 0.5) / 255.0, 0.0, 0.98);
         }
 
-        float crest = clamp((sweep - 0.65) / 0.35, 0.0, 1.0) * rim * 0.35;
+        float transientFlare = clamp(musicKick + musicSparkle * 0.65, 0.0, 1.2);
+        float crest = clamp((sweep - 0.56) / 0.44, 0.0, 1.0) * rim * (0.28 + 0.42 * transientFlare);
         float3 baseRgb = mix(deepColor, glowColor, clamp(sweep * 1.15, 0.0, 1.0));
         float3 rgb = clamp(mix(baseRgb, crestColor, crest), 0.0, 1.0) * alpha;
         return half4(rgb.r, rgb.g, rgb.b, alpha);
@@ -555,6 +622,9 @@ private class PerimeterGlowShader {
         h: Float,
         motionSec: Float,
         beatPulse: Float,
+        musicEnergy: Float,
+        musicKick: Float,
+        musicSparkle: Float,
         intensity: Float,
         edgeDepthPx: Float,
         rimPx: Float,
@@ -563,6 +633,9 @@ private class PerimeterGlowShader {
         shader.setFloatUniform("size", w, h)
         shader.setFloatUniform("motionSec", motionSec)
         shader.setFloatUniform("beatPulse", beatPulse)
+        shader.setFloatUniform("musicEnergy", musicEnergy)
+        shader.setFloatUniform("musicKick", musicKick)
+        shader.setFloatUniform("musicSparkle", musicSparkle)
         shader.setFloatUniform("intensity", intensity)
         shader.setFloatUniform("edgeDepthPx", edgeDepthPx)
         shader.setFloatUniform("rimPx", rimPx)
@@ -577,6 +650,9 @@ private fun DrawScope.drawPerimeterGlowFrame(
     palette: KineticPalette,
     motionSec: Float,
     beatPulse: Float,
+    musicEnergy: Float,
+    musicKick: Float,
+    musicSparkle: Float,
     visualBackdrop: Boolean,
     perimeterShader: PerimeterGlowShader?,
 ) {
@@ -585,23 +661,26 @@ private fun DrawScope.drawPerimeterGlowFrame(
     if (w <= 2f || h <= 2f) return
     val halfW = w * 0.5f
     val halfH = h * 0.5f
-    val intensity = if (visualBackdrop) 0.72f else 1f
-    val edgeDepthPx = (if (visualBackdrop) 26f else 48f).dp.toPx()
+    val discScale = if (visualBackdrop) 0.72f else 1f
+    val dynIntensity = (discScale * (0.58f + 0.34f * musicEnergy + 0.38f * musicKick)).coerceIn(0.42f, 1.18f)
+    val baseEdgeDepth = (if (visualBackdrop) 22f else 36f).dp.toPx()
+    val dynEdgeDepth = baseEdgeDepth * (0.86f + 0.36f * musicEnergy + 0.62f * musicKick)
+    val dynRimPx = 2.2f.dp.toPx() * (0.88f + 0.30f * musicEnergy + 0.52f * musicKick + 0.28f * musicSparkle)
 
     clipRect(0f, 0f, w, h) {
         // Traveling inward border fog clouds anchored directly to the dual orbiting perimeter lobes.
         val primaryOrbit = motionSec * PERIMETER_ORBIT_RAD_PER_SEC
         val secondaryOrbit = primaryOrbit + (PI * 0.96).toFloat()
-        val cloudRadius = minOf(w, h) * 0.48f
+        val cloudRadius = minOf(w, h) * (0.40f + 0.16f * musicKick + 0.08f * musicEnergy)
         listOf(
-            primaryOrbit to (0.16f + 0.09f * beatPulse) * intensity,
-            secondaryOrbit to (0.10f + 0.06f * beatPulse) * intensity,
+            primaryOrbit to (0.10f + 0.14f * musicEnergy + 0.18f * musicKick + 0.05f * beatPulse) * discScale,
+            secondaryOrbit to (0.06f + 0.09f * musicEnergy + 0.12f * musicKick + 0.03f * beatPulse) * discScale,
         ).forEach { (angle, peakAlpha) ->
             val pt = perimeterBoundaryPoint(w, h, angle)
             drawCircle(
                 brush = Brush.radialGradient(
-                    0f to palette.frameGlow.copy(alpha = peakAlpha),
-                    0.50f to palette.deepAccent.copy(alpha = peakAlpha * 0.40f),
+                    0f to palette.frameGlow.copy(alpha = peakAlpha.coerceAtMost(0.45f)),
+                    0.50f to palette.deepAccent.copy(alpha = (peakAlpha * 0.42f).coerceAtMost(0.24f)),
                     1f to Color.Transparent,
                     center = pt,
                     radius = cloudRadius,
@@ -618,31 +697,34 @@ private fun DrawScope.drawPerimeterGlowFrame(
                     h = h,
                     motionSec = motionSec,
                     beatPulse = beatPulse,
-                    intensity = intensity,
-                    edgeDepthPx = edgeDepthPx,
-                    rimPx = 2.4.dp.toPx(),
+                    musicEnergy = musicEnergy,
+                    musicKick = musicKick,
+                    musicSparkle = musicSparkle,
+                    intensity = dynIntensity,
+                    edgeDepthPx = dynEdgeDepth,
+                    rimPx = dynRimPx,
                     palette = palette,
                 ),
             )
         } else {
-            // Smooth linear inward washes + single outer hairline for pre-API 33 devices (no step bands).
-            val rightAlpha = perimeterSweepIntensity(0f, motionSec, beatPulse) * 0.36f * intensity
-            val bottomAlpha = perimeterSweepIntensity((PI * 0.5).toFloat(), motionSec, beatPulse) * 0.36f * intensity
-            val leftAlpha = perimeterSweepIntensity(PI.toFloat(), motionSec, beatPulse) * 0.36f * intensity
-            val topAlpha = perimeterSweepIntensity((-PI * 0.5).toFloat(), motionSec, beatPulse) * 0.36f * intensity
+            val reactBeat = maxOf(beatPulse, musicKick, musicEnergy * 0.6f)
+            val rightAlpha = perimeterSweepIntensity(0f, motionSec, reactBeat) * 0.40f * dynIntensity
+            val bottomAlpha = perimeterSweepIntensity((PI * 0.5).toFloat(), motionSec, reactBeat) * 0.40f * dynIntensity
+            val leftAlpha = perimeterSweepIntensity(PI.toFloat(), motionSec, reactBeat) * 0.40f * dynIntensity
+            val topAlpha = perimeterSweepIntensity((-PI * 0.5).toFloat(), motionSec, reactBeat) * 0.40f * dynIntensity
 
-            drawRect(Brush.verticalGradient(0f to palette.frameGlow.copy(alpha = topAlpha), 1f to Color.Transparent, startY = 0f, endY = edgeDepthPx), size = Size(w, edgeDepthPx))
-            drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to palette.frameGlow.copy(alpha = bottomAlpha), startY = h - edgeDepthPx, endY = h), topLeft = Offset(0f, h - edgeDepthPx), size = Size(w, edgeDepthPx))
-            drawRect(Brush.horizontalGradient(0f to palette.frameGlow.copy(alpha = leftAlpha), 1f to Color.Transparent, startX = 0f, endX = edgeDepthPx), size = Size(edgeDepthPx, h))
-            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to palette.frameGlow.copy(alpha = rightAlpha), startX = w - edgeDepthPx, endX = w), topLeft = Offset(w - edgeDepthPx, 0f), size = Size(edgeDepthPx, h))
+            drawRect(Brush.verticalGradient(0f to palette.frameGlow.copy(alpha = topAlpha), 1f to Color.Transparent, startY = 0f, endY = dynEdgeDepth), size = Size(w, dynEdgeDepth))
+            drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to palette.frameGlow.copy(alpha = bottomAlpha), startY = h - dynEdgeDepth, endY = h), topLeft = Offset(0f, h - dynEdgeDepth), size = Size(w, dynEdgeDepth))
+            drawRect(Brush.horizontalGradient(0f to palette.frameGlow.copy(alpha = leftAlpha), 1f to Color.Transparent, startX = 0f, endX = dynEdgeDepth), size = Size(dynEdgeDepth, h))
+            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to palette.frameGlow.copy(alpha = rightAlpha), startX = w - dynEdgeDepth, endX = w), topLeft = Offset(w - dynEdgeDepth, 0f), size = Size(dynEdgeDepth, h))
 
             val twoPi = (2.0 * PI).toFloat()
             val stops = Array(PERIMETER_SWEEP_STOPS + 1) { i ->
                 val frac = i.toFloat() / PERIMETER_SWEEP_STOPS.toFloat()
                 val phi = frac * twoPi
                 val aspectAngle = atan2(sin(phi) / halfH, cos(phi) / halfW)
-                val level = perimeterSweepIntensity(aspectAngle, motionSec, beatPulse)
-                frac to palette.frameGlow.copy(alpha = (level * intensity).coerceIn(0.02f, 0.92f))
+                val level = perimeterSweepIntensity(aspectAngle, motionSec, reactBeat)
+                frac to palette.frameGlow.copy(alpha = (level * dynIntensity).coerceIn(0.02f, 0.94f))
             }
             val sweepBrush = Brush.sweepGradient(*stops, center = Offset(halfW, halfH))
             val inset = 0.8.dp.toPx()
@@ -651,7 +733,7 @@ private fun DrawScope.drawPerimeterGlowFrame(
                 topLeft = Offset(inset, inset),
                 size = Size((w - inset * 2f).coerceAtLeast(1f), (h - inset * 2f).coerceAtLeast(1f)),
                 cornerRadius = CornerRadius(12.dp.toPx()),
-                style = Stroke(width = 1.6.dp.toPx()),
+                style = Stroke(width = (1.4f + 1.1f * musicKick).dp.toPx()),
             )
         }
     }
@@ -666,7 +748,7 @@ private fun KineticLineStage(
     heroSp: TextUnit,
     stageMaxWidthDp: Float,
     palette: KineticPalette,
-    beatPulse: Float,
+    lightDriveNow: () -> Float,
     reduceMotion: Boolean,
     onSeek: ((Long) -> Unit)?,
 ) {
@@ -760,7 +842,7 @@ private fun KineticLineStage(
                     heroSp = heroSp,
                     stageMaxWidthDp = stageMaxWidthDp,
                     palette = palette,
-                    beatPulse = beatPulse,
+                    lightDriveNow = lightDriveNow,
                     reduceMotion = reduceMotion,
                 )
             }
@@ -821,7 +903,7 @@ private fun KineticEscalatorWord(
     heroSp: TextUnit,
     stageMaxWidthDp: Float,
     palette: KineticPalette,
-    beatPulse: Float,
+    lightDriveNow: () -> Float,
     reduceMotion: Boolean,
 ) {
     val labelText = if (word.uppercase) word.text.uppercase() else word.text
@@ -843,7 +925,6 @@ private fun KineticEscalatorWord(
         word = word,
         fontSize = fontSize,
         palette = palette,
-        beatPulse = beatPulse,
     )
 
     val safeCardColor = if (palette.deepAccent.luminance() > 0.36f) {
@@ -948,7 +1029,7 @@ private fun KineticEscalatorWord(
                     escalatorWordScale(rel, 0f)
                 } else {
                     val kick = 0.055f * surgeNow() * heroWeight
-                    escalatorWordScale(rel, beatPulse) + kick
+                    escalatorWordScale(rel, lightDriveNow()) + kick
                 }
                 scaleX = s
                 scaleY = s
@@ -964,11 +1045,12 @@ private fun KineticEscalatorWord(
             }
             .drawBehind {
                 val cAlpha = cardAlpha()
+                val drive = if (reduceMotion) 0f else lightDriveNow()
                 if (cAlpha > 0.01f) {
                     val glowPadX = 4.dp.toPx()
                     val glowPadY = 3.dp.toPx()
                     drawRoundRect(
-                        color = palette.frameGlow.copy(alpha = cAlpha * (0.22f + 0.12f * beatPulse)),
+                        color = palette.frameGlow.copy(alpha = cAlpha * (0.20f + 0.16f * drive)),
                         topLeft = Offset(-glowPadX, -glowPadY),
                         size = Size(size.width + glowPadX * 2f, size.height + glowPadY * 2f),
                         cornerRadius = CornerRadius(10.dp.toPx()),
@@ -977,6 +1059,22 @@ private fun KineticEscalatorWord(
                         color = safeCardColor.copy(alpha = cAlpha),
                         cornerRadius = CornerRadius(7.dp.toPx()),
                     )
+                } else if (drive > 0.02f) {
+                    val heroProx = (1f - abs(wordIndex - focusPosNow())).coerceIn(0f, 1f)
+                    if (heroProx > 0.05f) {
+                        val haloRadius = maxOf(size.width, size.height) * (0.56f + 0.16f * drive)
+                        val haloAlpha = ((0.10f + 0.18f * drive) * heroProx).coerceAtMost(0.30f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0f to palette.frameGlow.copy(alpha = haloAlpha),
+                                1f to Color.Transparent,
+                                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                radius = haloRadius,
+                            ),
+                            radius = haloRadius,
+                            center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        )
+                    }
                 }
             }
             .padding(horizontal = 12.dp, vertical = 3.dp),
@@ -1120,12 +1218,11 @@ private fun heroTextStyleFor(
     word: KineticWord,
     fontSize: TextUnit,
     palette: KineticPalette,
-    beatPulse: Float,
 ): TextStyle {
     val shadow = Shadow(
-        color = palette.frameGlow.copy(alpha = (0.78f + 0.18f * beatPulse).coerceAtMost(0.98f)),
+        color = palette.frameGlow.copy(alpha = 0.86f),
         offset = Offset.Zero,
-        blurRadius = 32f,
+        blurRadius = 30f,
     )
 
     val (family, weight, style) = when (word.face) {
@@ -1162,33 +1259,46 @@ private fun heroTextStyleFor(
 @Composable
 private fun IntroBeatCue(
     nextStartMs: Long,
-    timeMs: Long,
+    timeNow: () -> Long,
     glowColor: Color,
     heroSp: TextUnit,
+    lightDriveNow: () -> Float,
 ) {
-    val remaining = (nextStartMs - timeMs).coerceAtLeast(0L)
-    val countdownAlpha = if (remaining < 1500L) 0.45f + 0.45f * (1f - remaining / 1500f) else 0.45f
+    val countdownAlpha: () -> Float = remember(nextStartMs) {
+        {
+            val remaining = (nextStartMs - timeNow()).coerceAtLeast(0L)
+            if (remaining < 1500L) 0.45f + 0.45f * (1f - remaining / 1500f) else 0.45f
+        }
+    }
     InstrumentalPulseDots(
-        timeMs = timeMs,
+        timeNow = timeNow,
         glowColor = glowColor,
-        alphaScale = countdownAlpha,
+        alphaScaleNow = countdownAlpha,
         dotSize = (heroSp.value * 0.22f).coerceIn(7f, 11f).dp,
+        lightDriveNow = lightDriveNow,
     )
 }
 
 @Composable
 private fun InstrumentalPulseDots(
-    timeMs: Long,
+    timeNow: () -> Long,
     glowColor: Color,
-    alphaScale: Float = 0.65f,
+    alphaScaleNow: () -> Float = { 0.65f },
     dotSize: Dp = 9.dp,
+    lightDriveNow: () -> Float = { 0f },
 ) {
-    val phase = (timeMs % 1500L) / 1500f * (2f * PI).toFloat()
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         for (i in 0..2) {
-            val wave = 0.45f + 0.55f * ((sin(phase - i * 0.9f) + 1f) * 0.5f)
             Canvas(Modifier.size(dotSize)) {
-                drawCircle(glowColor.copy(alpha = alphaScale * wave))
+                val t = timeNow()
+                val phase = (t % 1500L) / 1500f * (2f * PI).toFloat()
+                val wave = 0.45f + 0.55f * ((sin(phase - i * 0.9f) + 1f) * 0.5f)
+                val drive = lightDriveNow().coerceIn(0f, 1f)
+                val alpha = (alphaScaleNow() * wave * (0.85f + 0.35f * drive)).coerceAtMost(0.98f)
+                drawCircle(
+                    color = glowColor.copy(alpha = alpha),
+                    radius = (size.minDimension * 0.5f) * (1f + 0.42f * drive),
+                )
             }
         }
     }

@@ -223,4 +223,23 @@ class KineticChoreographyTest {
         assertTrue(eyebrow in 0.42f..0.50f)
         assertTrue(exitTop < eyebrow)
     }
+
+    @Test
+    fun `kinetic audio envelope flares on bass kicks and decays smoothly in silence`() {
+        val env = KineticAudioEnvelope()
+        repeat(20) { env.update(rms = 0.07f, bass = 0.04f, high = 0.02f, dtSec = 0.016f) }
+        val idleKick = env.kick
+
+        // Bass kick onset spikes kick & energy promptly.
+        env.update(rms = 0.24f, bass = 0.19f, high = 0.05f, dtSec = 0.016f)
+        env.update(rms = 0.22f, bass = 0.18f, high = 0.12f, dtSec = 0.016f)
+        assertTrue(env.kick > idleKick + 0.25f)
+        assertTrue(env.energy > 0.4f)
+        assertTrue(env.sparkle > 0.2f)
+
+        val peakKick = env.kick
+        repeat(45) { env.decay(dtSec = 0.02f) }
+        assertTrue(env.kick < peakKick * 0.25f)
+        assertTrue(env.energy < 0.15f)
+    }
 }
