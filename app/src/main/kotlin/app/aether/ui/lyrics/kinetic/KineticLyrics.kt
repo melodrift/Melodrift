@@ -1,5 +1,8 @@
 package app.aether.ui.lyrics.kinetic
 
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -50,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -82,6 +86,7 @@ import app.aether.core.model.Artwork
 import app.aether.ui.lyrics.line.LyricClock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import org.intellij.lang.annotations.Language
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -352,6 +357,12 @@ private fun KineticBackdrop(
     embedded: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val perimeterShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        remember { PerimeterGlowShader() }
+    } else {
+        null
+    }
+
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -391,6 +402,7 @@ private fun KineticBackdrop(
             motionSec = motionSec,
             beatPulse = beatPulse,
             visualBackdrop = visualBackdrop,
+            perimeterShader = perimeterShader,
         )
     }
 }
@@ -472,11 +484,101 @@ private fun DrawScope.drawSpinningDiscBackdrop(
     )
 }
 
+@Language("AGSL")
+private const val PERIMETER_GLOW_SHADER = """
+    uniform float2 size;
+    uniform float motionSec;
+    uniform float beatPulse;
+    uniform float intensity;
+    uniform float edgeDepthPx;
+    uniform float rimPx;
+    uniform float3 glowColor;
+    uniform float3 deepColor;
+    uniform float3 crestColor;
+
+    float hash(float2 p) {
+        float3 q = fract(float3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+
+    half4 main(float2 coord) {
+        float2 halfSize = max(size * 0.5, float2(1.0));
+        float2 fromCenter = coord - halfSize;
+
+        float ax = fromCenter.x / halfSize.x;
+        float ay = fromCenter.y / halfSize.y;
+        float aspectAngle = (abs(ax) + abs(ay) > 0.0001) ? atan(ay, ax) : 0.0;
+
+        float primaryOrbit = motionSec * 0.85;
+        float counterOrbit = -motionSec * 0.45 + 1.1;
+        float base1 = clamp((cos(aspectAngle - primaryOrbit) + 1.0) * 0.5, 0.0001, 1.0);
+        float base2 = clamp((cos(aspectAngle - primaryOrbit - 3.0159289) + 1.0) * 0.5, 0.0001, 1.0);
+        float base3 = clamp((cos(2.0 * aspectAngle - counterOrbit) + 1.0) * 0.5, 0.0001, 1.0);
+        float mainLobe = pow(base1, 3.6);
+        float oppLobe = 0.68 * pow(base2, 4.0);
+        float ripple = 0.16 * pow(base3, 3.0);
+        float beatGain = 1.0 + 0.28 * clamp(beatPulse, 0.0, 1.0);
+        float sweep = clamp((0.03 + (mainLobe + oppLobe + ripple) * 0.90) * beatGain, 0.03, 1.0);
+
+        float dx = max(min(coord.x, size.x - coord.x), 0.0);
+        float dy = max(min(coord.y, size.y - coord.y), 0.0);
+
+        // Continuous exponential falloff inward from all 4 screen edges (no discrete step bands).
+        float fx = exp(-dx / max(edgeDepthPx, 1.0) * 1.9);
+        float fy = exp(-dy / max(edgeDepthPx, 1.0) * 1.9);
+        float bloom = 1.0 - (1.0 - fx) * (1.0 - fy);
+
+        float rx = exp(-dx / max(rimPx, 1.0));
+        float ry = exp(-dy / max(rimPx, 1.0));
+        float rim = 1.0 - (1.0 - rx) * (1.0 - ry);
+
+        float alpha = clamp((rim * 0.68 + bloom * 0.36) * sweep * intensity, 0.0, 0.96);
+        if (alpha > 0.002) {
+            alpha = clamp(alpha + (hash(coord) - 0.5) / 255.0, 0.0, 0.96);
+        }
+
+        float crest = clamp((sweep - 0.65) / 0.35, 0.0, 1.0) * rim * 0.35;
+        float3 baseRgb = mix(deepColor, glowColor, clamp(sweep * 1.15, 0.0, 1.0));
+        float3 rgb = clamp(mix(baseRgb, crestColor, crest), 0.0, 1.0) * alpha;
+        return half4(rgb.r, rgb.g, rgb.b, alpha);
+    }
+"""
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class PerimeterGlowShader {
+    private val shader = RuntimeShader(PERIMETER_GLOW_SHADER)
+    private val brush = ShaderBrush(shader)
+
+    fun update(
+        w: Float,
+        h: Float,
+        motionSec: Float,
+        beatPulse: Float,
+        intensity: Float,
+        edgeDepthPx: Float,
+        rimPx: Float,
+        palette: KineticPalette,
+    ): Brush {
+        shader.setFloatUniform("size", w, h)
+        shader.setFloatUniform("motionSec", motionSec)
+        shader.setFloatUniform("beatPulse", beatPulse)
+        shader.setFloatUniform("intensity", intensity)
+        shader.setFloatUniform("edgeDepthPx", edgeDepthPx)
+        shader.setFloatUniform("rimPx", rimPx)
+        shader.setFloatUniform("glowColor", palette.frameGlow.red, palette.frameGlow.green, palette.frameGlow.blue)
+        shader.setFloatUniform("deepColor", palette.deepAccent.red, palette.deepAccent.green, palette.deepAccent.blue)
+        shader.setFloatUniform("crestColor", palette.ink.red, palette.ink.green, palette.ink.blue)
+        return brush
+    }
+}
+
 private fun DrawScope.drawPerimeterGlowFrame(
     palette: KineticPalette,
     motionSec: Float,
     beatPulse: Float,
     visualBackdrop: Boolean,
+    perimeterShader: PerimeterGlowShader?,
 ) {
     val w = size.width
     val h = size.height
@@ -484,34 +586,22 @@ private fun DrawScope.drawPerimeterGlowFrame(
     val halfW = w * 0.5f
     val halfH = h * 0.5f
     val intensity = if (visualBackdrop) 0.72f else 1f
-    val twoPi = (2.0 * PI).toFloat()
-
-    val stops = Array(PERIMETER_SWEEP_STOPS + 1) { i ->
-        val frac = i.toFloat() / PERIMETER_SWEEP_STOPS.toFloat()
-        val phi = frac * twoPi
-        val aspectAngle = atan2(sin(phi) / halfH, cos(phi) / halfW)
-        val level = perimeterSweepIntensity(aspectAngle, motionSec, beatPulse)
-        val crestLift = ((level - 0.68f) / 0.32f).coerceIn(0f, 1f) * 0.28f
-        val tint = lerp(lerp(palette.deepAccent, palette.frameGlow, (level * 1.15f).coerceIn(0f, 1f)), palette.ink, crestLift)
-        frac to tint.copy(alpha = level.coerceIn(0.02f, 0.98f))
-    }
-    val sweepBrush = Brush.sweepGradient(*stops, center = Offset(halfW, halfH))
+    val edgeDepthPx = (if (visualBackdrop) 26f else 48f).dp.toPx()
 
     clipRect(0f, 0f, w, h) {
-        val corner = CornerRadius(14.dp.toPx())
         // Traveling inward border fog clouds anchored directly to the dual orbiting perimeter lobes.
         val primaryOrbit = motionSec * PERIMETER_ORBIT_RAD_PER_SEC
         val secondaryOrbit = primaryOrbit + (PI * 0.96).toFloat()
-        val cloudRadius = minOf(w, h) * 0.50f
+        val cloudRadius = minOf(w, h) * 0.48f
         listOf(
-            primaryOrbit to (0.20f + 0.11f * beatPulse) * intensity,
-            secondaryOrbit to (0.13f + 0.07f * beatPulse) * intensity,
+            primaryOrbit to (0.16f + 0.09f * beatPulse) * intensity,
+            secondaryOrbit to (0.10f + 0.06f * beatPulse) * intensity,
         ).forEach { (angle, peakAlpha) ->
             val pt = perimeterBoundaryPoint(w, h, angle)
             drawCircle(
                 brush = Brush.radialGradient(
                     0f to palette.frameGlow.copy(alpha = peakAlpha),
-                    0.48f to palette.deepAccent.copy(alpha = peakAlpha * 0.45f),
+                    0.50f to palette.deepAccent.copy(alpha = peakAlpha * 0.40f),
                     1f to Color.Transparent,
                     center = pt,
                     radius = cloudRadius,
@@ -521,41 +611,49 @@ private fun DrawScope.drawPerimeterGlowFrame(
             )
         }
 
-        // Stacked inward edge bloom strokes sharing the continuous orbiting sweep shader.
-        drawRoundRect(
-            brush = sweepBrush,
-            cornerRadius = corner,
-            alpha = (if (visualBackdrop) 0.10f else 0.16f) * intensity,
-            style = Stroke(width = (if (visualBackdrop) 40f else 66f).dp.toPx()),
-        )
-        drawRoundRect(
-            brush = sweepBrush,
-            cornerRadius = corner,
-            alpha = (if (visualBackdrop) 0.18f else 0.26f) * intensity,
-            style = Stroke(width = (if (visualBackdrop) 20f else 34f).dp.toPx()),
-        )
-        drawRoundRect(
-            brush = sweepBrush,
-            cornerRadius = corner,
-            alpha = 0.44f * intensity,
-            style = Stroke(width = 12.dp.toPx()),
-        )
-        drawRoundRect(
-            brush = sweepBrush,
-            cornerRadius = corner,
-            alpha = 0.72f * intensity,
-            style = Stroke(width = 5.dp.toPx()),
-        )
+        if (perimeterShader != null) {
+            drawRect(
+                brush = perimeterShader.update(
+                    w = w,
+                    h = h,
+                    motionSec = motionSec,
+                    beatPulse = beatPulse,
+                    intensity = intensity,
+                    edgeDepthPx = edgeDepthPx,
+                    rimPx = 2.4.dp.toPx(),
+                    palette = palette,
+                ),
+            )
+        } else {
+            // Smooth linear inward washes + single outer hairline for pre-API 33 devices (no step bands).
+            val rightAlpha = perimeterSweepIntensity(0f, motionSec, beatPulse) * 0.36f * intensity
+            val bottomAlpha = perimeterSweepIntensity((PI * 0.5).toFloat(), motionSec, beatPulse) * 0.36f * intensity
+            val leftAlpha = perimeterSweepIntensity(PI.toFloat(), motionSec, beatPulse) * 0.36f * intensity
+            val topAlpha = perimeterSweepIntensity((-PI * 0.5).toFloat(), motionSec, beatPulse) * 0.36f * intensity
 
-        val coreInset = 1.dp.toPx()
-        drawRoundRect(
-            brush = sweepBrush,
-            topLeft = Offset(coreInset, coreInset),
-            size = Size((w - coreInset * 2f).coerceAtLeast(1f), (h - coreInset * 2f).coerceAtLeast(1f)),
-            cornerRadius = CornerRadius(12.dp.toPx()),
-            alpha = 0.96f * intensity,
-            style = Stroke(width = 1.8.dp.toPx()),
-        )
+            drawRect(Brush.verticalGradient(0f to palette.frameGlow.copy(alpha = topAlpha), 1f to Color.Transparent, startY = 0f, endY = edgeDepthPx), size = Size(w, edgeDepthPx))
+            drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to palette.frameGlow.copy(alpha = bottomAlpha), startY = h - edgeDepthPx, endY = h), topLeft = Offset(0f, h - edgeDepthPx), size = Size(w, edgeDepthPx))
+            drawRect(Brush.horizontalGradient(0f to palette.frameGlow.copy(alpha = leftAlpha), 1f to Color.Transparent, startX = 0f, endX = edgeDepthPx), size = Size(edgeDepthPx, h))
+            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to palette.frameGlow.copy(alpha = rightAlpha), startX = w - edgeDepthPx, endX = w), topLeft = Offset(w - edgeDepthPx, 0f), size = Size(edgeDepthPx, h))
+
+            val twoPi = (2.0 * PI).toFloat()
+            val stops = Array(PERIMETER_SWEEP_STOPS + 1) { i ->
+                val frac = i.toFloat() / PERIMETER_SWEEP_STOPS.toFloat()
+                val phi = frac * twoPi
+                val aspectAngle = atan2(sin(phi) / halfH, cos(phi) / halfW)
+                val level = perimeterSweepIntensity(aspectAngle, motionSec, beatPulse)
+                frac to palette.frameGlow.copy(alpha = (level * intensity).coerceIn(0.02f, 0.92f))
+            }
+            val sweepBrush = Brush.sweepGradient(*stops, center = Offset(halfW, halfH))
+            val inset = 0.8.dp.toPx()
+            drawRoundRect(
+                brush = sweepBrush,
+                topLeft = Offset(inset, inset),
+                size = Size((w - inset * 2f).coerceAtLeast(1f), (h - inset * 2f).coerceAtLeast(1f)),
+                cornerRadius = CornerRadius(12.dp.toPx()),
+                style = Stroke(width = 1.6.dp.toPx()),
+            )
+        }
     }
 }
 
