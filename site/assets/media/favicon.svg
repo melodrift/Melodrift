@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="256 149 1024 1024" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Silver compass star — transparent vector</title>
+  <desc id="desc">Eight-point silver star with an elongated upper point, two concentric rings, faceted metallic shading and a translucent white central glow. Reconstructed as editable vector paths. No background or embedded raster image.</desc>
+  <defs>
+    <radialGradient id="halo">
+      <stop offset="0" stop-color="#fff" stop-opacity=".27"/>
+      <stop offset=".23" stop-color="#fff" stop-opacity=".19"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset=".75" stop-color="#fff" stop-opacity=".018"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="core">
+      <stop offset="0" stop-color="#fff" stop-opacity="1"/>
+      <stop offset=".12" stop-color="#fff" stop-opacity=".97"/>
+      <stop offset=".27" stop-color="#fff" stop-opacity=".65"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity=".22"/>
+      <stop offset=".75" stop-color="#fff" stop-opacity=".045"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="640" y1="640" x2="897" y2="897" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#929595"/>
+      <stop offset=".22" stop-color="#e3e4e2"/>
+      <stop offset=".49" stop-color="#868a8b"/>
+      <stop offset=".73" stop-color="#e6e7e5"/>
+      <stop offset="1" stop-color="#979a9b"/>
+    </linearGradient>
+    <linearGradient id="northLight" x1="754" y1="217" x2="754" y2="741" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#919595"/>
+      <stop offset=".46" stop-color="#eeefed"/>
+      <stop offset="1" stop-color="#d4d6d6"/>
+    </linearGradient>
+    <linearGradient id="northShade" x1="783" y1="217" x2="783" y2="741" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#737879"/>
+      <stop offset=".65" stop-color="#9c9fa1"/>
+      <stop offset="1" stop-color="#a5a7a8"/>
+    </linearGradient>
+    <linearGradient id="westLight" x1="428" y1="758" x2="740" y2="758" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a5a9aa"/>
+      <stop offset=".57" stop-color="#eeefed"/>
+      <stop offset="1" stop-color="#bfc2c3"/>
+    </linearGradient>
+    <linearGradient id="westShade" x1="428" y1="780" x2="740" y2="780" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#93989a"/>
+      <stop offset=".72" stop-color="#999da0"/>
+      <stop offset="1" stop-color="#c5c8c9"/>
+    </linearGradient>
+    <linearGradient id="eastLight" x1="797" y1="752" x2="1109" y2="769" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c1c5c6"/>
+      <stop offset=".47" stop-color="#f1f1ee"/>
+      <stop offset="1" stop-color="#929797"/>
+    </linearGradient>
+    <linearGradient id="eastShade" x1="797" y1="780" x2="1109" y2="768" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a3a8aa"/>
+      <stop offset=".55" stop-color="#989d9f"/>
+      <stop offset="1" stop-color="#969c9d"/>
+    </linearGradient>
+    <linearGradient id="southLight" x1="783" y1="797" x2="768" y2="1105" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#cbd0d1"/>
+      <stop offset=".5" stop-color="#e7e9e7"/>
+      <stop offset="1" stop-color="#979d9f"/>
+    </linearGradient>
+    <linearGradient id="southShade" x1="753" y1="797" x2="768" y2="1105" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a6abad"/>
+      <stop offset=".58" stop-color="#8c9397"/>
+      <stop offset="1" stop-color="#a0a5a5"/>
+    </linearGradient>
+    <linearGradient id="diagonalLight" x1="619" y1="619" x2="917" y2="917" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b3b7b7"/>
+      <stop offset=".27" stop-color="#e9ebe9"/>
+      <stop offset=".5" stop-color="#fff"/>
+      <stop offset=".73" stop-color="#e6e8e6"/>
+      <stop offset="1" stop-color="#afb5b5"/>
+    </linearGradient>
+    <linearGradient id="diagonalShade" x1="620" y1="620" x2="916" y2="916" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8e9597"/>
+      <stop offset=".3" stop-color="#b9bec0"/>
+      <stop offset=".5" stop-color="#e5e8e7"/>
+      <stop offset=".74" stop-color="#a8afb2"/>
+      <stop offset="1" stop-color="#929a9c"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="256" y="149" width="1024" height="1024" rx="192" fill="#000"/>
+  <g id="ambient-glow">
+    <circle cx="768" cy="768" r="218" fill="url(#halo)"/>
+  </g>
+  <g id="concentric-rings" stroke="url(#ring)">
+    <circle cx="768" cy="768" r="127.5" stroke-width="2.5"/>
+    <circle cx="768" cy="768" r="112.5" stroke-width="2.8"/>
+  </g>
+
+  <g id="cardinal-points" stroke-linejoin="miter">
+    <g id="north">
+      <path d="M768 217 748.4 696 745.2 720 738.2 740 768 672Z" fill="url(#northLight)"/>
+      <path d="M768 217 787.6 696 790.8 720 797.8 740 768 672Z" fill="url(#northShade)"/>
+      <path d="M768 217 765.4 664.5 738.2 740 768 676 797.8 740 770.6 664.5Z" fill="#fafbf8"/>
+    </g>
+    <g id="west">
+      <path d="M428 768 702 748.8 721 745 740 738.2 672 768Z" fill="url(#westLight)"/>
+      <path d="M428 768 702 787.2 721 791 740 797.8 672 768Z" fill="url(#westShade)"/>
+      <path d="M428 768 669.5 765.4 740 738.2 676 768 740 797.8 669.5 770.6Z" fill="#f3f5f2"/>
+    </g>
+    <g id="east">
+      <path d="M1109 768 834 748.8 815 745 796 738.2 864 768Z" fill="url(#eastLight)"/>
+      <path d="M1109 768 834 787.2 815 791 796 797.8 864 768Z" fill="url(#eastShade)"/>
+      <path d="M1109 768 866.5 765.4 796 738.2 860 768 796 797.8 866.5 770.6Z" fill="#f5f6f3"/>
+    </g>
+    <g id="south">
+      <path d="M768 1105 748.8 834 745 815 738.2 796 768 864Z" fill="url(#southShade)"/>
+      <path d="M768 1105 787.2 834 791 815 797.8 796 768 864Z" fill="url(#southLight)"/>
+      <path d="M768 1105 765.4 866.5 738.2 796 768 860 797.8 796 770.6 866.5Z" fill="#f5f6f3"/>
+    </g>
+  </g>
+
+  <g id="diagonal-points">
+    <g id="north-west">
+      <path d="M619 619 768 753 768 768Z" fill="url(#diagonalLight)"/>
+      <path d="M619 619 753 768 768 768Z" fill="url(#diagonalShade)"/>
+      <path d="M619 619 769 767 767 769Z" fill="#f3f5f2"/>
+    </g>
+    <g id="north-east">
+      <path d="M916 620 768 753 768 768Z" fill="url(#diagonalLight)"/>
+      <path d="M916 620 783 768 768 768Z" fill="url(#diagonalShade)"/>
+      <path d="M916 620 769 769 767 767Z" fill="#f5f6f3"/>
+    </g>
+    <g id="south-west">
+      <path d="M621 915 753 768 768 768Z" fill="url(#diagonalShade)"/>
+      <path d="M621 915 768 783 768 768Z" fill="url(#diagonalLight)"/>
+      <path d="M621 915 767 767 769 769Z" fill="#f3f5f2"/>
+    </g>
+    <g id="south-east">
+      <path d="M916 916 768 783 768 768Z" fill="url(#diagonalShade)"/>
+      <path d="M916 916 783 768 768 768Z" fill="url(#diagonalLight)"/>
+      <path d="M916 916 767 769 769 767Z" fill="#f3f5f2"/>
+    </g>
+  </g>
+
+  <g id="central-sparkle">
+    <path d="M768 692 773.5 756 780 762.5 845 768 780 773.5 773.5 780 768 845 762.5 780 756 773.5 692 768 756 762.5 762.5 756Z" fill="#fcfdf9"/>
+    <circle cx="768" cy="768" r="74" fill="url(#core)"/>
+    <circle cx="768" cy="768" r="8" fill="#fff"/>
+  </g>
+</svg>

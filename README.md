@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="site/assets/media/logo.svg" width="120" alt="Melodrift logo" />
+</p>
+
 <h1 align="center">Melodrift Music Player</h1>
 
 <p align="center">

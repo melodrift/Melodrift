@@ -46,14 +46,7 @@ img, video, canvas { display: block; }
 .veil.gone { opacity: 0; }
 .veil__inner { display: grid; justify-items: center; gap: 22px; }
 .veil__year { color: var(--dim); letter-spacing: .5em; margin-right: -.5em; opacity: 0; animation: rise 1.2s .25s var(--spring) forwards; }
-.cross { position: relative; width: 132px; height: 132px; }
-.cross i { position: absolute; left: 50%; top: 50%; display: block; transform: translate(-50%, -50%); background: linear-gradient(var(--dir, to bottom), transparent, rgba(255, 255, 255, var(--a, .95)), transparent); }
-.cross .v { width: 1.6px; height: 100%; }
-.cross .vg { width: 7px; height: 100%; --a: .18; filter: blur(2px); }
-.cross .h { --dir: to right; width: 60%; height: 1.5px; }
-.cross .hg { --dir: to right; width: 60%; height: 6px; --a: .15; filter: blur(2px); }
-.cross .halo { width: 60%; height: 60%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .42), rgba(255, 255, 255, .08) 40%, transparent); }
-.cross .core { width: 8%; height: 8%; border-radius: 50%; background: radial-gradient(closest-side, #fff, transparent); }
+.cross { display: block; width: 148px; height: 148px; object-fit: contain; filter: drop-shadow(0 0 18px rgba(255, 255, 255, .16)); }
 .veil .cross { animation: ignite 1.5s var(--spring) both; }
 @keyframes ignite { from { opacity: 0; transform: scaleY(.2) scaleX(.5); } to { opacity: 1; transform: none; } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -305,7 +298,7 @@ img, video, canvas { display: block; }
 /* VII. The edition: the certificate that comes with it. */
 .edition { padding: 18vh var(--gutter) 12vh; display: grid; justify-items: center; gap: clamp(36px, 7vh, 70px); }
 .edition__sign { display: grid; justify-items: center; }
-.edition__sign .cross { width: 96px; height: 96px; }
+.edition__sign .cross { width: 112px; height: 112px; }
 .edition__word { font-family: var(--script); font-weight: 400; font-size: clamp(62px, 9.5vw, 150px); line-height: 1.12; }
 .edition__sub { color: var(--grey); letter-spacing: .4em; margin-right: -.4em; }
 .cert { width: min(680px, 100%); border-top: 1px solid var(--hair); }
@@ -541,7 +534,7 @@ img, video, canvas { display: block; }
   .few__line { font-size: 11vw; }
 
   .edition { padding: 44px var(--gutter) 26px; gap: 22px; }
-  .edition__sign .cross { width: 62px; height: 62px; }
+  .edition__sign .cross { width: 76px; height: 76px; }
   .edition__word { font-size: 16vw; }
   .get { gap: 14px; }
   .get__button { padding: 18px 40px; }
