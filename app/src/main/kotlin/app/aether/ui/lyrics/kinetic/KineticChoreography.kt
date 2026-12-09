@@ -65,7 +65,20 @@ data class KineticWord(
     val symbolAfter: Boolean = true,
 )
 
-/** Continuous word stream for one [LyricsLine], driving the vertical escalator stage. */
+/**
+ * One compact horizontal row of 1–3 timed words displayed together during a [KineticLineStream]
+ * so active phrases assemble word-by-word with horizontal re-centering and subtle camera tilt.
+ */
+data class KineticRow(
+    val rowIndex: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val tiltDeg: Float,
+    val words: List<KineticWord>,
+    val wordStartIndex: Int,
+)
+
+/** Continuous word stream for one [LyricsLine], grouped into staggered 2D horizontal rows. */
 data class KineticLineStream(
     val lineIndex: Int,
     val startMs: Long,
@@ -74,6 +87,7 @@ data class KineticLineStream(
     val backgroundLine: String?,
     val gloss: String?,
     val words: List<KineticWord>,
+    val rows: List<KineticRow> = emptyList(),
 )
 
 /** One poster-style visual phrase (typically 1–4 words) shown centered during [startMs]..[endMs]. */
@@ -254,11 +268,99 @@ object KineticChoreographer {
                     backgroundLine = backgroundLine,
                     gloss = gloss,
                     words = words,
+                    rows = splitWordsIntoRows(words, lineIndex),
                 )
             }
             idx = next
         }
         return streams
+    }
+
+    /**
+     * Groups [words] within a single lyric line into compact 1–3 word visual rows (`"I Was"`,
+     * `"Doing FINE"`, `"WiThOuT YA"`) that re-center dynamically as words reveal on beat.
+     */
+    internal fun splitWordsIntoRows(
+        words: List<KineticWord>,
+        lineSeed: Int = 0,
+    ): List<KineticRow> {
+        if (words.isEmpty()) return emptyList()
+        val isIdeographic = words.size >= 4 &&
+            words.count { it.text.length <= 2 && it.text.any { c -> Character.isIdeographic(c.code) } } > words.size / 2
+        val indexGroups: List<List<Int>> = if (isIdeographic) {
+            words.indices.chunked(3)
+        } else {
+            groupIndicesIntoVisualRows(words)
+        }
+        return buildRowsFromGroups(words, indexGroups, lineSeed)
+    }
+
+    private fun groupIndicesIntoVisualRows(words: List<KineticWord>): List<List<Int>> {
+        val groups = ArrayList<MutableList<Int>>()
+        var cur = ArrayList<Int>()
+        fun spanChars(indices: List<Int>): Int =
+            indices.sumOf { words[it].text.length } + (indices.size - 1).coerceAtLeast(0)
+
+        for (i in words.indices) {
+            val w = words[i]
+            cur += i
+            val chars = spanChars(cur)
+            val remaining = words.lastIndex - i
+            val nextW = words.getOrNull(i + 1)
+            val hasBreak = w.text.lastOrNull()?.let { it in CLAUSE_BREAK_PUNCT } == true
+            val nextHasPunctBreak = nextW?.text?.lastOrNull()?.let { it in CLAUSE_BREAK_PUNCT } == true
+
+            val singleWide = cur.size == 1 &&
+                (w.text.length >= 10 || (nextW != null && chars + 1 + nextW.text.length > 17))
+            val holdForCompactTrio = cur.size == 2 &&
+                remaining == 1 &&
+                !hasBreak &&
+                nextW != null &&
+                !nextHasPunctBreak &&
+                chars + 1 + nextW.text.length <= 15
+            val flushPair = cur.size == 2 && !holdForCompactTrio
+            val flushTrio = cur.size >= 3 || chars >= 15
+
+            if (singleWide || flushPair || flushTrio) {
+                groups += cur
+                cur = ArrayList()
+            }
+        }
+        if (cur.isNotEmpty()) groups += cur
+        return groups
+    }
+
+    private fun buildRowsFromGroups(
+        words: List<KineticWord>,
+        indexGroups: List<List<Int>>,
+        lineSeed: Int,
+    ): List<KineticRow> {
+        var cursor = 0
+        return indexGroups.mapIndexed { rowIdx, indices ->
+            val rowWords = indices.map { words[it] }
+            val startIdx = cursor
+            cursor += rowWords.size
+            val sign = if ((rowIdx + lineSeed) % 2 == 0) -1f else 1f
+            val baseTilt = if (rowWords.size == 1) 1.5f else 2.6f
+            KineticRow(
+                rowIndex = rowIdx,
+                startMs = rowWords.first().startMs,
+                endMs = rowWords.last().endMs,
+                tiltDeg = sign * baseTilt,
+                words = rowWords,
+                wordStartIndex = startIdx,
+            )
+        }
+    }
+
+    /** Returns the latest row index in [rows] whose [KineticRow.startMs] is at or before [positionMs]. */
+    internal fun activeRowIndexAt(rows: List<KineticRow>, positionMs: Long): Int {
+        if (rows.isEmpty()) return 0
+        var active = 0
+        for (i in rows.indices) {
+            if (rows[i].startMs <= positionMs) active = i else break
+        }
+        return active
     }
 
     /** Resolves the active [KineticLineStream] at [positionMs], clearing long instrumental rests cleanly. */

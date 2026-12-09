@@ -8,12 +8,16 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -64,6 +68,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -164,6 +170,69 @@ internal fun escalatorWordScale(rel: Float, beatPulse: Float = 0f): Float {
     }
 }
 
+/**
+ * Smooth vertical row scale on the 2D phrase canvas: active center row (`rel = 0`) punches at
+ * full scale with subtle music-kick gain, previous context row (`rel = -1`) tucks neatly above
+ * at `0.58f`, and older rows taper cleanly off the upper lens edge.
+ */
+internal fun kineticRowScale(rel: Float, beatPulse: Float = 0f): Float {
+    val peak = 1.0f + 0.036f * beatPulse.coerceIn(0f, 1f)
+    return when {
+        rel < -1f -> {
+            val exitT = (-1f - rel).coerceIn(0f, 1f)
+            (0.58f - 0.22f * exitT).coerceAtLeast(0.32f)
+        }
+        rel <= 0f -> {
+            val t = (1f + rel).coerceIn(0f, 1f)
+            val smooth = t * t * (3f - 2f * t)
+            0.58f + (peak - 0.58f) * smooth
+        }
+        else -> {
+            val enterT = rel.coerceIn(0f, 1f)
+            peak - 0.16f * enterT
+        }
+    }
+}
+
+private class KineticStageBlurState {
+    var phraseWhip by mutableFloatStateOf(0f)
+    var phraseDirSign by mutableFloatStateOf(1f)
+    var stageVxDp by mutableFloatStateOf(0f)
+    var stageVyDp by mutableFloatStateOf(0f)
+    var stageRadial by mutableFloatStateOf(0f)
+
+    fun decayPhrase(dt: Float) {
+        if (phraseWhip > 0.005f) {
+            phraseWhip *= exp(-dt * 13.5f)
+            if (phraseWhip <= 0.005f) phraseWhip = 0f
+        } else {
+            phraseWhip = 0f
+        }
+    }
+
+    fun decayStage(dt: Float) {
+        if (abs(stageVxDp) > 0.25f || abs(stageVyDp) > 0.25f || stageRadial > 0.001f) {
+            val damp = exp(-dt * 15f)
+            stageVxDp *= damp
+            stageVyDp *= damp
+            stageRadial *= damp
+            if (abs(stageVxDp) <= 0.25f) stageVxDp = 0f
+            if (abs(stageVyDp) <= 0.25f) stageVyDp = 0f
+            if (stageRadial <= 0.001f) stageRadial = 0f
+        } else {
+            stageVxDp = 0f
+            stageVyDp = 0f
+            stageRadial = 0f
+        }
+    }
+
+    fun clearStage() {
+        stageVxDp = 0f
+        stageVyDp = 0f
+        stageRadial = 0f
+    }
+}
+
 @Composable
 private fun rememberAnimatedKineticPalette(target: KineticPalette): KineticPalette {
     val ink by animateColorAsState(target.ink, tween(420), label = "kInk")
@@ -181,9 +250,9 @@ private fun rememberAnimatedKineticPalette(target: KineticPalette): KineticPalet
 }
 
 /**
- * Kinetic typography lyrics stage: streams each lyric line through a continuous vertical
- * bottom → center-hero → top-eyebrow escalator with trailing vertical shutter-blur echoes,
- * tilted highlight cards, and inline imagery icons over an orbiting album-matched glow perimeter.
+ * Kinetic typography lyrics stage: builds each phrase row-by-row on a curved 2D camera canvas with
+ * horizontal word-reveal re-centering, directional + radial whip motion blur, optical fisheye lens
+ * curvature, and inline imagery badges over an orbiting music-reactive album poster glow perimeter.
  */
 @Composable
 fun KineticLyrics(
@@ -224,6 +293,7 @@ fun KineticLyrics(
     var musicKick by remember { mutableFloatStateOf(0f) }
     var musicSparkle by remember { mutableFloatStateOf(0f) }
     var lastBeatIdx by remember(beats) { mutableIntStateOf(-1) }
+    val stageBlur = remember { KineticStageBlurState() }
 
     val isPlaying by rememberUpdatedState(playing)
     val isReduced by rememberUpdatedState(reduce)
@@ -241,7 +311,15 @@ fun KineticLyrics(
             val t = clock.update(nanos, posFn(), isPlaying).toLong()
             timeMs = t
             val curLine = KineticChoreographer.lineStreamAt(streams, beats, t)?.lineIndex ?: -1
-            if (curLine != activeLineIdx) activeLineIdx = curLine
+            if (curLine != activeLineIdx) {
+                if (activeLineIdx >= 0 && curLine >= 0 && !isReduced) {
+                    stageBlur.phraseDirSign = if (curLine % 2 == 0) 1f else -1f
+                    stageBlur.phraseWhip = 1f
+                }
+                activeLineIdx = curLine
+            } else {
+                stageBlur.decayPhrase(dt)
+            }
             val introFlag = if (beats.isNotEmpty() && t < beats.first().startMs) 1 else 0
             if (introFlag != inIntro) inIntro = introFlag
 
@@ -276,7 +354,11 @@ fun KineticLyrics(
                     discAngle = (discAngle + dt * discTempo) % 360f
                 }
             }
-            val settled = !isPlaying && beatPulse == 0f && audioEnvelope.energy == 0f && audioEnvelope.kick == 0f
+            val settled = !isPlaying &&
+                beatPulse == 0f &&
+                audioEnvelope.energy == 0f &&
+                audioEnvelope.kick == 0f &&
+                stageBlur.phraseWhip == 0f
             if (settled) {
                 delay(PAUSED_POLL_MS)
                 prevNanos = 0L
@@ -288,6 +370,7 @@ fun KineticLyrics(
         if (activeLineIdx >= 0) streams.firstOrNull { it.lineIndex == activeLineIdx } else null
     }
 
+    val density = LocalDensity.current.density
     val timeReader = remember { { timeMs } }
     val motionReader = remember { { motionSec } }
     val discAngleReader = remember { { discAngle } }
@@ -296,6 +379,20 @@ fun KineticLyrics(
     val kickReader = remember { { musicKick } }
     val sparkleReader = remember { { musicSparkle } }
     val lightDriveReader = remember { { maxOf(beatPulse, musicKick * 0.92f, musicEnergy * 0.55f) } }
+    val blurVelocityReader = remember(density, stageBlur) {
+        {
+            val pw = stageBlur.phraseWhip
+            val pvx = if (pw > 0.005f) stageBlur.phraseDirSign * 36f * pw else 0f
+            val pvy = if (pw > 0.005f) -12f * pw else 0f
+            Offset(
+                x = (pvx + stageBlur.stageVxDp) * density,
+                y = (pvy + stageBlur.stageVyDp) * density,
+            )
+        }
+    }
+    val blurRadialReader = remember(stageBlur) {
+        { (stageBlur.phraseWhip * 0.048f + stageBlur.stageRadial).coerceIn(0f, 0.072f) }
+    }
     val fisheyeStrength = if (fisheye && !reduce) 0.29f else 0f
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -338,11 +435,16 @@ fun KineticLyrics(
         )
         val stageMaxWidthDp = (maxWidth.value - horizPad.value * 2f).coerceAtLeast(180f)
 
-        // Apply fisheye strictly to the transparent text + glow layer so the orbiting perimeter glow stays sharp.
+        // Layer AGSL directional + radial whip motion blur inside the optical fisheye dome so only
+        // moving kinetic lyrics streak while the perimeter glow frame stays sharp.
         Box(
             Modifier
                 .fillMaxSize()
                 .kineticFisheye(enabled = fisheye, strength = fisheyeStrength)
+                .kineticMotionBlur(
+                    velocityPxNow = blurVelocityReader,
+                    radialBlurNow = blurRadialReader,
+                )
                 .padding(start = horizPad, end = horizPad, top = vertPadTop, bottom = vertPadBottom),
             contentAlignment = Alignment.Center,
         ) {
@@ -353,13 +455,20 @@ fun KineticLyrics(
                     if (reduce) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
+                        val dir = if (((targetState?.lineIndex ?: initialState?.lineIndex ?: 0) % 2) == 0) 1 else -1
                         (
-                            fadeIn(tween(130)) +
-                                scaleIn(tween(170), initialScale = 0.86f)
+                            fadeIn(tween(90)) +
+                                slideInHorizontally(tween(155, easing = FastOutSlowInEasing)) { w ->
+                                    (w * 0.24f * dir).roundToInt()
+                                } +
+                                scaleIn(tween(155), initialScale = 1.16f)
                             ) togetherWith (
-                            fadeOut(tween(150)) +
-                                slideOutVertically(tween(160)) { -it / 5 } +
-                                scaleOut(tween(160), targetScale = 0.92f)
+                            fadeOut(tween(105)) +
+                                slideOutHorizontally(tween(130, easing = FastOutLinearInEasing)) { w ->
+                                    (-w * 0.34f * dir).roundToInt()
+                                } +
+                                slideOutVertically(tween(130)) { h -> -h / 7 } +
+                                scaleOut(tween(130), targetScale = 0.80f)
                             ) using SizeTransform(clip = false)
                     }
                 },
@@ -369,13 +478,16 @@ fun KineticLyrics(
                 when {
                     shownStream != null -> KineticLineStage(
                         stream = shownStream,
+                        isCurrentStream = shownStream.lineIndex == activeStream?.lineIndex,
                         timeNow = timeReader,
                         motionNow = motionReader,
                         playing = playing,
                         heroSp = heroSp,
                         stageMaxWidthDp = stageMaxWidthDp,
+                        isWideLandscape = isWideLandscape,
                         palette = palette,
                         lightDriveNow = lightDriveReader,
+                        stageBlur = stageBlur,
                         reduceMotion = reduce,
                         onSeek = if (hideControls) null else onSeek,
                     )
@@ -742,27 +854,46 @@ private fun DrawScope.drawPerimeterGlowFrame(
 @Composable
 private fun KineticLineStage(
     stream: KineticLineStream,
+    isCurrentStream: Boolean,
     timeNow: () -> Long,
     motionNow: () -> Float,
     playing: Boolean,
     heroSp: TextUnit,
     stageMaxWidthDp: Float,
+    isWideLandscape: Boolean,
     palette: KineticPalette,
     lightDriveNow: () -> Float,
+    stageBlur: KineticStageBlurState,
     reduceMotion: Boolean,
     onSeek: ((Long) -> Unit)?,
 ) {
     val words = stream.words
     if (words.isEmpty()) return
+    val rows = remember(stream) {
+        stream.rows.ifEmpty { KineticChoreographer.splitWordsIntoRows(words, stream.lineIndex) }
+    }
+    if (rows.isEmpty()) return
 
-    var activeIdx by remember(stream.lineIndex) {
+    var activeWordIdx by remember(stream.lineIndex) {
         mutableIntStateOf(KineticChoreographer.activeWordIndexAt(words, timeNow()))
     }
-    var focusPos by remember(stream.lineIndex) { mutableFloatStateOf(activeIdx.toFloat()) }
-    var wordSurge by remember(stream.lineIndex) { mutableFloatStateOf(if (reduceMotion) 0f else 1f) }
+    var activeRowIdx by remember(stream.lineIndex) {
+        mutableIntStateOf(KineticChoreographer.activeRowIndexAt(rows, timeNow()))
+    }
+    var focusRowPos by remember(stream.lineIndex) { mutableFloatStateOf(activeRowIdx.toFloat()) }
+    var rowSurge by remember(stream.lineIndex) { mutableFloatStateOf(if (reduceMotion) 0f else 0.7f) }
+    val wordReveals = remember(stream.lineIndex) {
+        val t0 = timeNow()
+        Array(words.size) { idx ->
+            val r0 = rows.getOrNull(activeRowIdx)
+            val isRowStart = r0 != null && idx == r0.wordStartIndex
+            mutableFloatStateOf(if (words[idx].startMs <= t0 || isRowStart) 1f else 0f)
+        }
+    }
 
     val isPlaying by rememberUpdatedState(playing)
     val isReduced by rememberUpdatedState(reduceMotion)
+    val isCurrent by rememberUpdatedState(isCurrentStream)
 
     LaunchedEffect(stream.lineIndex) {
         var prevNanos = 0L
@@ -771,31 +902,79 @@ private fun KineticLineStage(
             val dt = if (prevNanos == 0L) 0f else ((nanos - prevNanos) / 1_000_000_000f).coerceIn(0f, 0.08f)
             prevNanos = nanos
 
-            val targetIdx = KineticChoreographer.activeWordIndexAt(words, timeNow())
-            if (targetIdx != activeIdx) {
-                activeIdx = targetIdx
-                if (!isReduced) wordSurge = 1f
+            val now = timeNow()
+            val targetWord = KineticChoreographer.activeWordIndexAt(words, now)
+            val targetRow = KineticChoreographer.activeRowIndexAt(rows, now)
+
+            if (targetRow != activeRowIdx) {
+                val jumping = abs(targetRow - activeRowIdx) > 1
+                activeRowIdx = targetRow
+                if (!isReduced && !jumping && isCurrent) {
+                    val sign = if (targetRow % 2 == 0) -1f else 1f
+                    stageBlur.stageVxDp = sign * 14f
+                    stageBlur.stageVyDp = -28f
+                    stageBlur.stageRadial = 0.028f
+                    rowSurge = 1f
+                }
+            }
+            if (targetWord != activeWordIdx) {
+                val sameRowPop = targetWord > activeWordIdx &&
+                    targetWord - activeWordIdx == 1 &&
+                    rows.getOrNull(targetRow)?.let { targetWord > it.wordStartIndex } == true
+                activeWordIdx = targetWord
+                if (!isReduced && sameRowPop && isCurrent) {
+                    stageBlur.stageVxDp = -26f
+                    stageBlur.stageVyDp = 2f
+                    stageBlur.stageRadial = maxOf(stageBlur.stageRadial, 0.016f)
+                    rowSurge = maxOf(rowSurge, 0.85f)
+                }
             }
 
-            val targetF = targetIdx.toFloat()
-            val gap = targetF - focusPos
-            if (isReduced || abs(gap) > 1.85f) {
-                focusPos = targetF
-            } else if (abs(gap) > 0.002f) {
+            val targetRowF = targetRow.toFloat()
+            val rowGap = targetRowF - focusRowPos
+            if (isReduced || abs(rowGap) > 1.85f) {
+                focusRowPos = targetRowF
+                if (isCurrent) stageBlur.clearStage()
+            } else if (abs(rowGap) > 0.002f) {
                 val stepDt = dt.coerceAtLeast(1f / 120f)
-                focusPos += gap * (1f - exp(-stepDt * 17f))
-                if (abs(targetF - focusPos) <= 0.003f) focusPos = targetF
+                focusRowPos += rowGap * (1f - exp(-stepDt * 16f))
+                if (abs(targetRowF - focusRowPos) <= 0.003f) focusRowPos = targetRowF
             } else {
-                focusPos = targetF
+                focusRowPos = targetRowF
             }
 
-            if (wordSurge > 0.004f) {
-                wordSurge *= exp(-dt * 6.0f)
-            } else {
-                wordSurge = 0f
+            var revealsMoving = false
+            val leadCutoff = now + 18L
+            for (i in words.indices) {
+                val curRow = rows.getOrNull(targetRow)
+                val revealTarget = when {
+                    i <= targetWord -> 1f
+                    curRow != null && i in curRow.wordStartIndex until (curRow.wordStartIndex + curRow.words.size) &&
+                        words[i].startMs <= leadCutoff -> 1f
+                    else -> 0f
+                }
+                val curVal = wordReveals[i].floatValue
+                if (isReduced || abs(targetRowF - focusRowPos) > 1.85f || (revealTarget == 0f && curVal > 0f && i > targetWord + 1)) {
+                    wordReveals[i].floatValue = revealTarget
+                } else if (abs(revealTarget - curVal) > 0.003f) {
+                    val stepDt = dt.coerceAtLeast(1f / 120f)
+                    val nextVal = curVal + (revealTarget - curVal) * (1f - exp(-stepDt * 23f))
+                    wordReveals[i].floatValue = if (abs(revealTarget - nextVal) <= 0.004f) revealTarget else nextVal
+                    revealsMoving = true
+                } else {
+                    wordReveals[i].floatValue = revealTarget
+                }
             }
 
-            val settled = focusPos == targetF && wordSurge == 0f
+            if (rowSurge > 0.004f) {
+                rowSurge *= exp(-dt * 7.5f)
+                if (rowSurge <= 0.004f) rowSurge = 0f
+            } else {
+                rowSurge = 0f
+            }
+            if (isCurrent) stageBlur.decayStage(dt)
+
+            val settled = focusRowPos == targetRowF && rowSurge == 0f && !revealsMoving
             if (!isPlaying && settled) {
                 delay(PAUSED_POLL_MS)
                 prevNanos = 0L
@@ -803,20 +982,25 @@ private fun KineticLineStage(
         }
     }
 
-    val focusReader = remember(stream.lineIndex) { { focusPos } }
-    val surgeReader = remember(stream.lineIndex) { { wordSurge } }
-    val activeIdxReader = remember(stream.lineIndex) { { activeIdx } }
+    val focusRowReader = remember(stream.lineIndex) { { focusRowPos } }
+    val rowSurgeReader = remember(stream.lineIndex) { { rowSurge } }
+    val activeWordReader = remember(stream.lineIndex) { { activeWordIdx } }
+    val activeRowReader = remember(stream.lineIndex) { { activeRowIdx } }
 
-    val slotStepDp = (heroSp.value * 1.48f).coerceIn(48f, 76f).dp
-    val winStart = (activeIdx - 2).coerceAtLeast(0)
-    val winEnd = (activeIdx + 2).coerceAtMost(words.lastIndex)
+    val rowStepDp = if (isWideLandscape) {
+        (heroSp.value * 1.18f).coerceIn(38f, 54f).dp
+    } else {
+        (heroSp.value * 1.48f).coerceIn(52f, 76f).dp
+    }
+    val winStart = (activeRowIdx - 2).coerceAtLeast(0)
+    val winEnd = activeRowIdx.coerceIn(0, rows.lastIndex)
 
     val tapMod = if (onSeek != null) {
         Modifier.clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
         ) {
-            onSeek(words.getOrElse(activeIdx) { words.first() }.startMs)
+            onSeek(words.getOrElse(activeWordIdx) { words.first() }.startMs)
         }
     } else {
         Modifier
@@ -826,23 +1010,22 @@ private fun KineticLineStage(
         modifier = tapMod.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        for (i in winStart..winEnd) {
-            key(i) {
-                KineticEscalatorWord(
-                    word = words[i],
-                    wordIndex = i,
-                    totalWords = words.size,
-                    prevWordStartMs = if (i > 0) words[i - 1].startMs else stream.startMs,
-                    activeIdxNow = activeIdxReader,
-                    focusPosNow = focusReader,
-                    surgeNow = surgeReader,
-                    timeNow = timeNow,
+        for (r in winStart..winEnd) {
+            key(r) {
+                KineticPhraseRow(
+                    row = rows[r],
+                    wordReveals = wordReveals,
+                    activeWordIdxNow = activeWordReader,
+                    activeRowIdxNow = activeRowReader,
+                    focusRowPosNow = focusRowReader,
+                    rowSurgeNow = rowSurgeReader,
                     motionNow = motionNow,
-                    slotStepDp = slotStepDp,
+                    rowStepDp = rowStepDp,
                     heroSp = heroSp,
                     stageMaxWidthDp = stageMaxWidthDp,
                     palette = palette,
                     lightDriveNow = lightDriveNow,
+                    stageBlur = stageBlur,
                     reduceMotion = reduceMotion,
                 )
             }
@@ -889,359 +1072,431 @@ private fun KineticLineStage(
 }
 
 @Composable
-private fun KineticEscalatorWord(
-    word: KineticWord,
-    wordIndex: Int,
-    totalWords: Int,
-    prevWordStartMs: Long,
-    activeIdxNow: () -> Int,
-    focusPosNow: () -> Float,
-    surgeNow: () -> Float,
-    timeNow: () -> Long,
+private fun KineticPhraseRow(
+    row: KineticRow,
+    wordReveals: Array<androidx.compose.runtime.MutableFloatState>,
+    activeWordIdxNow: () -> Int,
+    activeRowIdxNow: () -> Int,
+    focusRowPosNow: () -> Float,
+    rowSurgeNow: () -> Float,
     motionNow: () -> Float,
-    slotStepDp: Dp,
+    rowStepDp: Dp,
     heroSp: TextUnit,
     stageMaxWidthDp: Float,
     palette: KineticPalette,
     lightDriveNow: () -> Float,
+    stageBlur: KineticStageBlurState,
     reduceMotion: Boolean,
 ) {
-    val labelText = if (word.uppercase) word.text.uppercase() else word.text
-    val naturalHeroScale = when {
-        word.text.length <= 4 -> 1.12f
-        word.text.length >= 10 -> 0.80f
-        else -> 0.96f
+    val rowFocalLocal = remember(row) { pickRowFocalIndex(row.words) }
+    val labels = remember(row) {
+        row.words.map { w -> if (w.uppercase) w.text.uppercase() else w.text }
     }
-    val hasSymbol = word.symbol != null
-    val rawHeroSp = heroSp.value * naturalHeroScale
-    val iconRatio = 0.78f
-    val estWidthDp = (labelText.length * rawHeroSp * 0.68f) +
-        (if (hasSymbol) rawHeroSp * iconRatio + 10f else 0f) + 28f
-    val widthFit = (stageMaxWidthDp * 0.92f / estWidthDp.coerceAtLeast(1f)).coerceIn(0.42f, 1f)
-    val fontSize = (rawHeroSp * widthFit).coerceAtLeast(18f).sp
-    val iconDp = (fontSize.value * iconRatio).coerceIn(18f, 44f).dp
+    val rawMultipliers = remember(row, rowFocalLocal) {
+        row.words.mapIndexed { j, w -> rowWordMultiplier(w, j, rowFocalLocal, row.words.size) }
+    }
+    val gapDp = remember(heroSp, row.words.size) {
+        if (row.words.size >= 3) (heroSp.value * 0.24f).coerceIn(8f, 13f).dp
+        else (heroSp.value * 0.30f).coerceIn(10f, 16f).dp
+    }
+    val estTotalWidthDp = remember(row, labels, rawMultipliers, heroSp, gapDp) {
+        var sum = 0f
+        labels.forEachIndexed { j, label ->
+            val sp = heroSp.value * rawMultipliers[j]
+            val iconRatio = 0.72f
+            val iconW = if (row.words[j].symbol != null) sp * iconRatio + 7f else 0f
+            val charWidthFactor = if (label.count(Char::isUpperCase) * 2 >= label.length) 0.72f else 0.62f
+            sum += label.length * sp * charWidthFactor + iconW + 8f
+        }
+        sum + gapDp.value * (row.words.size - 1).coerceAtLeast(0)
+    }
+    val widthFit = (stageMaxWidthDp * 0.90f / estTotalWidthDp.coerceAtLeast(1f)).coerceIn(0.42f, 1f)
+    val liftedAccent = remember(palette.frameGlow, palette.ink) {
+        val lum = palette.frameGlow.luminance()
+        when {
+            lum < 0.24f -> lerp(palette.frameGlow, palette.ink, 0.42f)
+            lum < 0.36f -> lerp(palette.frameGlow, palette.ink, 0.20f)
+            else -> lerp(palette.frameGlow, Color.White, 0.14f)
+        }
+    }
 
-    val baseStyle = heroTextStyleFor(
-        word = word,
-        fontSize = fontSize,
-        palette = palette,
-    )
-
-    val safeCardColor = if (palette.deepAccent.luminance() > 0.36f) {
-        lerp(palette.deepAccent, Color.Black, 0.35f)
+    val haloModifier = if (!reduceMotion) {
+        Modifier.drawBehind {
+            val drive = lightDriveNow()
+            val rel = row.rowIndex - focusRowPosNow()
+            val focusWeight = (1f - abs(rel)).coerceIn(0f, 1f)
+            if (drive > 0.02f && focusWeight > 0.05f) {
+                val radius = maxOf(size.width * 0.42f, size.height * 1.4f) * (0.72f + 0.22f * drive)
+                val alpha = ((0.09f + 0.16f * drive) * focusWeight).coerceAtMost(0.28f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to palette.frameGlow.copy(alpha = alpha),
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+                )
+            }
+        }
     } else {
-        palette.deepAccent
-    }
-    val isCardEligible = word.role == KineticRole.AccentBox || (wordIndex == 0 && totalWords > 1 && word.text.length <= 9)
-
-    val cardAlpha: () -> Float = remember(word, isCardEligible) {
-        {
-            if (!isCardEligible) {
-                0f
-            } else {
-                val rel = wordIndex - focusPosNow()
-                when {
-                    wordIndex == 0 && totalWords > 1 -> (1f - ((-rel - 0.15f) / 0.55f).coerceIn(0f, 1f)) * 0.92f
-                    wordIndex == totalWords - 1 -> (1f - ((-rel - 0.25f) / 0.5f).coerceIn(0f, 1f)) * 0.92f
-                    rel >= 0.20f -> (((rel - 0.20f) / 0.45f).coerceIn(0f, 1f)) * 0.94f
-                    else -> 0f
-                }
-            }
-        }
-    }
-
-    val echoStrength: () -> Float = remember(word, reduceMotion) {
-        {
-            if (reduceMotion) {
-                0f
-            } else {
-                val focus = focusPosNow()
-                val rel = wordIndex - focus
-                val absRel = abs(rel)
-                if (absRel >= 0.95f || wordIndex > activeIdxNow()) {
-                    0f
-                } else {
-                    val heroProximity = 1f - easeOutCubic((absRel / 0.95f).coerceIn(0f, 1f))
-                    val surgeDrive = maxOf(surgeNow(), (absRel * 1.35f).coerceIn(0f, 0.90f))
-                    val holdShimmer = if (word.hasEcho && absRel < 0.2f) {
-                        0.18f + 0.08f * sin(motionNow() * 3.8f)
-                    } else {
-                        0f
-                    }
-                    (maxOf(surgeDrive, holdShimmer) * heroProximity).coerceIn(0f, 1f)
-                }
-            }
-        }
-    }
-
-    val secondaryTrail = lerp(palette.deepAccent, palette.frameGlow, 0.45f)
-    val badgeSecondary = when (word.symbol) {
-        KineticSymbol.Hundred -> Color(0xFFD93829)
-        else -> palette.frameGlow
+        Modifier
     }
 
     Box(
         modifier = Modifier
+            .fillMaxWidth()
             .graphicsLayer {
-                val focus = focusPosNow()
-                val rel = wordIndex - focus
-                val active = activeIdxNow()
-                val t = timeNow()
+                val focus = focusRowPosNow()
+                val activeRow = activeRowIdxNow()
+                val rel = row.rowIndex - focus
                 val m = motionNow()
 
-                val isNextTeaser = wordIndex == active + 1
-                val preview = if (isNextTeaser) {
-                    teaserProgress(word.startMs, prevWordStartMs, t)
-                } else {
-                    0f
-                }
-
                 val baseAlpha = when {
-                    wordIndex > active + 1 -> 0f
-                    isNextTeaser -> preview * 0.92f
+                    row.rowIndex > activeRow -> 0f
                     rel < -1f -> {
                         val outT = (-1f - rel).coerceIn(0f, 1f)
-                        (1f - easeOutCubic(outT)) * 0.78f
+                        (1f - easeOutCubic(outT)) * 0.80f
                     }
-                    rel < 0f -> 1f - 0.22f * (-rel).coerceIn(0f, 1f)
-                    else -> 1f
+                    rel < 0f -> 1f - 0.20f * (-rel).coerceIn(0f, 1f)
+                    else -> (1f - rel * 0.45f).coerceIn(0f, 1f)
                 }
-
                 alpha = baseAlpha
                 if (baseAlpha <= 0.004f) return@graphicsLayer
 
-                val stepPx = slotStepDp.toPx()
+                val stepPx = rowStepDp.toPx()
                 val baseY = if (rel >= -1f) {
                     rel * stepPx
                 } else {
-                    -stepPx + (rel + 1f) * (stepPx * 0.68f)
+                    -stepPx + (rel + 1f) * (stepPx * 0.72f)
                 }
-                val enterSlideY = if (isNextTeaser) (1f - preview) * 16f.dp.toPx() else 0f
-                val heroWeight = (1f - abs(rel).coerceIn(0f, 1f))
+                val heroFocus = (1f - abs(rel).coerceIn(0f, 1f))
+                val enterUpPx = if (rel > 0.01f) rel * 18f.dp.toPx() else 0f
                 val floatY = if (!reduceMotion) {
-                    (sin(m * 2.2f + wordIndex * 0.95f) * 2.0f * heroWeight - 3.0f * surgeNow() * heroWeight).dp.toPx()
+                    (sin(m * 2.1f + row.rowIndex * 1.15f) * 1.8f * heroFocus - 2.4f * rowSurgeNow() * heroFocus).dp.toPx()
                 } else {
                     0f
                 }
-                translationY = baseY + enterSlideY + floatY
+                translationY = baseY + enterUpPx + floatY
 
-                val s = if (reduceMotion) {
-                    escalatorWordScale(rel, 0f)
+                val rowScale = if (reduceMotion) {
+                    kineticRowScale(rel, 0f)
                 } else {
-                    val kick = 0.055f * surgeNow() * heroWeight
-                    escalatorWordScale(rel, lightDriveNow()) + kick
+                    kineticRowScale(rel, lightDriveNow()) + 0.045f * rowSurgeNow() * heroFocus
                 }
-                scaleX = s
-                scaleY = s
+                scaleX = rowScale
+                scaleY = rowScale
 
-                val pillWeight = cardAlpha()
-                val tilt = if (word.tiltDeg != 0f) {
-                    word.tiltDeg * pillWeight.coerceAtLeast(if (word.role == KineticRole.SubItalic) 0.5f else 0f)
-                } else {
-                    0f
-                }
-                val sway = if (!reduceMotion) sin(m * 1.6f + wordIndex * 0.8f) * 0.6f * heroWeight else 0f
-                rotationZ = tilt + sway
+                val tiltFactor = if (rel < -0.45f) 1.22f else 1f
+                val sway = if (!reduceMotion) sin(m * 1.5f + row.rowIndex * 0.9f) * 0.55f * heroFocus else 0f
+                rotationZ = row.tiltDeg * tiltFactor + sway
             }
-            .drawBehind {
-                val cAlpha = cardAlpha()
-                val drive = if (reduceMotion) 0f else lightDriveNow()
-                if (cAlpha > 0.01f) {
-                    val glowPadX = 4.dp.toPx()
-                    val glowPadY = 3.dp.toPx()
-                    drawRoundRect(
-                        color = palette.frameGlow.copy(alpha = cAlpha * (0.20f + 0.16f * drive)),
-                        topLeft = Offset(-glowPadX, -glowPadY),
-                        size = Size(size.width + glowPadX * 2f, size.height + glowPadY * 2f),
-                        cornerRadius = CornerRadius(10.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = safeCardColor.copy(alpha = cAlpha),
-                        cornerRadius = CornerRadius(7.dp.toPx()),
-                    )
-                } else if (drive > 0.02f) {
-                    val heroProx = (1f - abs(wordIndex - focusPosNow())).coerceIn(0f, 1f)
-                    if (heroProx > 0.05f) {
-                        val haloRadius = maxOf(size.width, size.height) * (0.56f + 0.16f * drive)
-                        val haloAlpha = ((0.10f + 0.18f * drive) * heroProx).coerceAtMost(0.30f)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                0f to palette.frameGlow.copy(alpha = haloAlpha),
-                                1f to Color.Transparent,
-                                center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                radius = haloRadius,
-                            ),
-                            radius = haloRadius,
-                            center = Offset(size.width * 0.5f, size.height * 0.5f),
-                        )
-                    }
-                }
-            }
-            .padding(horizontal = 12.dp, vertical = 3.dp),
+            .then(haloModifier),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            if (word.symbol != null && !word.symbolAfter) {
-                KineticSymbolBadge(
-                    symbol = word.symbol,
-                    tint = palette.ink,
-                    secondaryTint = badgeSecondary,
-                    modifier = Modifier.size(iconDp),
-                )
-                Spacer(Modifier.width(8.dp))
-            }
+        val gapPx = with(LocalDensity.current) { gapDp.roundToPx() }
+        val whipSlidePx = with(LocalDensity.current) { 26.dp.toPx() }
+        val useLegacyGhost = !reduceMotion && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
 
-            Box(contentAlignment = Alignment.Center) {
-                if (!reduceMotion) {
-                    EchoGhostText(
-                        text = labelText,
-                        style = baseStyle,
-                        accent = palette.frameGlow,
-                        mid = secondaryTrail,
-                        deep = palette.deepAccent,
-                        strength = echoStrength,
-                        motionNow = motionNow,
+        Layout(
+            content = {
+                row.words.forEachIndexed { localIdx, word ->
+                    val globalIdx = row.wordStartIndex + localIdx
+                    val fontSize = (heroSp.value * rawMultipliers[localIdx] * widthFit).coerceAtLeast(16f).sp
+                    val isFocal = localIdx == rowFocalLocal
+                    val style = collageWordStyle(
+                        word = word,
+                        isFocal = isFocal,
+                        rowSize = row.words.size,
+                        fontSize = fontSize,
+                        palette = palette,
+                        liftedAccent = liftedAccent,
+                    )
+                    KineticCollageWord(
+                        word = word,
+                        labelText = labels[localIdx],
+                        globalWordIdx = globalIdx,
+                        rowWordCount = row.words.size,
+                        isFocal = isFocal,
+                        fontSize = fontSize,
+                        style = style,
+                        palette = palette,
+                        wordRevealNow = { wordReveals.getOrNull(globalIdx)?.floatValue ?: 1f },
+                        activeWordIdxNow = activeWordIdxNow,
+                        lightDriveNow = lightDriveNow,
+                        stageBlur = stageBlur,
+                        useLegacyGhost = useLegacyGhost,
+                        reduceMotion = reduceMotion,
                     )
                 }
+            },
+        ) { measurables, constraints ->
+            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val placeables = measurables.map { it.measure(childConstraints) }
+            val maxH = (placeables.maxOfOrNull { it.height } ?: 0).coerceAtLeast(1)
 
-                BasicText(
-                    text = labelText,
-                    style = baseStyle,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = if (word.underline) {
-                        Modifier.drawBehind {
-                            val y = size.height - 1.dp.toPx()
-                            drawLine(
-                                color = palette.frameGlow.copy(alpha = 0.88f),
-                                start = Offset(0f, y),
-                                end = Offset(size.width, y),
-                                strokeWidth = 2.5.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    } else {
-                        Modifier
-                    },
-                )
-            }
-
-            if (word.symbol != null && word.symbolAfter) {
-                Spacer(Modifier.width(8.dp))
-                KineticSymbolBadge(
-                    symbol = word.symbol,
-                    tint = palette.ink,
-                    secondaryTint = badgeSecondary,
-                    modifier = Modifier.size(iconDp),
-                )
+            layout(constraints.maxWidth, maxH) {
+                var visW = 0f
+                placeables.forEachIndexed { j, p ->
+                    val rev = wordReveals.getOrNull(row.wordStartIndex + j)?.floatValue ?: 1f
+                    visW += if (j == 0) p.width.toFloat() else (gapPx + p.width) * easeOutCubic(rev)
+                }
+                var xCursor = (constraints.maxWidth - visW) * 0.5f
+                placeables.forEachIndexed { j, p ->
+                    val rev = wordReveals.getOrNull(row.wordStartIndex + j)?.floatValue ?: 1f
+                    if (rev > 0.004f) {
+                        val whipOffset = if (j > 0 && !reduceMotion) (1f - easeOutCubic(rev)) * whipSlidePx else 0f
+                        val yPos = (maxH - p.height) / 2
+                        p.placeRelative((xCursor + whipOffset).roundToInt(), yPos)
+                    }
+                    xCursor += p.width + gapPx
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EchoGhostText(
+private fun KineticCollageWord(
+    word: KineticWord,
+    labelText: String,
+    globalWordIdx: Int,
+    rowWordCount: Int,
+    isFocal: Boolean,
+    fontSize: TextUnit,
+    style: TextStyle,
+    palette: KineticPalette,
+    wordRevealNow: () -> Float,
+    activeWordIdxNow: () -> Int,
+    lightDriveNow: () -> Float,
+    stageBlur: KineticStageBlurState,
+    useLegacyGhost: Boolean,
+    reduceMotion: Boolean,
+) {
+    val iconRatio = 0.72f
+    val iconDp = (fontSize.value * iconRatio).coerceIn(15f, 38f).dp
+    val secondaryTrail = lerp(palette.deepAccent, palette.frameGlow, 0.45f)
+    val badgeSecondary = when (word.symbol) {
+        KineticSymbol.Hundred -> Color(0xFFD93829)
+        else -> palette.frameGlow
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.graphicsLayer {
+            val rev = wordRevealNow()
+            if (rev <= 0.004f) {
+                alpha = 0f
+                return@graphicsLayer
+            }
+            val eased = easeOutCubic(rev)
+            alpha = eased
+            val isActive = globalWordIdx == activeWordIdxNow()
+            val kickBump = if (isActive && !reduceMotion) 0.042f * lightDriveNow() else 0f
+            val popScale = if (rowWordCount == 1 && !reduceMotion) {
+                lerpFloat(1.16f, 1.0f, eased)
+            } else {
+                lerpFloat(0.84f, 1.0f, eased)
+            }
+            val s = popScale + kickBump
+            scaleX = s
+            scaleY = s
+            val subtleMicroTilt = when {
+                isFocal && rowWordCount > 1 -> if (globalWordIdx % 2 == 0) 0.9f else -0.7f
+                word.role == KineticRole.SubItalic -> -1.4f
+                else -> 0f
+            }
+            rotationZ = subtleMicroTilt
+        },
+    ) {
+        if (word.symbol != null && !word.symbolAfter) {
+            KineticSymbolBadge(
+                symbol = word.symbol,
+                tint = style.color,
+                secondaryTint = badgeSecondary,
+                modifier = Modifier.size(iconDp),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+
+        Box(contentAlignment = Alignment.Center) {
+            if (useLegacyGhost) {
+                LegacyMotionGhostText(
+                    text = labelText,
+                    style = style,
+                    accent = palette.frameGlow,
+                    mid = secondaryTrail,
+                    deep = palette.deepAccent,
+                    stageBlur = stageBlur,
+                    isFocal = isFocal,
+                )
+            }
+
+            BasicText(
+                text = labelText,
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+                modifier = if (word.underline && rowWordCount == 1) {
+                    Modifier.drawBehind {
+                        val y = size.height - 1.dp.toPx()
+                        drawLine(
+                            color = palette.frameGlow.copy(alpha = 0.88f),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 2.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
+        }
+
+        if (word.symbol != null && word.symbolAfter) {
+            Spacer(Modifier.width(6.dp))
+            KineticSymbolBadge(
+                symbol = word.symbol,
+                tint = style.color,
+                secondaryTint = badgeSecondary,
+                modifier = Modifier.size(iconDp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LegacyMotionGhostText(
     text: String,
     style: TextStyle,
     accent: Color,
     mid: Color,
     deep: Color,
-    strength: () -> Float,
-    motionNow: () -> Float,
+    stageBlur: KineticStageBlurState,
+    isFocal: Boolean,
 ) {
-    // Three directional shutter-blur exposure copies trailing behind the upward Hero surge.
     BasicText(
         text = text,
         style = style.copy(color = accent, shadow = null),
         maxLines = 1,
         softWrap = false,
         modifier = Modifier.graphicsLayer {
-            val s = strength()
-            if (s <= 0.02f) {
+            val mag = motionBlurMagnitude(stageBlur.stageVxDp, stageBlur.stageVyDp, stageBlur.stageRadial) +
+                stageBlur.phraseWhip * 24f
+            if (mag < 2f || !isFocal) {
                 alpha = 0f
                 return@graphicsLayer
             }
-            val shimmer = sin(motionNow() * 4.4f)
-            alpha = 0.44f * s
-            translationY = (9f * s).dp.toPx()
-            translationX = (-2.6f * s + 1.2f * shimmer).dp.toPx()
-            val sc = 1f - 0.04f * s
-            scaleX = sc
-            scaleY = sc
+            val drive = (mag / 32f).coerceIn(0f, 1f)
+            alpha = 0.36f * drive
+            translationX = (stageBlur.stageVxDp * 0.32f).dp.toPx()
+            translationY = (stageBlur.stageVyDp * 0.32f).dp.toPx()
         },
     )
     BasicText(
         text = text,
-        style = style.copy(color = mid, shadow = null),
+        style = style.copy(color = lerp(mid, deep, 0.5f), shadow = null),
         maxLines = 1,
         softWrap = false,
         modifier = Modifier.graphicsLayer {
-            val s = strength()
-            if (s <= 0.02f) {
+            val mag = motionBlurMagnitude(stageBlur.stageVxDp, stageBlur.stageVyDp, stageBlur.stageRadial) +
+                stageBlur.phraseWhip * 24f
+            if (mag < 4f || !isFocal) {
                 alpha = 0f
                 return@graphicsLayer
             }
-            val shimmer = cos(motionNow() * 3.9f)
-            alpha = 0.28f * s
-            translationY = (19f * s).dp.toPx()
-            translationX = (3.4f * s + 1.4f * shimmer).dp.toPx()
-            val sc = 1f - 0.10f * s
-            scaleX = sc
-            scaleY = sc
-        },
-    )
-    BasicText(
-        text = text,
-        style = style.copy(color = deep, shadow = null),
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier.graphicsLayer {
-            val s = strength()
-            if (s <= 0.02f) {
-                alpha = 0f
-                return@graphicsLayer
-            }
-            alpha = 0.16f * s
-            translationY = (29f * s).dp.toPx()
-            translationX = (-2.0f * s).dp.toPx()
-            val sc = 1f - 0.16f * s
-            scaleX = sc
-            scaleY = sc
+            val drive = (mag / 32f).coerceIn(0f, 1f)
+            alpha = 0.20f * drive
+            translationX = (stageBlur.stageVxDp * 0.62f).dp.toPx()
+            translationY = (stageBlur.stageVyDp * 0.62f).dp.toPx()
         },
     )
 }
 
-private fun heroTextStyleFor(
+private fun pickRowFocalIndex(words: List<KineticWord>): Int {
+    if (words.size <= 1) return 0
+    var bestIdx = words.lastIndex
+    var bestScore = Int.MIN_VALUE
+    words.forEachIndexed { idx, w ->
+        val norm = KineticChoreographer.normalizeToken(w.text)
+        val hasPunct = w.text.lastOrNull()?.let { it == '!' || it == '?' || it == ',' } == true
+        val roleBonus = when (w.role) {
+            KineticRole.Hero, KineticRole.AccentBox -> 14
+            KineticRole.SubItalic -> 2
+            KineticRole.Eyebrow -> 0
+        }
+        val punctBonus = if (hasPunct) 8 else 0
+        val caseBonus = if (w.uppercase) 10 else 0
+        val lenBonus = norm.length.coerceAtMost(8) * 2
+        val laterBias = idx * 3
+        val score = roleBonus + punctBonus + caseBonus + lenBonus + laterBias
+        if (score > bestScore) {
+            bestScore = score
+            bestIdx = idx
+        }
+    }
+    return bestIdx
+}
+
+private fun rowWordMultiplier(
     word: KineticWord,
+    localIdx: Int,
+    focalIdx: Int,
+    rowSize: Int,
+): Float {
+    val len = word.text.length
+    if (rowSize == 1) {
+        return when {
+            len <= 4 -> 1.18f
+            len >= 10 -> 0.82f
+            else -> 1.02f
+        }
+    }
+    return when {
+        localIdx == focalIdx -> when {
+            len <= 4 -> 1.10f
+            len >= 9 -> 0.84f
+            else -> 0.98f
+        }
+        word.role == KineticRole.Eyebrow || len <= 2 -> 0.60f
+        word.role == KineticRole.SubItalic -> 0.70f
+        else -> 0.82f
+    }
+}
+
+private fun collageWordStyle(
+    word: KineticWord,
+    isFocal: Boolean,
+    rowSize: Int,
     fontSize: TextUnit,
     palette: KineticPalette,
+    liftedAccent: Color,
 ): TextStyle {
     val shadow = Shadow(
-        color = palette.frameGlow.copy(alpha = 0.86f),
+        color = palette.frameGlow.copy(alpha = if (isFocal) 0.88f else 0.72f),
         offset = Offset.Zero,
-        blurRadius = 30f,
+        blurRadius = if (isFocal) 28f else 22f,
     )
 
-    val (family, weight, style) = when (word.face) {
-        KineticFace.SansBlack -> Triple(Sans, FontWeight.W800, FontStyle.Normal)
-        KineticFace.SansBold -> Triple(Sans, FontWeight.W700, FontStyle.Normal)
-        KineticFace.SerifItalic -> Triple(Serif, FontWeight.W600, FontStyle.Italic)
-        KineticFace.SerifDisplay -> Triple(DisplaySerif, FontWeight.W700, FontStyle.Normal)
-        KineticFace.ClassicSerif -> Triple(ClassicSerif, FontWeight.W400, FontStyle.Italic)
+    val (family, weight, style) = when {
+        isFocal && word.face == KineticFace.SerifDisplay -> Triple(DisplaySerif, FontWeight.W700, FontStyle.Normal)
+        isFocal -> Triple(Sans, FontWeight.W800, FontStyle.Normal)
+        word.face == KineticFace.SerifItalic -> Triple(Serif, FontWeight.W600, FontStyle.Italic)
+        word.face == KineticFace.ClassicSerif -> Triple(ClassicSerif, FontWeight.W500, FontStyle.Italic)
+        else -> Triple(Sans, FontWeight.W700, FontStyle.Normal)
     }
 
-    val tintMix = if (palette.frameGlow.luminance() > 0.34f) 0.42f else 0.18f
-    val textColor = when (word.role) {
-        KineticRole.Hero -> lerp(palette.ink, palette.frameGlow, tintMix * 0.7f)
-        KineticRole.Eyebrow -> lerp(palette.ink, palette.frameGlow, tintMix)
-        KineticRole.SubItalic -> palette.ink.copy(alpha = 0.94f)
-        KineticRole.AccentBox -> palette.ink
+    val textColor = when {
+        rowSize == 1 || isFocal -> liftedAccent
+        word.role == KineticRole.Eyebrow -> palette.ink.copy(alpha = 0.86f)
+        word.role == KineticRole.SubItalic -> lerp(palette.ink, liftedAccent, 0.34f)
+        else -> palette.ink.copy(alpha = 0.94f)
     }
 
-    val letterSpacing = if (word.face == KineticFace.SansBlack || word.face == KineticFace.SansBold) (-0.025).em else 0.01.em
+    val letterSpacing = if (family == Sans) (-0.028).em else 0.01.em
 
     return TextStyle(
         color = textColor,
@@ -1249,12 +1504,14 @@ private fun heroTextStyleFor(
         fontWeight = weight,
         fontStyle = style,
         fontSize = fontSize,
-        lineHeight = fontSize * 1.05f,
+        lineHeight = fontSize * 1.04f,
         letterSpacing = letterSpacing,
         textAlign = TextAlign.Center,
         shadow = shadow,
     )
 }
+
+private fun lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 @Composable
 private fun IntroBeatCue(
@@ -1302,14 +1559,6 @@ private fun InstrumentalPulseDots(
             }
         }
     }
-}
-
-private fun teaserProgress(wordStartMs: Long, prevWordStartMs: Long, nowMs: Long): Float {
-    val gapMs = (wordStartMs - prevWordStartMs).coerceAtLeast(0L)
-    val leadMs = if (gapMs <= 500L) (gapMs * 0.85f).toLong().coerceAtLeast(120L) else 340L
-    val remaining = (wordStartMs - nowMs).coerceAtLeast(0L)
-    val linear = (1f - remaining.toFloat() / leadMs.toFloat()).coerceIn(0f, 1f)
-    return easeOutCubic(linear)
 }
 
 private fun easeOutCubic(t: Float): Float {

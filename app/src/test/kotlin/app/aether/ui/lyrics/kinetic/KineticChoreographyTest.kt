@@ -242,4 +242,51 @@ class KineticChoreographyTest {
         assertTrue(env.kick < peakKick * 0.25f)
         assertTrue(env.energy < 0.15f)
     }
+
+    @Test
+    fun `line streams group words into balanced 2d horizontal collage rows and track row progression`() {
+        val line1 = LyricsLine(
+            startMs = 1_000L,
+            endMs = 4_000L,
+            text = "I Was Doing FINE WiThOuT YA",
+        )
+        val line2 = LyricsLine(
+            startMs = 4_500L,
+            endMs = 7_000L,
+            text = "'til I Saw your FACE,",
+        )
+        val streams = KineticChoreographer.buildLineStreams(KineticChoreographer.buildBeats(listOf(line1, line2)))
+        assertEquals(2, streams.size)
+
+        val rows1 = streams[0].rows
+        assertEquals(
+            listOf(listOf("I", "Was"), listOf("Doing", "FINE"), listOf("WiThOuT", "YA")),
+            rows1.map { r -> r.words.map { it.text } },
+        )
+        assertEquals(listOf(0, 2, 4), rows1.map { it.wordStartIndex })
+
+        val rows2 = streams[1].rows
+        assertEquals(
+            listOf(listOf("'til", "I"), listOf("Saw", "your"), listOf("FACE,")),
+            rows2.map { r -> r.words.map { it.text } },
+        )
+
+        assertEquals(0, KineticChoreographer.activeRowIndexAt(rows1, rows1[0].startMs))
+        assertEquals(1, KineticChoreographer.activeRowIndexAt(rows1, rows1[1].startMs))
+        assertEquals(2, KineticChoreographer.activeRowIndexAt(rows1, rows1[2].startMs))
+    }
+
+    @Test
+    fun `kinetic row scale and motion blur magnitude respond smoothly to focus and camera whip`() {
+        assertEquals(1f, kineticRowScale(0f, beatPulse = 0f))
+        assertTrue(kineticRowScale(0f, beatPulse = 1f) > 1.02f)
+        assertTrue(kineticRowScale(-1f, beatPulse = 0f) in 0.54f..0.62f)
+        assertTrue(kineticRowScale(-2f, beatPulse = 0f) < 0.42f)
+
+        assertEquals(0f, motionBlurMagnitude(0f, 0f, 0f))
+        val horizontalWhip = motionBlurMagnitude(-26f, 2f, 0.016f)
+        val diagonalLineWhip = motionBlurMagnitude(36f, -12f, 0.048f)
+        assertTrue(horizontalWhip > 25f)
+        assertTrue(diagonalLineWhip > horizontalWhip)
+    }
 }
