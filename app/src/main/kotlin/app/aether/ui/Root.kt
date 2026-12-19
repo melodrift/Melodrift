@@ -46,6 +46,7 @@ import app.aether.core.designsystem.theme.Motion
 import app.aether.ui.common.LocalContainer
 import app.aether.ui.onboarding.MastheadStyle
 import app.aether.ui.onboarding.Onboarding
+import app.aether.ui.onboarding.UnpackOpening
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -76,7 +77,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.lerp
 
-private enum class Stage { Boot, Welcome, App }
+private enum class Stage { Boot, Unpack, Welcome, App }
 
 /**
  * What the opening hands on, and where to: the corner capsule's place on screen (the boot film rolls
@@ -116,16 +117,30 @@ fun AetherRoot(container: Container, playBoot: Boolean, systemReducesMotion: Boo
     val simpleGlass by container.settings.simpleGlass.collectAsStateWithLifecycle()
     val haptics = remember(view) { Haptics(view) { container.settings.haptics.value } }
     val scope = rememberCoroutineScope()
-    val arrival = remember { Arrival().apply { if (playBoot) cornerAlpha = 0f } }
-    // Previewing (debug builds), the welcome is shown as if for the first time and nothing is saved.
+    val arrival = remember { Arrival().apply { if (playBoot && container.settings.onboarded.value && !previewWelcome) cornerAlpha = 0f } }
+    // Previewing (debug builds), the first-time opening is shown as if freshly installed and nothing is saved.
     val welcomed = container.settings.onboarded.value && !previewWelcome
-    var stage by remember { mutableStateOf(if (playBoot) Stage.Boot else if (welcomed) Stage.App else Stage.Welcome) }
-    var filmShown by remember { mutableStateOf(playBoot) }
+    val unpacked = container.settings.unpacked.value && !previewWelcome
+    val showBootOnStart = playBoot && (welcomed || unpacked)
+    var stage by remember {
+        mutableStateOf(
+            when {
+                welcomed -> if (showBootOnStart) Stage.Boot else Stage.App
+                !unpacked -> Stage.Unpack
+                showBootOnStart -> Stage.Boot
+                else -> Stage.Welcome
+            },
+        )
+    }
+    var filmShown by remember { mutableStateOf(showBootOnStart) }
+    var cameFromUnpack by remember { mutableStateOf(false) }
+    var unpackClosing by remember { mutableStateOf(false) }
     var rising by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
     val film = remember { Animatable(1f) }
     val roll = remember { Animatable(0f) }
     val rise = remember { Animatable(0f) }
+    val unpackAlpha = remember { Animatable(1f) }
     val welcome = remember { Animatable(1f) }
 
     fun filmEnded() {
@@ -191,11 +206,27 @@ fun AetherRoot(container: Container, playBoot: Boolean, systemReducesMotion: Boo
                         }
                     },
                     modifier = Modifier.graphicsLayer { alpha = welcome.value },
+                    immediate = cameFromUnpack,
+                )
+            }
+            if (stage == Stage.Unpack || unpackClosing) {
+                UnpackOpening(
+                    onDone = {
+                        if (!previewWelcome) container.settings.setUnpacked()
+                        cameFromUnpack = true
+                        stage = Stage.Welcome
+                        unpackClosing = true
+                        scope.launch {
+                            unpackAlpha.animateTo(0f, tween(650, easing = Motion.Editorial))
+                            unpackClosing = false
+                        }
+                    },
+                    modifier = Modifier.graphicsLayer { alpha = unpackAlpha.value },
                 )
             }
             // While the film plays, the things a first touch will need are drawn once out of sight: their
             // code and their GPU shaders are ready before the rooms are, so nothing hitches the first time.
-            if (filmShown && stage != Stage.Welcome) Warmup()
+            if (filmShown && stage != Stage.Welcome && stage != Stage.Unpack) Warmup()
             if (filmShown) {
                 Morph({ roll.value }, corner = { arrival.corner }, modifier = Modifier.graphicsLayer { alpha = film.value }) {
                     LiquidLensBoot(onFinished = ::filmEnded)

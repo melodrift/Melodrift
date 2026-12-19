@@ -103,7 +103,7 @@ val MastheadStyle = Type.Inscription.copy(fontSize = 52.sp, lineHeight = 60.sp, 
  * lyrics, and offline. Each asks for what it needs only when touched. Then Enter.
  */
 @Composable
-fun Onboarding(onDone: () -> Unit, modifier: Modifier = Modifier) {
+fun Onboarding(onDone: () -> Unit, modifier: Modifier = Modifier, immediate: Boolean = false) {
     val arrival = LocalArrival.current
     val reduce = LocalReduceMotion.current
     val container = LocalContainer.current
@@ -111,7 +111,7 @@ fun Onboarding(onDone: () -> Unit, modifier: Modifier = Modifier) {
     val words = remember { Animatable(if (reduce) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (!reduce) {
-            delay(900)
+            delay(if (immediate) 120 else 900)
             words.animateTo(1f, Motion.fluid(1.1f, 1f))
         }
     }

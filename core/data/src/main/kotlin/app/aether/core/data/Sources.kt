@@ -237,6 +237,10 @@ class Settings(context: Context) {
     private val _onboarded = flag(ONBOARDED, false)
     val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
 
+    /** Whether the first-install headphones pouch unboxing has been seen. */
+    private val _unpacked = flag(UNPACKED, false)
+    val unpacked: StateFlow<Boolean> = _unpacked.asStateFlow()
+
     private val _haptics = flag(HAPTICS, true)
     val haptics: StateFlow<Boolean> = _haptics.asStateFlow()
 
@@ -462,6 +466,7 @@ class Settings(context: Context) {
     fun markAsked(permission: String) = prefs.edit().putBoolean("asked:$permission", true).apply()
 
     fun setOnboarded() = set(ONBOARDED, true, _onboarded)
+    fun setUnpacked() = set(UNPACKED, true, _unpacked)
     fun setHaptics(on: Boolean) = set(HAPTICS, on, _haptics)
     fun setReduceMotion(on: Boolean) = set(REDUCE_MOTION, on, _reduceMotion)
     fun setEfficient(on: Boolean) = set(EFFICIENT, on, _efficient)
@@ -498,6 +503,7 @@ class Settings(context: Context) {
 
     private companion object {
         const val ONBOARDED = "onboarded"
+        const val UNPACKED = "unpacked"
         const val HAPTICS = "haptics"
         const val REDUCE_MOTION = "reduce_motion"
         const val EFFICIENT = "efficient"

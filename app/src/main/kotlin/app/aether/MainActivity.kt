@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
         // `--es aether.preview update` looks for an update as if this were an old version.
         val debug = packageName.endsWith(".debug")
         val preview = intent?.getStringExtra("aether.preview")
-        val previewWelcome = debug && preview == "welcome"
+        val previewWelcome = debug && (preview == "welcome" || preview == "unpack")
         if (debug && preview == "update") container.updates.checkNow(pretend = "0.0.1")
         if (debug && preview == "morph") previewMorph()
         if (debug) listeningCheck(intent)

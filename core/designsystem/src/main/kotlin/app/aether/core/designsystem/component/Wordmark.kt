@@ -137,9 +137,32 @@ fun LightCross(modifier: Modifier = Modifier, size: Dp = 120.dp, intensity: Floa
     Canvas(modifier.size(size)) { drawLightCross(intensity) }
 }
 
-fun DrawScope.drawLightCross(intensity: Float = 1f, centre: Offset = center, extent: Float = size.minDimension) {
+fun DrawScope.drawLightCross(intensity: Float = 1f, centre: Offset = center, extent: Float = size.minDimension) =
+    drawCompassStar(intensity = intensity, centre = centre, extent = extent, reach = 1f, ringReveal = 1f)
+
+/**
+ * Draws the Melodrift star mark mid-bloom during an opening transformation: concentric silver rings
+ * lock in via [ringReveal] while the eight metallic compass spires extend radially via [reach].
+ */
+fun DrawScope.drawLightCrossMorph(
+    intensity: Float = 1f,
+    reach: Float = 1f,
+    ringReveal: Float = 1f,
+    centre: Offset = center,
+    extent: Float = size.minDimension,
+) = drawCompassStar(intensity = intensity, centre = centre, extent = extent, reach = reach, ringReveal = ringReveal)
+
+private fun DrawScope.drawCompassStar(
+    intensity: Float,
+    centre: Offset,
+    extent: Float,
+    reach: Float,
+    ringReveal: Float,
+) {
     val glow = intensity.coerceIn(0f, 1.5f)
     val facetAlpha = intensity.coerceIn(0f, 1f)
+    val ringAlpha = (facetAlpha * ringReveal.coerceIn(0f, 1f))
+    val spireReach = reach.coerceIn(0f, 1.15f)
     if (facetAlpha <= 0.005f || extent <= 1f) return
 
     val scale = (extent * 0.90f) / STAR_VIEWBOX_SPAN
@@ -147,7 +170,7 @@ fun DrawScope.drawLightCross(intensity: Float = 1f, centre: Offset = center, ext
     val cy = centre.y + extent * STAR_VERTICAL_CENTER_BIAS
     val opticalCore = Offset(cx, cy)
 
-    val haloR = 218f * scale
+    val haloR = 218f * scale * (0.45f + 0.55f * spireReach.coerceAtMost(1f))
     drawCircle(
         brush = Brush.radialGradient(
             0.0f to Color.White.copy(alpha = (0.27f * glow).coerceAtMost(0.42f)),
@@ -163,16 +186,24 @@ fun DrawScope.drawLightCross(intensity: Float = 1f, centre: Offset = center, ext
         blendMode = BlendMode.Plus,
     )
 
-    val ringBrush = RING_GRAD.brush(cx, cy, scale)
-    drawCircle(ringBrush, radius = 127.5f * scale, center = opticalCore, alpha = facetAlpha, style = Stroke(width = maxOf(0.9f, 2.5f * scale)))
-    drawCircle(ringBrush, radius = 112.5f * scale, center = opticalCore, alpha = facetAlpha, style = Stroke(width = maxOf(1.0f, 2.8f * scale)))
+    if (ringAlpha > 0.005f) {
+        val ringScale = scale * (0.86f + 0.14f * ringReveal.coerceIn(0f, 1f))
+        val ringBrush = RING_GRAD.brush(cx, cy, ringScale)
+        drawCircle(ringBrush, radius = 127.5f * ringScale, center = opticalCore, alpha = ringAlpha, style = Stroke(width = maxOf(0.9f, 2.5f * ringScale)))
+        drawCircle(ringBrush, radius = 112.5f * ringScale, center = opticalCore, alpha = ringAlpha, style = Stroke(width = maxOf(1.0f, 2.8f * ringScale)))
+    }
 
-    STAR_FACETS.forEach { facet ->
-        val path = buildFacetPath(facet.pts, cx, cy, scale)
-        facet.grad?.let { grad ->
-            drawPath(path, brush = grad.brush(cx, cy, scale), alpha = facetAlpha)
-        } ?: facet.solid?.let { color ->
-            drawPath(path, color = color, alpha = facetAlpha)
+    if (spireReach > 0.02f) {
+        val spireScale = scale * spireReach
+        val spireFade = ((spireReach - 0.02f) / 0.22f).coerceIn(0f, 1f)
+        val alpha = facetAlpha * spireFade
+        STAR_FACETS.forEach { facet ->
+            val path = buildFacetPath(facet.pts, cx, cy, spireScale)
+            facet.grad?.let { grad ->
+                drawPath(path, brush = grad.brush(cx, cy, spireScale), alpha = alpha)
+            } ?: facet.solid?.let { color ->
+                drawPath(path, color = color, alpha = alpha)
+            }
         }
     }
 
