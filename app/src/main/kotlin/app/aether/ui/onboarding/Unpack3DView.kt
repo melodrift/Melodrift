@@ -1,0 +1,275 @@
+// Display-clocked touch loop and haptic cues adapted from nOS setup / fundotinc/joyride (KineticView, SkyView).
+// Copyright 2026 Fun Limited Liability Company.
+// SPDX-License-Identifier: Apache-2.0
+package app.aether.ui.onboarding
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.os.Build
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.TextureView
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.widget.Button
+import kotlin.math.hypot
+
+internal fun supportsGles3(context: Context): Boolean {
+    val am = context.getSystemService(ActivityManager::class.java) ?: return false
+    return am.deviceConfigurationInfo.reqGlEsVersion >= 0x30000
+}
+
+/**
+ * Hardware-accelerated OpenGL ES 3.0 TextureView hosting the interactive 3D headphones pouch,
+ * wired over-ear headphones, and faceted silver Melodrift compass star. Uses TextureView so
+ * Compose alpha transitions fade cleanly into Onboarding without SurfaceView punch-through.
+ */
+internal class Unpack3DView(
+    context: Context,
+    private val reduceMotion: () -> Boolean,
+    private val hapticsEnabled: () -> Boolean,
+    private val onProgress: (opening: Boolean, morphed: Boolean, introTimeMs: Float) -> Unit,
+    private val onReadyTap: () -> Unit,
+    private val onFailed: () -> Unit,
+) : TextureView(context), TextureView.SurfaceTextureListener {
+
+    private val motion = Unpack3DMotion(resources.displayMetrics.density)
+    private val renderer = Unpack3DRenderer(motion) {
+        if (isAttachedToWindow) onFailed()
+    }
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val frameTick = Runnable { advance() }
+
+    private var velocity: VelocityTracker? = null
+    private var activePointer = -1
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var visible = false
+    private var lastFrameMs = 0L
+    private var settledA11y = false
+    private var lastToothTick = 0
+    private var firedLand = false
+    private var firedMorph = false
+
+    init {
+        isOpaque = true
+        surfaceTextureListener = this
+        isFocusable = true
+        contentDescription = "Melodrift headphones pouch. Drag across the top zipper to open."
+        setOnClickListener {
+            val shouldStart = synchronized(motion) {
+                if (motion.opening()) false
+                else {
+                    motion.open()
+                    true
+                }
+            }
+            if (shouldStart) {
+                beginOpen()
+            } else if (synchronized(motion) { motion.introTime() >= Unpack3DMotion.BUTTON }) {
+                onReadyTap()
+            }
+        }
+    }
+
+    fun positionStar(centerY: Float, diameter: Float) {
+        synchronized(motion) { motion.layout(centerY, diameter) }
+        renderer.requestRender()
+    }
+
+    override fun getAccessibilityClassName(): CharSequence =
+        if (isClickable) Button::class.java.name else android.widget.ImageView::class.java.name
+
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        renderer.attach(surface, width, height)
+        if (visible) restartFrames()
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        renderer.resize(width, height)
+    }
+
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        pauseFrames()
+        renderer.detach()
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        visible = isVisible
+        pauseFrames()
+        if (isVisible) restartFrames()
+    }
+
+    override fun onDetachedFromWindow() {
+        visible = false
+        pauseFrames()
+        renderer.detach()
+        super.onDetachedFromWindow()
+    }
+
+    private fun pauseFrames() {
+        removeCallbacks(frameTick)
+        lastFrameMs = 0L
+        releasePointer(toss = false)
+    }
+
+    private fun restartFrames() {
+        removeCallbacks(frameTick)
+        lastFrameMs = 0L
+        if (visible) postOnAnimation(frameTick)
+    }
+
+    private fun haptic(kind: Int) {
+        if (hapticsEnabled()) performHapticFeedback(kind)
+    }
+
+    private fun beginOpen() {
+        if (!settledA11y) {
+            settledA11y = true
+            isClickable = false
+            isFocusable = false
+            contentDescription = "Melodrift 3D compass star. Drag to rotate."
+        }
+        haptic(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+        notifyProgress()
+        restartFrames()
+    }
+
+    private fun notifyProgress() {
+        val opening: Boolean
+        val morphed: Boolean
+        val introMs: Float
+        synchronized(motion) {
+            opening = motion.opening()
+            morphed = motion.morphed()
+            introMs = motion.introTime()
+        }
+        onProgress(opening, morphed, introMs)
+    }
+
+    private fun advance() {
+        if (!visible) return
+        val now = SystemClock.uptimeMillis()
+        val animate = !reduceMotion()
+        val dt = if (lastFrameMs == 0L) 0f else (now - lastFrameMs).coerceAtMost(64L).toFloat()
+        lastFrameMs = now
+        val wasLanded: Boolean
+        val wasMorphed: Boolean
+        val nowLanded: Boolean
+        val nowMorphed: Boolean
+        val opening: Boolean
+        synchronized(motion) {
+            wasLanded = motion.landed()
+            wasMorphed = motion.morphed()
+            motion.advance(dt, animate)
+            nowLanded = motion.landed()
+            nowMorphed = motion.morphed()
+            opening = motion.opening()
+        }
+        if (animate && !wasLanded && nowLanded && !firedLand) {
+            firedLand = true
+            haptic(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.CLOCK_TICK)
+        }
+        if (animate && !wasMorphed && nowMorphed && !firedMorph) {
+            firedMorph = true
+            haptic(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+        }
+        if (opening) notifyProgress()
+        renderer.requestRender()
+        if (visible && animate && motion.needsFrames()) {
+            postOnAnimation(frameTick)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            releasePointer(toss = false)
+            downX = event.x
+            downY = event.y
+            moved = false
+            val grippedTear: Boolean
+            val holding: Boolean
+            val readyToContinue: Boolean
+            synchronized(motion) {
+                readyToContinue = motion.introTime() >= Unpack3DMotion.BUTTON
+                grippedTear = motion.down(event.x, event.y)
+                holding = motion.holding()
+            }
+            if (!holding) {
+                if (readyToContinue) {
+                    onReadyTap()
+                    return true
+                }
+                return false
+            }
+            parent?.requestDisallowInterceptTouchEvent(true)
+            activePointer = event.getPointerId(0)
+            velocity = VelocityTracker.obtain().also { it.addMovement(event) }
+            if (grippedTear) {
+                haptic(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.GESTURE_START else HapticFeedbackConstants.CLOCK_TICK)
+            }
+            restartFrames()
+            return true
+        }
+
+        val vt = velocity ?: return false
+        vt.addMovement(event)
+        val idx = event.findPointerIndex(activePointer)
+        if (action == MotionEvent.ACTION_CANCEL || idx < 0 || (action == MotionEvent.ACTION_POINTER_UP && idx == event.actionIndex)) {
+            releasePointer(toss = false)
+            return true
+        }
+        if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+            val x = event.getX(idx)
+            val y = event.getY(idx)
+            if (hypot((x - downX).toDouble(), (y - downY).toDouble()) > touchSlop) moved = true
+            val opened: Boolean
+            val toothNow: Int
+            synchronized(motion) {
+                opened = motion.move(x, y)
+                toothNow = (motion.torn() * 10f).toInt()
+            }
+            if (opened) {
+                beginOpen()
+            } else if (toothNow != lastToothTick) {
+                lastToothTick = toothNow
+                haptic(if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.CLOCK_TICK)
+            }
+            if (action == MotionEvent.ACTION_UP) releasePointer(toss = true)
+            if (reduceMotion()) advance()
+            renderer.requestRender()
+        }
+        return true
+    }
+
+    private fun releasePointer(toss: Boolean) {
+        val vt = velocity ?: return
+        var vx = 0f
+        var vy = 0f
+        if (toss && !reduceMotion()) {
+            vt.computeCurrentVelocity(1000)
+            vx = vt.getXVelocity(activePointer)
+            vy = vt.getYVelocity(activePointer)
+        }
+        vt.recycle()
+        velocity = null
+        activePointer = -1
+        synchronized(motion) {
+            motion.up(if (moved) vx else 0f, if (moved) vy else 0f)
+        }
+        parent?.requestDisallowInterceptTouchEvent(false)
+        if (!moved && toss) {
+            val opening = synchronized(motion) { motion.opening() }
+            if (!opening) performClick()
+            else if (synchronized(motion) { motion.introTime() >= Unpack3DMotion.BUTTON }) onReadyTap()
+        }
+    }
+}

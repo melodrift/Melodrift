@@ -1,0 +1,169 @@
+package app.aether.ui.onboarding
+
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class Unpack3DTest {
+    @Test
+    fun everyMeshHasValidIndicesFiniteNormalsAndUnitLengths() {
+        val meshes = listOf(
+            "pouch_body" to Unpack3DMesh.POUCH_BODY,
+            "pouch_strip" to Unpack3DMesh.POUCH_STRIP,
+            "headphones" to Unpack3DMesh.HEADPHONES,
+            "star" to Unpack3DMesh.STAR,
+        )
+        for ((name, mesh) in meshes) {
+            assertTrue(mesh.vertices.isNotEmpty(), "$name has vertices")
+            assertTrue(mesh.indices.isNotEmpty(), "$name has indices")
+            assertEquals(0, mesh.indices.size % 3, "$name triangles divisible by 3")
+            val vertCount = mesh.vertices.size / Unpack3DMesh.STRIDE
+            for (idx in mesh.indices) {
+                assertTrue(idx in 0 until vertCount, "$name index $idx in range")
+            }
+            for (i in 0 until vertCount) {
+                val p = i * Unpack3DMesh.STRIDE
+                for (k in 0 until Unpack3DMesh.STRIDE) {
+                    assertTrue(mesh.vertices[p + k].isFinite(), "$name vertex $i[$k] finite")
+                }
+                val nx = mesh.vertices[p + 3]
+                val ny = mesh.vertices[p + 4]
+                val nz = mesh.vertices[p + 5]
+                val len = sqrt(nx * nx + ny * ny + nz * nz)
+                assertTrue(len > 0.9f && len < 1.1f, "$name vertex $i normal length $len")
+            }
+        }
+        assertTrue(Unpack3DMesh.HEADPHONES.supportPoints.isNotEmpty())
+        assertEquals(0, Unpack3DMesh.HEADPHONES.supportPoints.size % 3)
+    }
+
+    @Test
+    fun partialTearCanBePickedUpFromEitherFace() {
+        val frame = Unpack3DMotion.Frame()
+        for (turn in floatArrayOf(0f, 1.95f, 3.14f, -2.1f)) {
+            val m = Unpack3DMotion(dp = 1f)
+            m.resize(412, 829)
+            m.layout(315f, 178f)
+            m.advance(400f, animate = true)
+            m.sample(frame)
+
+            assertFalse(m.down(206f, 414f))
+            m.move(206f + turn * frame.bag.radius / 1.9f, 414f)
+            m.up(0f, 0f)
+            m.sample(frame)
+            assertEquals(0f, m.torn(), 0.001f)
+
+            val dotX = frame.dotX
+            val dotY = frame.dotY
+            assertTrue(m.down(dotX, dotY))
+            m.advance(Unpack3DMotion.SQUARE_MS, animate = true)
+            val end = 206f + frame.bag.radius * Unpack3DMotion.END
+            m.move((dotX + end) * 0.5f, dotY)
+            m.move(dotX, dotY)
+            m.up(0f, 0f)
+            m.advance(2500f, animate = true)
+            m.sample(frame)
+            assertEquals(0.5f, m.torn(), 0.02f)
+
+            assertTrue(m.down(frame.dotX, frame.dotY))
+            assertTrue(m.move(end, frame.dotY))
+            assertTrue(m.opening())
+            assertFalse(m.down(dotX, dotY))
+        }
+    }
+
+    @Test
+    fun headphonesDropRespectsFloorSupportAndBounces() {
+        val m = Unpack3DMotion(dp = 1f)
+        val f = Unpack3DMotion.Frame()
+        m.resize(412, 829)
+        m.layout(300f, 178f)
+        m.open()
+        m.advance(350f + Unpack3DMotion.POUR_MS, animate = true)
+
+        var landings = 0
+        var grounded = false
+        val pts = Unpack3DMesh.HEADPHONES.supportPoints
+        while (m.introTime() < 0f && m.torn() >= 0.99f) {
+            m.sample(f)
+            if (f.headphones.radius > 0f && f.morphConverge == 0f && f.contact > 0f) {
+                val r = f.headphones.rotation
+                var bottom = 0f
+                var i = 0
+                while (i + 2 < pts.size) {
+                    val wy = r[1] * pts[i] + r[4] * pts[i + 1] + r[7] * pts[i + 2]
+                    val denom = (1f + f.taper * wy).coerceAtLeast(0.35f)
+                    bottom = max(bottom, -wy * f.squash / denom)
+                    i += 3
+                }
+                val gap = (f.floor - f.headphones.y) / f.headphones.radius - bottom
+                assertTrue(gap > -0.04f, "headphones penetrated floor: $gap")
+                if (f.contact >= 0.99f && !grounded) landings++
+                grounded = f.contact >= 0.99f
+            }
+            m.advance(1000f / 120f, animate = true)
+        }
+        assertTrue(landings >= 2, "expected multiple floor contacts, got $landings")
+    }
+
+    @Test
+    fun morphTransitionsHeadphonesIntoFullStarAndInteractiveIdle() {
+        val m = Unpack3DMotion(dp = 1f)
+        val f = Unpack3DMotion.Frame()
+        m.resize(412, 829)
+        m.layout(300f, 178f)
+        m.open()
+
+        m.advance(350f + Unpack3DMotion.MORPH_START, animate = true)
+        m.sample(f)
+        assertEquals(1f, f.headphonesAlpha, 0.01f)
+        assertEquals(0f, f.starReach, 0.01f)
+
+        m.advance(Unpack3DMotion.MORPH_MS * 0.42f, animate = true)
+        m.sample(f)
+        assertTrue(f.coreFlash > 0.85f)
+        assertTrue(f.starRing > 0.4f)
+
+        m.advance(Unpack3DMotion.MORPH_MS * 0.70f, animate = true)
+        m.sample(f)
+        assertEquals(0f, f.headphonesAlpha, 0.01f)
+        assertEquals(1f, f.starReach, 0.02f)
+        assertEquals(1f, f.starRing, 0.01f)
+        assertEquals(1f, f.starAlpha, 0.01f)
+
+        // Interactive 3D star orbit spin decays smoothly back to facing front.
+        m.advance(Unpack3DMotion.READ, animate = true)
+        m.sample(f)
+        assertFalse(m.down(10f, 10f))
+        m.down(f.star.x, f.star.y)
+        m.move(f.star.x + 120f, f.star.y + 40f)
+        m.up(900f, 120f)
+        m.advance(16f, animate = true)
+        m.sample(f)
+        val turnedYaw = abs(f.star.yaw)
+        assertTrue(turnedYaw > 0.2f, "expected star to spin when dragged, got $turnedYaw")
+        m.advance(2500f, animate = true)
+        m.sample(f)
+        assertTrue(abs(kotlin.math.sin((f.star.yaw * 0.5f).toDouble())) < 0.2, "expected star to settle facing front, got ${f.star.yaw}")
+    }
+
+    @Test
+    fun reducedMotionSettlesDirectlyToRevealedStar() {
+        val m = Unpack3DMotion(dp = 1f)
+        val f = Unpack3DMotion.Frame()
+        m.resize(400, 700)
+        m.layout(260f, 172f)
+        m.open()
+        m.advance(0f, animate = false)
+        m.sample(f)
+        assertTrue(m.done())
+        assertEquals(0f, f.bag.radius, 0f)
+        assertEquals(0f, f.headphonesAlpha, 0f)
+        assertEquals(1f, f.starAlpha, 0f)
+        assertEquals(260f, f.star.y, 12f)
+    }
+}

@@ -59,3 +59,9 @@
   Project's, Apache License 2.0). What AETHER changed is noted at the head of each file.
 - **Sleep timer, moving songs in Up Next, and the songs that keep the music going**: from BitChord (`SleepTimer.kt`,
   `PlayerQueue.kt`, `QueueBuilder.kt`; GPL-3.0), in `player/.../SleepTimer.kt`, Now Playing's Up Next and `Station.kt`.
+- **Interactive 3D unboxing opening** (`app/.../ui/onboarding/Unpack3DMesh.kt`, `Unpack3DMotion.kt`,
+  `Unpack3DShaders.kt`, `Unpack3DRenderer.kt`, `Unpack3DView.kt`): pouch relief, tear deformation, studio reflection
+  lighting, damped orbit physics, and floor-support bounce adapted from **nOS setup / Joyride**
+  (`github.com/fundotinc/joyride`, Copyright 2026 Fun Limited Liability Company, Apache License 2.0); each file keeps
+  its notice. Rebuilt for Melodrift with a matte obsidian & brushed silver headphones pouch, 3D wired over-ear
+  headphones with dynamic 3D cable whip and 3.5mm TRS jack, and a 3D faceted silver compass star morph on `TextureView`.

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import app.aether.core.designsystem.component.GlassButton
 import app.aether.core.designsystem.component.LocalHaptics
 import app.aether.core.designsystem.component.Txt
@@ -68,6 +70,7 @@ import app.aether.core.designsystem.theme.Ink
 import app.aether.core.designsystem.theme.Motion
 import app.aether.core.designsystem.theme.Space
 import app.aether.core.designsystem.theme.Type
+import app.aether.ui.common.LocalContainer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -76,13 +79,153 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * First-install interactive opening: a matte black & brushed silver headphones carry pouch floats
- * over pure black. Dragging the silver zipper pull unzips the pouch; sleek wired over-ear
- * headphones with a 3.5mm cable emerge, bounce on the floor glow, rise to center stage, and
- * transform into the Melodrift star logo.
+ * First-install interactive opening: uses real-time OpenGL ES 3.0 3D meshes (matte black & brushed
+ * silver headphones pouch that orbits in 3D and tears open, wired over-ear headphones with a
+ * flexible 3D braided cable & 3.5mm TRS jack that tumble out and bounce on the floor light pool,
+ * then morph into a live interactive 3D faceted silver Melodrift compass star), with a Compose
+ * Canvas fallback if GLES 3.0 is unavailable.
  */
 @Composable
 fun UnpackOpening(
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val hasGles3 = remember(context) { supportsGles3(context) }
+    var glFailed by remember { mutableStateOf(false) }
+
+    if (hasGles3 && !glFailed) {
+        Unpack3DStage(
+            onDone = onDone,
+            onFallback = { glFailed = true },
+            modifier = modifier,
+        )
+    } else {
+        UnpackCanvasFallback(
+            onDone = onDone,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun Unpack3DStage(
+    onDone: () -> Unit,
+    onFallback: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduce = LocalReduceMotion.current
+    val container = LocalContainer.current
+    val haptics = LocalHaptics.current
+    val density = LocalDensity.current
+
+    var opening by remember { mutableStateOf(false) }
+    var introTimeMs by remember { mutableFloatStateOf(-1f) }
+    var doneTriggered by remember { mutableStateOf(false) }
+
+    fun triggerContinue() {
+        if (doneTriggered) return
+        doneTriggered = true
+        haptics.light()
+        onDone()
+    }
+
+    val greetingAlpha = if (introTimeMs >= 0f) {
+        Unpack3DMotion.ease(Unpack3DMotion.HI, Unpack3DMotion.HI + Unpack3DMotion.REVEAL_MS, introTimeMs)
+    } else 0f
+    val buttonAlpha = if (introTimeMs >= 0f) {
+        Unpack3DMotion.ease(Unpack3DMotion.BUTTON, Unpack3DMotion.BUTTON + Unpack3DMotion.REVEAL_MS, introTimeMs)
+    } else 0f
+    val hintAlpha = if (opening) 0f else 1f
+
+    BoxWithConstraints(modifier.fillMaxSize().background(Ink.Black)) {
+        val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
+        val starDiameterDp = minOf(maxWidth * 0.44f, 178.dp)
+        val starDiameterPx = with(density) { starDiameterDp.toPx() }
+        val heroCenterYPx = heightPx * 0.36f
+        val greetingTopPx = heroCenterYPx + starDiameterPx * 0.56f
+
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                Unpack3DView(
+                    context = ctx,
+                    reduceMotion = { reduce },
+                    hapticsEnabled = { container.settings.haptics.value },
+                    onProgress = { isOpening, _, introMs ->
+                        if (isOpening && !opening) opening = true
+                        if (introMs != introTimeMs) introTimeMs = introMs
+                    },
+                    onReadyTap = ::triggerContinue,
+                    onFailed = onFallback,
+                ).apply {
+                    positionStar(heroCenterYPx, starDiameterPx)
+                }
+            },
+            update = { view ->
+                view.positionStar(heroCenterYPx, starDiameterPx)
+            },
+        )
+
+        if (greetingAlpha > 0.004f) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .offset { IntOffset(0, greetingTopPx.roundToInt()) }
+                    .graphicsLayer {
+                        alpha = greetingAlpha
+                        translationY = (1f - greetingAlpha) * 16.dp.toPx()
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Txt("Melodrift", MastheadStyle, align = TextAlign.Center)
+                Spacer(Modifier.height(6.dp))
+                Txt(
+                    "A private room for music",
+                    Type.Aside,
+                    color = Ink.Grey,
+                    align = TextAlign.Center,
+                )
+            }
+        }
+
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                .padding(horizontal = Space.edge)
+                .padding(bottom = 26.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!opening && hintAlpha > 0.01f) {
+                Txt(
+                    text = "Drag the silver dot to open · spin the pouch",
+                    style = Type.Meta.copy(fontSize = 14.sp),
+                    color = Ink.Grey,
+                    align = TextAlign.Center,
+                    modifier = Modifier.graphicsLayer { alpha = hintAlpha },
+                )
+            } else if (buttonAlpha > 0.004f) {
+                GlassButton(
+                    text = "Continue",
+                    onClick = ::triggerContinue,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = buttonAlpha
+                            translationY = (1f - buttonAlpha) * 20.dp.toPx()
+                        },
+                    lit = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnpackCanvasFallback(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -232,37 +375,21 @@ fun UnpackOpening(
                     else -> null
                 }
 
-                // 1. Floor studio shadow/horizon glow
-                val shadowScale: Float
-                val shadowAlpha: Float
-                when {
-                    phase == UnpackPhase.Sealed || phase == UnpackPhase.Unzipping -> {
-                        shadowScale = 1.0f - 0.08f * unzip.value
-                        shadowAlpha = 0.42f
-                    }
-                    phase == UnpackPhase.Ejecting -> {
-                        val p = eject.value
-                        shadowScale = UnpackPhysics.lerp(0.92f, 0.48f, p)
-                        shadowAlpha = UnpackPhysics.lerp(0.42f, 0.24f, p)
-                    }
-                    phase == UnpackPhase.Dropping && dropPose != null -> {
-                        shadowScale = dropPose.shadowScale
-                        shadowAlpha = dropPose.shadowAlpha * 0.62f
-                    }
-                    phase == UnpackPhase.Headphones -> {
-                        val l = lift.value
-                        shadowScale = UnpackPhysics.lerp(1f, 0.72f, l)
-                        shadowAlpha = UnpackPhysics.lerp(0.62f, 0.30f, l)
-                    }
-                    phase == UnpackPhase.Morphing -> {
-                        val m = morph.value
-                        shadowScale = UnpackPhysics.lerp(0.72f, 0.85f, m)
-                        shadowAlpha = UnpackPhysics.lerp(0.30f, 0.16f, m)
-                    }
-                    else -> {
-                        shadowScale = 0.85f
-                        shadowAlpha = 0.16f
-                    }
+                val shadowScale = when {
+                    phase == UnpackPhase.Sealed || phase == UnpackPhase.Unzipping -> 1f - 0.08f * unzip.value
+                    phase == UnpackPhase.Ejecting -> UnpackPhysics.lerp(0.92f, 0.48f, eject.value)
+                    phase == UnpackPhase.Dropping && dropPose != null -> dropPose.shadowScale
+                    phase == UnpackPhase.Headphones -> UnpackPhysics.lerp(1f, 0.72f, lift.value)
+                    phase == UnpackPhase.Morphing -> UnpackPhysics.lerp(0.72f, 0.85f, morph.value)
+                    else -> 0.85f
+                }
+                val shadowAlpha = when {
+                    phase == UnpackPhase.Sealed || phase == UnpackPhase.Unzipping -> 0.42f
+                    phase == UnpackPhase.Ejecting -> UnpackPhysics.lerp(0.42f, 0.24f, eject.value)
+                    phase == UnpackPhase.Dropping && dropPose != null -> dropPose.shadowAlpha * 0.62f
+                    phase == UnpackPhase.Headphones -> UnpackPhysics.lerp(0.62f, 0.30f, lift.value)
+                    phase == UnpackPhase.Morphing -> UnpackPhysics.lerp(0.30f, 0.16f, morph.value)
+                    else -> 0.16f
                 }
 
                 Canvas(Modifier.fillMaxSize()) {
@@ -283,7 +410,6 @@ fun UnpackOpening(
                     }
                 }
 
-                // 2. Interactive Matte Black & Brushed Silver Headphones Pouch
                 val pouchVisible = phase == UnpackPhase.Sealed ||
                     phase == UnpackPhase.Unzipping ||
                     (phase == UnpackPhase.Ejecting && (ejectPose?.pouchAlpha ?: 0f) > 0.01f)
@@ -425,7 +551,6 @@ fun UnpackOpening(
                     }
                 }
 
-                // 3. Wired Over-Ear Headphones -> Melodrift Star Logo Transformation
                 val showObject = phase == UnpackPhase.Ejecting ||
                     phase == UnpackPhase.Dropping ||
                     phase == UnpackPhase.Headphones ||
@@ -441,59 +566,37 @@ fun UnpackOpening(
                     val squashY: Float
                     val cableLagY: Float
                     val cableSwayX: Float
-
                     when {
                         phase == UnpackPhase.Ejecting && ejectPose != null -> {
                             objY = UnpackPhysics.lerp(pouchCenterY, floorCenterY, ejectPose.headphonesYFraction)
                             objScale = ejectPose.headphonesScale
                             objRotZ = ejectPose.headphonesRotateZDeg
                             objAlpha = ejectPose.headphonesAlpha
-                            squashX = 1f
-                            squashY = 1f
-                            cableLagY = ejectPose.cableLagY
-                            cableSwayX = 0f
+                            squashX = 1f; squashY = 1f; cableLagY = ejectPose.cableLagY; cableSwayX = 0f
                         }
                         phase == UnpackPhase.Dropping && dropPose != null -> {
                             objY = UnpackPhysics.lerp(pouchCenterY, floorCenterY, dropPose.yFraction)
                             objScale = dropPose.scale
                             objRotZ = dropPose.rotateZDeg
                             objAlpha = 1f
-                            squashX = dropPose.squashX
-                            squashY = dropPose.squashY
-                            cableLagY = dropPose.cableLagY
-                            cableSwayX = dropPose.cableSwayX
+                            squashX = dropPose.squashX; squashY = dropPose.squashY
+                            cableLagY = dropPose.cableLagY; cableSwayX = dropPose.cableSwayX
                         }
                         phase == UnpackPhase.Headphones -> {
                             val l = lift.value
                             objY = UnpackPhysics.lerp(floorCenterY, heroTargetY, l)
                             objScale = UnpackPhysics.lerp(0.95f, 1.06f, l)
-                            objRotZ = 0f
-                            objAlpha = 1f
-                            squashX = 1f
-                            squashY = 1f
-                            cableLagY = 0f
-                            cableSwayX = 0f
+                            objRotZ = 0f; objAlpha = 1f; squashX = 1f; squashY = 1f; cableLagY = 0f; cableSwayX = 0f
                         }
                         phase == UnpackPhase.Morphing -> {
                             val m = morph.value
                             objY = heroTargetY
                             objScale = UnpackPhysics.lerp(1.06f, 1.0f, UnpackPhysics.smoothstep(0f, 0.55f, m))
-                            objRotZ = 0f
-                            objAlpha = 1f
-                            squashX = 1f
-                            squashY = 1f
-                            cableLagY = 0f
-                            cableSwayX = 0f
+                            objRotZ = 0f; objAlpha = 1f; squashX = 1f; squashY = 1f; cableLagY = 0f; cableSwayX = 0f
                         }
                         else -> {
-                            objY = heroTargetY
-                            objScale = 1f
-                            objRotZ = 0f
-                            objAlpha = 1f
-                            squashX = 1f
-                            squashY = 1f
-                            cableLagY = 0f
-                            cableSwayX = 0f
+                            objY = heroTargetY; objScale = 1f; objRotZ = 0f; objAlpha = 1f
+                            squashX = 1f; squashY = 1f; cableLagY = 0f; cableSwayX = 0f
                         }
                     }
 
@@ -509,17 +612,9 @@ fun UnpackOpening(
                     ) {
                         val centerPt = Offset(size.width * 0.5f, size.height * 0.5f)
                         if (phase == UnpackPhase.Revealed) {
-                            drawLightCross(
-                                intensity = 1f,
-                                centre = centerPt,
-                                extent = starExtent,
-                            )
+                            drawLightCross(intensity = 1f, centre = centerPt, extent = starExtent)
                         } else {
-                            val blendedExtent = UnpackPhysics.lerp(
-                                headphonesExtent,
-                                starExtent,
-                                morphState?.converge ?: 0f,
-                            )
+                            val blendedExtent = UnpackPhysics.lerp(headphonesExtent, starExtent, morphState?.converge ?: 0f)
                             drawWiredHeadphones(
                                 centre = centerPt,
                                 extent = blendedExtent,
@@ -532,7 +627,6 @@ fun UnpackOpening(
                     }
                 }
 
-                // 4. Revealed Greeting: "Melodrift" script + subtle subtitle beneath settled star
                 if (phase == UnpackPhase.Revealed) {
                     val rev = reveal.value
                     val greetingTopPx = heroTargetY + starExtent * 0.52f
@@ -548,18 +642,12 @@ fun UnpackOpening(
                     ) {
                         Txt("Melodrift", MastheadStyle, align = TextAlign.Center)
                         Spacer(Modifier.height(6.dp))
-                        Txt(
-                            "A private room for music",
-                            Type.Aside,
-                            color = Ink.Grey,
-                            align = TextAlign.Center,
-                        )
+                        Txt("A private room for music", Type.Aside, color = Ink.Grey, align = TextAlign.Center)
                     }
                 }
             }
         },
         overlay = {
-            // 5. Bottom prompt (while sealed/unzipping) or Continue glass key (once revealed)
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
