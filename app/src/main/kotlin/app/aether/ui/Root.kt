@@ -117,16 +117,16 @@ fun AetherRoot(container: Container, playBoot: Boolean, systemReducesMotion: Boo
     val simpleGlass by container.settings.simpleGlass.collectAsStateWithLifecycle()
     val haptics = remember(view) { Haptics(view) { container.settings.haptics.value } }
     val scope = rememberCoroutineScope()
-    val arrival = remember { Arrival().apply { if (playBoot && container.settings.onboarded.value && !previewWelcome) cornerAlpha = 0f } }
     // Previewing (debug builds), the first-time opening is shown as if freshly installed and nothing is saved.
     val welcomed = container.settings.onboarded.value && !previewWelcome
     val unpacked = container.settings.unpacked.value && !previewWelcome
-    val showBootOnStart = playBoot && (welcomed || unpacked)
+    val showBootOnStart = playBoot && unpacked
+    val arrival = remember { Arrival().apply { if (showBootOnStart && welcomed) cornerAlpha = 0f } }
     var stage by remember {
         mutableStateOf(
             when {
-                welcomed -> if (showBootOnStart) Stage.Boot else Stage.App
                 !unpacked -> Stage.Unpack
+                welcomed -> if (showBootOnStart) Stage.Boot else Stage.App
                 showBootOnStart -> Stage.Boot
                 else -> Stage.Welcome
             },
@@ -213,8 +213,13 @@ fun AetherRoot(container: Container, playBoot: Boolean, systemReducesMotion: Boo
                 UnpackOpening(
                     onDone = {
                         if (!previewWelcome) container.settings.setUnpacked()
-                        cameFromUnpack = true
-                        stage = Stage.Welcome
+                        if (welcomed) {
+                            arrival.cornerAlpha = 1f
+                            stage = Stage.App
+                        } else {
+                            cameFromUnpack = true
+                            stage = Stage.Welcome
+                        }
                         unpackClosing = true
                         scope.launch {
                             unpackAlpha.animateTo(0f, tween(650, easing = Motion.Editorial))
