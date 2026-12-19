@@ -211,7 +211,7 @@ private fun Unpack3DStage(
                 )
             } else if (earphonesInteractive) {
                 Txt(
-                    text = "Spin the earphones · flick the cable",
+                    text = "Pull either earbud · stretch the cord · pinch to flex",
                     style = Type.Meta.copy(fontSize = 14.sp),
                     color = Ink.Grey,
                     align = TextAlign.Center,

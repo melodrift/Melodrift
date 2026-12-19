@@ -18,7 +18,10 @@ uniform vec4 object;      // center x, y in px, model radius, depth offset z
 uniform mat3 rotation;
 uniform vec4 tear;        // tip along seam (-1..1), facing side, detached strip, opening mouth
 uniform vec3 body;        // squash, taper, bend
-uniform vec3 cableWhip;   // dynamic 3D lag/sway applied to flexible cable loop
+uniform vec3 cableWhip;   // dynamic 3D lag/sway applied to flexible braided cable loop
+uniform vec4 hpLeftFlex;  // independent Left earbud swing/stretch (dx, dy, dz, tiltZ)
+uniform vec4 hpRightFlex; // independent Right earbud swing/stretch (dx, dy, dz, tiltZ)
+uniform vec4 hpBodyFlex;  // whole-earphone flex (bendX, bendZ, twistY, spread)
 uniform vec4 morph;       // hpConverge, starReach, starRing, starSheen
 uniform float floorY;     // floor screen Y px (<= 0 disables cable clamp)
 uniform highp int part;   // 0=pouch, 1=strip, 2=earphones, 3=logo
@@ -65,6 +68,52 @@ void squashBody(inout vec3 p, inout vec3 n) {
     n.y = (n.y - dot(n.xz, slope)) / max(0.25, vertical);
 }
 
+vec3 deformEarphone(vec3 p0, float cableMask) {
+    vec3 p = p0;
+    // Smooth L/R branch blend (0=left earbud & stem, 1=right earbud & stem, 0.5=center bottom loop).
+    float rightMix = smoothstep(-0.32, 0.32, p0.x);
+    float leftMix = 1.0 - rightMix;
+    float upperMask = smoothstep(-0.78, 0.32, p0.y);
+    float earMask = smoothstep(-0.22, 0.56, p0.y);
+
+    // 1. Independent Left / Right earbud swing, tilt around neck pivot, and stretch.
+    vec2 lRel = p.xy - vec2(-0.54, 0.42);
+    float lAng = hpLeftFlex.w * earMask * leftMix;
+    float lcs = cos(lAng), lsn = sin(lAng);
+    vec2 lRot = vec2(lcs * lRel.x - lsn * lRel.y, lsn * lRel.x + lcs * lRel.y) + vec2(-0.54, 0.42);
+    p.xy = mix(p.xy, lRot, leftMix * earMask);
+
+    vec2 rRel = p.xy - vec2(0.54, 0.42);
+    float rAng = hpRightFlex.w * earMask * rightMix;
+    float rcs = cos(rAng), rsn = sin(rAng);
+    vec2 rRot = vec2(rcs * rRel.x - rsn * rRel.y, rsn * rRel.x + rcs * rRel.y) + vec2(0.54, 0.42);
+    p.xy = mix(p.xy, rRot, rightMix * earMask);
+
+    vec3 branchDelta = mix(hpLeftFlex.xyz, hpRightFlex.xyz, rightMix);
+    p += branchDelta * upperMask;
+
+    // 2. Elastic spread/pinch across both earbuds and stems.
+    p.x += p0.x * hpBodyFlex.w * (0.28 + 0.72 * upperMask);
+
+    // 3. Whole-body soft bow/S-curve bend & helical torsional twist along Y.
+    float bendProfile = (p0.y + 0.15) * (p0.y + 0.15) * 0.55 + 0.18 * sin(p0.y * 2.8);
+    p.x += hpBodyFlex.x * bendProfile;
+    p.z += hpBodyFlex.y * bendProfile;
+    float twistAng = hpBodyFlex.z * (p0.y + 0.35);
+    float tcs = cos(twistAng), tsn = sin(twistAng);
+    p.xz = mat2(tcs, -tsn, tsn, tcs) * p.xz;
+
+    // 4. Curved flexible bottom braided loop & 3.5mm jack whip.
+    if (cableMask > 0.005) {
+        float w = cableMask * cableMask;
+        float arcWave = sin(p0.x * 2.4) * 0.18;
+        p += cableWhip * w;
+        p.y += cableWhip.x * arcWave * w;
+        p.z += cableWhip.y * arcWave * w * 0.75;
+    }
+    return p;
+}
+
 void main() {
     vec3 p = point;
     vec3 n = normal;
@@ -99,8 +148,23 @@ void main() {
 
     float cableMask = 0.0;
     if (part == 2) {
-        cableMask = (useTripo != 0) ? smoothstep(0.18, -0.95, point.y) : pattern.y;
-        if (cableMask > 0.005) {
+        cableMask = (useTripo != 0) ? smoothstep(0.32, -0.95, point.y) : pattern.y;
+        bool hasFlex = (dot(hpLeftFlex, hpLeftFlex) + dot(hpRightFlex, hpRightFlex) +
+            dot(hpBodyFlex, hpBodyFlex) + dot(cableWhip, cableWhip)) > 1e-6;
+        if (useTripo != 0 && hasFlex) {
+            vec3 baseP = deformEarphone(point, cableMask);
+            vec3 upRef = abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+            vec3 t1 = normalize(cross(upRef, normal));
+            vec3 t2 = cross(normal, t1);
+            float eps = 0.005;
+            vec3 p1 = point + t1 * eps;
+            vec3 p2 = point + t2 * eps;
+            float cm1 = smoothstep(0.32, -0.95, p1.y);
+            float cm2 = smoothstep(0.32, -0.95, p2.y);
+            vec3 cn = cross(deformEarphone(p1, cm1) - baseP, deformEarphone(p2, cm2) - baseP);
+            p = baseP;
+            if (dot(cn, cn) > 1e-10) n = normalize(cn);
+        } else if (cableMask > 0.005) {
             float w = cableMask * cableMask;
             p += cableWhip * w;
         }

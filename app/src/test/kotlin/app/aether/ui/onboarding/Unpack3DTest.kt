@@ -285,6 +285,71 @@ class Unpack3DTest {
     }
 
     @Test
+    fun earphonesFlexIndependentlyPerEarbudCordAndTwoFingerPinch() {
+        val m = Unpack3DMotion(dp = 1f)
+        val f = Unpack3DMotion.Frame()
+        m.resize(412, 829)
+        m.layout(300f, 178f)
+        m.open()
+        m.advance(350f + Unpack3DMotion.SHOWCASE + 200f, animate = true)
+        m.sample(f)
+
+        // 1. Grab and pull LEFT earbud -> left flex & tilt lead while cord bends.
+        val leftX = f.headphones.x - f.headphones.radius * 0.55f
+        val earY = f.headphones.y - f.headphones.radius * 0.55f
+        m.down(leftX, earY)
+        m.move(leftX - 42f, earY - 28f)
+        m.sample(f)
+        assertTrue(abs(f.leftFlexX) > 0.15f && abs(f.leftFlexY) > 0.12f, "left earbud should flex independently")
+        assertTrue(abs(f.leftTiltZ) > 0.15f, "left earbud should tilt around its neck pivot")
+        assertTrue(abs(f.bodyBendX) > 0.05f, "cord body should bend with earbud pull")
+        m.up(0f, 0f)
+
+        // 2. Grab and pull RIGHT earbud -> right flex moves independently.
+        m.advance(80f, animate = true)
+        m.sample(f)
+        val rightX = f.headphones.x + f.headphones.radius * 0.55f
+        m.down(rightX, earY)
+        m.move(rightX + 44f, earY + 24f)
+        m.sample(f)
+        assertTrue(abs(f.rightFlexX) > 0.15f && abs(f.rightTiltZ) > 0.15f, "right earbud should flex independently")
+        m.up(0f, 0f)
+
+        // 3. Grab lower braided cord loop & yank down -> tethers both earbuds downward & narrows spread.
+        m.advance(80f, animate = true)
+        m.sample(f)
+        val cordY = f.headphones.y + f.headphones.radius * 0.55f
+        m.down(f.headphones.x, cordY)
+        m.sample(f)
+        val leftBeforeYank = f.leftFlexY
+        val rightBeforeYank = f.rightFlexY
+        m.move(f.headphones.x + 28f, cordY + 50f)
+        m.sample(f)
+        assertTrue(f.cableWhipY < -0.15f, "cable loop should stretch downward")
+        assertTrue(
+            f.leftFlexY < leftBeforeYank - 0.08f && f.rightFlexY < rightBeforeYank - 0.08f,
+            "yanking cord should tether both earbuds downward (L: $leftBeforeYank -> ${f.leftFlexY}, R: $rightBeforeYank -> ${f.rightFlexY})",
+        )
+        m.up(0f, 0f)
+
+        // 4. Two-finger pinch stretch & counter-twist flexes spread + helical twist.
+        m.sample(f)
+        val spreadBefore = f.bodySpread
+        val twistBefore = f.bodyTwistY
+        m.pinch(spreadDelta = 0.45f, twistDelta = 0.32f)
+        m.sample(f)
+        assertTrue(f.bodySpread > spreadBefore + 0.2f, "pinch should spread both earbuds & stems ($spreadBefore -> ${f.bodySpread})")
+        assertTrue(f.bodyTwistY > twistBefore + 0.25f, "twist should apply helical torque along Y ($twistBefore -> ${f.bodyTwistY})")
+        m.up(0f, 0f)
+
+        // 5. After release + morph, all flex relaxes cleanly into the 3D logo.
+        m.advance(Unpack3DMotion.RELEASE_MORPH_DELAY_MS + Unpack3DMotion.MORPH_MS + 50f, animate = true)
+        m.sample(f)
+        assertEquals(0f, f.headphonesAlpha, 0.01f)
+        assertEquals(1f, f.starAlpha, 0.01f)
+    }
+
+    @Test
     fun shadersStartWithVersion300EsAndAvoidUnsafePow() {
         val shaders = listOf(
             "VERTEX" to Unpack3DShaders.VERTEX,

@@ -14,6 +14,7 @@ import android.view.TextureView
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.widget.Button
+import kotlin.math.atan2
 import kotlin.math.hypot
 
 internal fun supportsGles3(context: Context): Boolean {
@@ -55,6 +56,9 @@ internal class Unpack3DView(
     private var firedLand = false
     private var firedMorph = false
     private var grabbedEarphones = false
+    private var pinching = false
+    private var lastPinchSpan = 0f
+    private var lastPinchAngle = 0f
 
     init {
         isOpaque = true
@@ -157,7 +161,7 @@ internal class Unpack3DView(
         }
         if (earphonesInteractive && !earphonesA11y) {
             earphonesA11y = true
-            contentDescription = "Melodrift wired 3D earphones. Drag to spin and flick the cable."
+            contentDescription = "Flexible wired 3D earphones. Pull either earbud, stretch the cord, spin, or pinch to flex."
         } else if (morphed && earphonesA11y) {
             earphonesA11y = false
             contentDescription = "Melodrift 3D compass star. Drag to rotate."
@@ -236,11 +240,44 @@ internal class Unpack3DView(
 
         val vt = velocity ?: return false
         vt.addMovement(event)
+        if (event.pointerCount >= 2 && (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_MOVE)) {
+            val dx = event.getX(1) - event.getX(0)
+            val dy = event.getY(1) - event.getY(0)
+            val span = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            val angle = atan2(dy.toDouble(), dx.toDouble()).toFloat()
+            val canPinch = synchronized(motion) { motion.earphonesInteractive() || motion.holdingEarphones() }
+            if (canPinch && span > 1f) {
+                if (!pinching || action == MotionEvent.ACTION_POINTER_DOWN) {
+                    pinching = true
+                    grabbedEarphones = true
+                    lastPinchSpan = span
+                    lastPinchAngle = angle
+                    haptic(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.GESTURE_START else HapticFeedbackConstants.CLOCK_TICK)
+                } else {
+                    val spreadDelta = (span - lastPinchSpan) / maxOf(100f, resources.displayMetrics.density * 140f)
+                    var angleDelta = angle - lastPinchAngle
+                    while (angleDelta > Math.PI) angleDelta -= (2.0 * Math.PI).toFloat()
+                    while (angleDelta < -Math.PI) angleDelta += (2.0 * Math.PI).toFloat()
+                    lastPinchSpan = span
+                    lastPinchAngle = angle
+                    moved = true
+                    synchronized(motion) { motion.pinch(spreadDelta, angleDelta) }
+                    renderer.requestRender()
+                }
+                return true
+            }
+        }
         val idx = event.findPointerIndex(activePointer)
         if (action == MotionEvent.ACTION_CANCEL || idx < 0 || (action == MotionEvent.ACTION_POINTER_UP && idx == event.actionIndex)) {
+            pinching = false
             releasePointer(toss = false)
             return true
         }
+        if (action == MotionEvent.ACTION_POINTER_UP && event.pointerCount <= 2) {
+            pinching = false
+            return true
+        }
+        if (pinching) return true
         if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
             val x = event.getX(idx)
             val y = event.getY(idx)
@@ -278,6 +315,7 @@ internal class Unpack3DView(
         activePointer = -1
         val wasHp = grabbedEarphones
         grabbedEarphones = false
+        pinching = false
         synchronized(motion) {
             motion.up(if (moved) vx else 0f, if (moved) vy else 0f)
         }

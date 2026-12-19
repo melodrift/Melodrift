@@ -61,6 +61,9 @@ internal class Unpack3DRenderer(
     private var uTear = 0
     private var uBody = 0
     private var uCableWhip = 0
+    private var uHpLeftFlex = 0
+    private var uHpRightFlex = 0
+    private var uHpBodyFlex = 0
     private var uMorph = 0
     private var uFloorY = 0
     private var uIllumination = 0
@@ -210,6 +213,9 @@ internal class Unpack3DRenderer(
         uTear = glGetUniformLocation(modelProg, "tear")
         uBody = glGetUniformLocation(modelProg, "body")
         uCableWhip = glGetUniformLocation(modelProg, "cableWhip")
+        uHpLeftFlex = glGetUniformLocation(modelProg, "hpLeftFlex")
+        uHpRightFlex = glGetUniformLocation(modelProg, "hpRightFlex")
+        uHpBodyFlex = glGetUniformLocation(modelProg, "hpBodyFlex")
         uMorph = glGetUniformLocation(modelProg, "morph")
         uFloorY = glGetUniformLocation(modelProg, "floorY")
         uIllumination = glGetUniformLocation(modelProg, "illumination")
@@ -350,6 +356,9 @@ internal class Unpack3DRenderer(
         glUniform4f(uTear, frame.tip, frame.side, frame.strip, frame.mouth)
         glUniform3f(uBody, frame.squash, frame.taper, frame.bend)
         glUniform3f(uCableWhip, frame.cableWhipX, frame.cableWhipY, frame.cableWhipZ)
+        glUniform4f(uHpLeftFlex, frame.leftFlexX, frame.leftFlexY, frame.leftFlexZ, frame.leftTiltZ)
+        glUniform4f(uHpRightFlex, frame.rightFlexX, frame.rightFlexY, frame.rightFlexZ, frame.rightTiltZ)
+        glUniform4f(uHpBodyFlex, frame.bodyBendX, frame.bodyBendZ, frame.bodyTwistY, frame.bodySpread)
         glUniform4f(uMorph, frame.morphConverge, frame.starReach, frame.starRing, frame.starSheen)
         glUniform1f(uFloorY, frame.floor)
         glUniform1f(uIllumination, frame.light)
