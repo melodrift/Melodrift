@@ -229,6 +229,62 @@ class Unpack3DTest {
     }
 
     @Test
+    fun earphonesAreInteractiveWithSpringCableWhipAndAutoMorphOnRelease() {
+        val m = Unpack3DMotion(dp = 1f)
+        val f = Unpack3DMotion.Frame()
+        m.resize(412, 829)
+        m.layout(300f, 178f)
+        m.open()
+        m.advance(350f + Unpack3DMotion.SHOWCASE + 200f, animate = true)
+        m.sample(f)
+        assertTrue(m.earphonesInteractive(), "earphones should be interactive during showcase")
+
+        // Grab earphones, drag horizontally & vertically, confirm yaw/pitch + cable whip respond.
+        m.down(f.headphones.x, f.headphones.y)
+        assertTrue(m.holdingEarphones())
+        val yaw0 = f.headphones.yaw
+        m.move(f.headphones.x + 110f, f.headphones.y - 36f)
+        m.advance(16f, animate = true)
+        m.sample(f)
+        assertTrue(abs(f.headphones.yaw - yaw0) > 0.4f, "expected earphones yaw to respond to drag")
+        assertTrue(abs(f.cableWhipX) > 0.05f || abs(f.cableWhipY) > 0.05f, "expected braided cable to whip on drag")
+
+        // Holding past SHOW_HEADPHONES_MS must pause auto-morph until released.
+        repeat(40) { m.advance(120f, animate = true) }
+        m.sample(f)
+        assertTrue(m.holdingEarphones())
+        assertEquals(0f, f.morphConverge, 0.001f)
+        assertEquals(1f, f.headphonesAlpha, 0.01f)
+
+        // Release with a flick, verify momentum and zero-snap handoff into morph.
+        m.up(1400f, -200f)
+        assertFalse(m.holdingEarphones())
+        m.advance(300f, animate = true)
+        m.sample(f)
+        val yawBeforeMorph = f.headphones.yaw
+        assertEquals(0f, f.morphConverge, 0.001f)
+
+        // Re-grabbing before morph completes pauses morph again.
+        m.down(f.headphones.x, f.headphones.y)
+        assertTrue(m.holdingEarphones())
+        m.advance(1500f, animate = true)
+        m.sample(f)
+        assertEquals(0f, f.morphConverge, 0.001f)
+        m.up(0f, 0f)
+
+        // After final release + RELEASE_MORPH_DELAY_MS, earphones morph smoothly with no yaw snap.
+        m.advance(Unpack3DMotion.RELEASE_MORPH_DELAY_MS + 10f, animate = true)
+        m.sample(f)
+        assertTrue(abs(f.headphones.yaw - yawBeforeMorph) < 0.8f, "morph should start smoothly from released orientation")
+        assertTrue(f.morphConverge > 0f && f.morphConverge < 0.3f, "morph should begin right after release delay")
+
+        m.advance(Unpack3DMotion.MORPH_MS + 50f, animate = true)
+        m.sample(f)
+        assertEquals(0f, f.headphonesAlpha, 0.01f)
+        assertEquals(1f, f.starAlpha, 0.01f)
+    }
+
+    @Test
     fun shadersStartWithVersion300EsAndAvoidUnsafePow() {
         val shaders = listOf(
             "VERTEX" to Unpack3DShaders.VERTEX,

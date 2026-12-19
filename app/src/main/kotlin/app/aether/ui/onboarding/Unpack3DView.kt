@@ -30,7 +30,7 @@ internal class Unpack3DView(
     context: Context,
     private val reduceMotion: () -> Boolean,
     private val hapticsEnabled: () -> Boolean,
-    private val onProgress: (opening: Boolean, morphed: Boolean, introTimeMs: Float) -> Unit,
+    private val onProgress: (opening: Boolean, earphonesInteractive: Boolean, morphed: Boolean, introTimeMs: Float) -> Unit,
     private val onReadyTap: () -> Unit,
     private val onFailed: () -> Unit,
 ) : TextureView(context), TextureView.SurfaceTextureListener {
@@ -50,9 +50,11 @@ internal class Unpack3DView(
     private var visible = false
     private var lastFrameMs = 0L
     private var settledA11y = false
+    private var earphonesA11y = false
     private var lastToothTick = 0
     private var firedLand = false
     private var firedMorph = false
+    private var grabbedEarphones = false
 
     init {
         isOpaque = true
@@ -144,14 +146,23 @@ internal class Unpack3DView(
 
     private fun notifyProgress() {
         val opening: Boolean
+        val earphonesInteractive: Boolean
         val morphed: Boolean
         val introMs: Float
         synchronized(motion) {
             opening = motion.opening()
+            earphonesInteractive = motion.earphonesInteractive()
             morphed = motion.morphed()
             introMs = motion.introTime()
         }
-        onProgress(opening, morphed, introMs)
+        if (earphonesInteractive && !earphonesA11y) {
+            earphonesA11y = true
+            contentDescription = "Melodrift wired 3D earphones. Drag to spin and flick the cable."
+        } else if (morphed && earphonesA11y) {
+            earphonesA11y = false
+            contentDescription = "Melodrift 3D compass star. Drag to rotate."
+        }
+        onProgress(opening, earphonesInteractive, morphed, introMs)
     }
 
     private fun advance() {
@@ -196,11 +207,13 @@ internal class Unpack3DView(
             downY = event.y
             moved = false
             val grippedTear: Boolean
+            val grippedHp: Boolean
             val holding: Boolean
             val readyToContinue: Boolean
             synchronized(motion) {
                 readyToContinue = motion.introTime() >= Unpack3DMotion.BUTTON
                 grippedTear = motion.down(event.x, event.y)
+                grippedHp = motion.holdingEarphones()
                 holding = motion.holding()
             }
             if (!holding) {
@@ -210,10 +223,11 @@ internal class Unpack3DView(
                 }
                 return false
             }
+            grabbedEarphones = grippedHp
             parent?.requestDisallowInterceptTouchEvent(true)
             activePointer = event.getPointerId(0)
             velocity = VelocityTracker.obtain().also { it.addMovement(event) }
-            if (grippedTear) {
+            if (grippedTear || grippedHp) {
                 haptic(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.GESTURE_START else HapticFeedbackConstants.CLOCK_TICK)
             }
             restartFrames()
@@ -262,8 +276,13 @@ internal class Unpack3DView(
         vt.recycle()
         velocity = null
         activePointer = -1
+        val wasHp = grabbedEarphones
+        grabbedEarphones = false
         synchronized(motion) {
             motion.up(if (moved) vx else 0f, if (moved) vy else 0f)
+        }
+        if (wasHp && moved && !reduceMotion() && hypot(vx.toDouble(), vy.toDouble()) > 850.0 * resources.displayMetrics.density) {
+            haptic(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.CLOCK_TICK)
         }
         parent?.requestDisallowInterceptTouchEvent(false)
         if (!moved && toss) {

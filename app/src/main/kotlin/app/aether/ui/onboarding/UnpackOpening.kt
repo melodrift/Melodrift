@@ -120,6 +120,7 @@ private fun Unpack3DStage(
     val density = LocalDensity.current
 
     var opening by remember { mutableStateOf(false) }
+    var earphonesInteractive by remember { mutableStateOf(false) }
     var introTimeMs by remember { mutableFloatStateOf(-1f) }
     var doneTriggered by remember { mutableStateOf(false) }
 
@@ -153,8 +154,9 @@ private fun Unpack3DStage(
                     context = ctx,
                     reduceMotion = { reduce },
                     hapticsEnabled = { container.settings.haptics.value },
-                    onProgress = { isOpening, _, introMs ->
+                    onProgress = { isOpening, isEarphonesInteractive, _, introMs ->
                         if (isOpening && !opening) opening = true
+                        if (isEarphonesInteractive != earphonesInteractive) earphonesInteractive = isEarphonesInteractive
                         if (introMs != introTimeMs) introTimeMs = introMs
                     },
                     onReadyTap = ::triggerContinue,
@@ -206,6 +208,13 @@ private fun Unpack3DStage(
                     color = Ink.Grey,
                     align = TextAlign.Center,
                     modifier = Modifier.graphicsLayer { alpha = hintAlpha },
+                )
+            } else if (earphonesInteractive) {
+                Txt(
+                    text = "Spin the earphones · flick the cable",
+                    style = Type.Meta.copy(fontSize = 14.sp),
+                    color = Ink.Grey,
+                    align = TextAlign.Center,
                 )
             } else if (buttonAlpha > 0.004f) {
                 GlassButton(

@@ -237,7 +237,7 @@ class Settings(context: Context) {
     private val _onboarded = flag(ONBOARDED, false)
     val onboarded: StateFlow<Boolean> = _onboarded.asStateFlow()
 
-    /** Whether the current Tripo 3D headphones pouch unboxing (v3) has been seen. */
+    /** Whether the current Tripo 3D headphones pouch unboxing (v4) has been seen. */
     private val _unpacked = flag(UNPACKED, false)
     val unpacked: StateFlow<Boolean> = _unpacked.asStateFlow()
 
@@ -503,7 +503,7 @@ class Settings(context: Context) {
 
     private companion object {
         const val ONBOARDED = "onboarded"
-        const val UNPACKED = "unpacked_3d_v3"
+        const val UNPACKED = "unpacked_3d_v4"
         const val HAPTICS = "haptics"
         const val REDUCE_MOTION = "reduce_motion"
         const val EFFICIENT = "efficient"

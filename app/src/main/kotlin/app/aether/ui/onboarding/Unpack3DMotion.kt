@@ -36,7 +36,8 @@ internal class Unpack3DMotion(private val dp: Float) {
         const val POUR_MS = 1310f
         const val STAND_MS = 1400f
         const val FLY_MS = 1280f
-        const val SHOW_HEADPHONES_MS = 480f
+        const val SHOW_HEADPHONES_MS = 3500f
+        const val RELEASE_MORPH_DELAY_MS = 1150f
         const val MORPH_MS = 1400f
 
         const val FLIGHT = POUR_MS + STAND_MS
@@ -172,6 +173,28 @@ internal class Unpack3DMotion(private val dp: Float) {
     private var starTiltSpeed = 0f
     private var starFace = 0f
 
+    // Interactive wired-earphones orbit + damped elastic 3D cable whip spring state.
+    private var hpInteracted = false
+    private var hpYaw = 0f
+    private var hpPitch = 0f
+    private var hpRoll = 0f
+    private var hpSpin = 0f
+    private var hpTiltSpeed = 0f
+    private var hpShowcaseTime = 0f
+    private var morphStartCaptured = false
+    private var morphStartYaw = 0.34f
+    private var morphStartPitch = 0.09f
+    private var morphStartRoll = 0f
+    private var whipX = 0f
+    private var whipY = 0f
+    private var whipZ = 0f
+    private var whipVx = 0f
+    private var whipVy = 0f
+    private var whipVz = 0f
+    private var morphWhipX = 0f
+    private var morphWhipY = 0f
+    private var morphWhipZ = 0f
+
     private var gripX = 0f
     private var gripY = 0f
     private var gripCut = 0f
@@ -182,6 +205,7 @@ internal class Unpack3DMotion(private val dp: Float) {
     private var face = 0f
     private var holding = false
     private var tearing = false
+    private var holdingHp = false
     private var holdingStar = false
     private var square = false
 
@@ -214,15 +238,26 @@ internal class Unpack3DMotion(private val dp: Float) {
     fun needsFoil(): Boolean = elapsed < POUR_MS * FOIL_GONE + sweep
     fun landed(): Boolean = elapsed >= POUR_MS + sweep
     fun morphed(): Boolean = elapsed >= MORPH_START + MORPH_MS * 0.44f + sweep
+    fun earphonesInteractive(): Boolean {
+        if (!opening()) return false
+        val t = max(0f, elapsed - sweep)
+        return t >= SHOWCASE - 180f && t < MORPH_START
+    }
+    fun holdingEarphones(): Boolean = holdingHp
     fun introTime(): Float = elapsed - sweep - INTRO
     fun done(): Boolean = elapsed >= INTRO + READ + sweep
-    fun holding(): Boolean = holding || holdingStar
+    fun holding(): Boolean = holding || holdingHp || holdingStar
     fun torn(): Float = cut
     fun needsFrames(): Boolean = true // keeps studio shimmer breathing softly on sealed pouch & revealed star
 
     fun rest() {
         elapsed = INTRO + READ + sweep
         cut = 1f
+        holdingHp = false
+        hpInteracted = false
+        morphStartCaptured = false
+        whipX = 0f; whipY = 0f; whipZ = 0f
+        whipVx = 0f; whipVy = 0f; whipVz = 0f
         starYaw = 0f
         starPitch = 0f
         starSpin = 0f
@@ -234,6 +269,31 @@ internal class Unpack3DMotion(private val dp: Float) {
         if (radius <= 0f) return false
         sample(hit)
         if (opening()) {
+            val time = max(0f, elapsed - sweep)
+            if (time in (SHOWCASE - 240f)..MORPH_START && hit.headphones.radius > 0f && hit.morphConverge < 0.01f) {
+                val targetR = max(hit.headphones.radius * 1.25f, 96f * dp)
+                if (hypot((x - hit.headphones.x).toDouble(), (y - hit.headphones.y).toDouble()) <= targetR + 24f * dp) {
+                    if (!hpInteracted) {
+                        hpInteracted = true
+                        hpYaw = hit.headphones.yaw
+                        hpPitch = hit.headphones.pitch
+                        hpRoll = hit.headphones.roll
+                        whipX = hit.cableWhipX
+                        whipY = hit.cableWhipY
+                        whipZ = hit.cableWhipZ
+                    }
+                    holdingHp = true
+                    hpSpin = 0f
+                    hpTiltSpeed = 0f
+                    // Subtle tactile cable jiggle on grab or tap.
+                    whipVy = max(-4.8f, min(4.8f, whipVy + 1.9f))
+                    // Keep showcase active under the listener's finger.
+                    elapsed = min(elapsed, sweep + MORPH_START - RELEASE_MORPH_DELAY_MS * 0.25f)
+                    gripX = x
+                    gripY = y
+                    return false
+                }
+            }
             if (introTime() < 0f || hit.star.radius <= 0f) return false
             val targetR = max(hit.star.radius, 72f * dp)
             if (hypot((x - hit.star.x).toDouble(), (y - hit.star.y).toDouble()) > targetR + 18f * dp) return false
@@ -269,6 +329,28 @@ internal class Unpack3DMotion(private val dp: Float) {
     }
 
     fun move(x: Float, y: Float): Boolean {
+        if (holdingHp) {
+            val s = max(introRadius, 64f * dp)
+            val dx = x - gripX
+            val dy = y - gripY
+            hpYaw += dx * (TURN * 1.15f) / s
+            hpPitch = max(-MAX_TILT, min(MAX_TILT, hpPitch + dy * TILT / s))
+            // Lag the braided cable physically opposite drag direction in earphone-local 3D space.
+            val cs = cos(hpYaw)
+            val sn = sin(hpYaw)
+            val screenImpulseX = -(dx / s) * 18f
+            val localX = cs * screenImpulseX
+            val localZ = sn * screenImpulseX + (abs(dx) / s) * 7f
+            val localY = (dy / s) * 14f
+            whipVx = max(-6.5f, min(6.5f, whipVx + localX))
+            whipVy = max(-6.5f, min(6.5f, whipVy + localY))
+            whipVz = max(-5.5f, min(5.5f, whipVz + localZ))
+            // Slightly tilt roll into fast horizontal whip for weighted feel.
+            hpRoll = max(-0.36f, min(0.36f, hpRoll - (dx / s) * 0.28f))
+            gripX = x
+            gripY = y
+            return false
+        }
         if (holdingStar) {
             val s = max(introRadius, 60f * dp)
             starYaw += (x - gripX) * TURN / s
@@ -298,6 +380,23 @@ internal class Unpack3DMotion(private val dp: Float) {
     }
 
     fun up(vx: Float, vy: Float) {
+        if (holdingHp) {
+            val s = max(introRadius, 64f * dp)
+            hpSpin = max(-16f, min(16f, vx * (TURN * 1.1f) / s))
+            hpTiltSpeed = max(-7f, min(7f, vy * TILT / s))
+            // Release flick sends a springy whip ripple through the braided cable & 3.5mm jack.
+            val nvx = max(-8f, min(8f, vx / (s * 4.2f)))
+            val nvy = max(-8f, min(8f, vy / (s * 4.2f)))
+            val cs = cos(hpYaw)
+            val sn = sin(hpYaw)
+            whipVx = max(-7.5f, min(7.5f, whipVx - cs * nvx * 2.4f))
+            whipVz = max(-6.5f, min(6.5f, whipVz - sn * nvx * 2.2f + abs(nvx) * 1.1f))
+            whipVy = max(-7.5f, min(7.5f, whipVy + nvy * 2.1f))
+            // Auto-morph smoothly into the 3D logo shortly after releasing so flick inertia & cable whip play out.
+            elapsed = sweep + MORPH_START - RELEASE_MORPH_DELAY_MS
+            holdingHp = false
+            return
+        }
         if (holdingStar) {
             val s = max(introRadius, 60f * dp)
             starSpin = max(-18f, min(18f, vx * TURN / s))
@@ -329,8 +428,21 @@ internal class Unpack3DMotion(private val dp: Float) {
     fun advance(ms: Float, animate: Boolean) {
         if (animate) clock += ms
         if (opening()) {
-            elapsed = if (animate) min(INTRO + READ + sweep, elapsed + ms) else INTRO + READ + sweep
+            val prevTime = max(0f, elapsed - sweep)
+            if (holdingHp && animate) {
+                // Pause the morph countdown while the user holds/spins the wired earphones.
+                elapsed = min(elapsed, sweep + MORPH_START - 4f)
+            } else {
+                elapsed = if (animate) min(INTRO + READ + sweep, elapsed + ms) else INTRO + READ + sweep
+            }
             cut = lerp(gripCut, 1f, ease(0f, 90f + sweep, elapsed))
+            val curTime = max(0f, elapsed - sweep)
+            if (curTime >= SHOWCASE - 240f && curTime < MORPH_START) {
+                advanceEarphones(ms, animate)
+            }
+            if (!morphStartCaptured && curTime >= MORPH_START) {
+                captureMorphStart(prevTime)
+            }
             if (introTime() >= 0f) {
                 advanceStarIdle(ms, animate)
             }
@@ -599,18 +711,87 @@ internal class Unpack3DMotion(private val dp: Float) {
         f.cableWhipZ = 0.16f * push
     }
 
+    private fun advanceEarphones(ms: Float, animate: Boolean) {
+        if (!animate) return
+        hpShowcaseTime += ms
+        val dt = min(0.05f, ms * 0.001f)
+        // Second-order damped spring for the braided cable whip & 3.5mm jack follow-through.
+        val k = 58f
+        val c = 5.4f
+        val ax = -k * whipX - c * whipVx
+        val ay = -k * whipY - c * whipVy
+        val az = -k * whipZ - c * whipVz
+        whipVx += ax * dt
+        whipVy += ay * dt
+        whipVz += az * dt
+        whipX = max(-0.72f, min(0.72f, whipX + whipVx * dt))
+        whipY = max(-0.62f, min(0.62f, whipY + whipVy * dt))
+        whipZ = max(-0.56f, min(0.56f, whipZ + whipVz * dt))
+
+        if (!hpInteracted || holdingHp) return
+
+        // Rotational inertia + gentle leveling on pitch & roll once released.
+        val drag = 2.6f
+        val decay = exp((-drag * dt).toDouble()).toFloat()
+        hpYaw += hpSpin * (1f - decay) / drag
+        hpSpin *= decay
+
+        val pDrift = (hpTiltSpeed + 4.2f * hpPitch) * dt
+        val pDecay = exp((-4.2f * dt).toDouble()).toFloat()
+        hpPitch = max(-MAX_TILT, min(MAX_TILT, (hpPitch + pDrift) * pDecay))
+        hpTiltSpeed = (hpTiltSpeed - 4.2f * pDrift) * pDecay
+
+        hpRoll *= exp((-4.8f * dt).toDouble()).toFloat()
+    }
+
+    private fun captureMorphStart(prevTime: Float) {
+        morphStartCaptured = true
+        if (hpInteracted) {
+            morphStartYaw = hpYaw
+            morphStartPitch = hpPitch
+            morphStartRoll = hpRoll
+            morphWhipX = whipX
+            morphWhipY = whipY
+            morphWhipZ = whipZ
+        } else {
+            val prevT = clamp((prevTime - SHOWCASE) / SHOW_HEADPHONES_MS)
+            val breathe = sin(prevT * PI_F)
+            morphStartYaw = lerp(-0.26f, 0.34f, ease(0f, 1f, prevT))
+            morphStartPitch = lerp(0f, 0.09f, breathe)
+            morphStartRoll = 0.04f * breathe
+            morphWhipX = 0.10f * sin(prevT * PI_F)
+            morphWhipY = -0.06f * sin(prevT * PI_F * 1.5f)
+            morphWhipZ = 0f
+        }
+    }
+
     private fun showcaseHeadphones(f: Frame, t: Float, targetY: Float, targetR: Float) {
-        val breathe = sin(t * PI_F)
-        val hpSize = targetR * 1.12f * (1f + 0.03f * breathe)
-        // Smooth 3/4 showcase sweep showing depth, yokes, earcup bevel, braided cable & 3.5mm TRS jack.
-        val yaw = lerp(-0.22f, 0.34f, ease(0f, 1f, t))
-        val pitch = lerp(0f, 0.09f, breathe)
-        f.headphones.place(cx, targetY - targetR * 0.03f * breathe, hpSize, yaw, pitch, 0.04f * breathe)
+        val bobT = hpShowcaseTime * 0.001f
+        val breathe = sin(bobT * 1.9f)
+        val hpSize = targetR * 1.12f * (1f + 0.028f * breathe)
+        val yaw: Float
+        val pitch: Float
+        val roll: Float
+        if (hpInteracted) {
+            yaw = hpYaw
+            pitch = hpPitch + 0.03f * sin(bobT * 1.3f)
+            roll = hpRoll
+            f.cableWhipX = whipX
+            f.cableWhipY = whipY + 0.025f * cos(bobT * 2.1f)
+            f.cableWhipZ = whipZ
+        } else {
+            // Gentle floating showcase sweep invites spinning/flicking before auto-morph.
+            yaw = lerp(-0.26f, 0.34f, ease(0f, 1f, t)) + 0.10f * sin(bobT * 1.6f)
+            pitch = 0.07f * breathe
+            roll = 0.04f * cos(bobT * 1.2f)
+            f.cableWhipX = whipX + 0.08f * sin(bobT * 2.0f)
+            f.cableWhipY = whipY - 0.05f * sin(bobT * 2.8f)
+            f.cableWhipZ = whipZ
+        }
+        f.headphones.place(cx, targetY - targetR * 0.03f * breathe, hpSize, yaw, pitch, roll)
         f.squash = 1f
         f.taper = 0f
         f.bend = 0f
-        f.cableWhipY = -0.06f * sin(t * PI_F * 1.5f)
-        f.cableWhipX = 0.10f * sin(t * PI_F)
     }
 
     private fun morphToStar(f: Frame, t: Float, targetY: Float, targetR: Float) {
@@ -624,12 +805,16 @@ internal class Unpack3DMotion(private val dp: Float) {
         val flashDist = (t - 0.42f) / 0.13f
         val flash = exp(-(flashDist * flashDist).toDouble()).toFloat()
 
-        val hpYaw = lerp(0.34f, 2.2f, ease(0f, 0.48f, t))
+        val hpYaw = lerp(morphStartYaw, morphStartYaw + 1.86f, ease(0f, 0.48f, t))
+        val hpPitch = morphStartPitch * (1f - converge)
+        val hpRoll = lerp(morphStartRoll, 0.18f, converge)
         val hpSize = targetR * lerp(1.12f, 0.58f, converge)
-        f.headphones.place(cx, targetY, hpSize, hpYaw, 0.09f * (1f - converge), 0.18f * converge)
+        f.headphones.place(cx, targetY, hpSize, hpYaw, hpPitch, hpRoll)
         f.headphonesAlpha = hpFade
         f.morphConverge = converge
-        f.cableWhipY = -0.2f * converge
+        f.cableWhipX = morphWhipX * (1f - converge)
+        f.cableWhipY = lerp(morphWhipY, -0.2f, converge)
+        f.cableWhipZ = morphWhipZ * (1f - converge)
         f.squash = 1f
         f.taper = 0f
         f.bend = 0f
