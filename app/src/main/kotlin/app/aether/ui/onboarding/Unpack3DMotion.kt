@@ -24,9 +24,9 @@ import kotlin.math.sqrt
  */
 internal class Unpack3DMotion(private val dp: Float) {
     companion object {
-        const val SEAM = 0.77f
-        const val START = -0.88f
-        const val END = 0.93f
+        const val SEAM = 0.730f
+        const val START = -0.90f
+        const val END = 0.92f
 
         const val SIZE_UNWRAP = 282f
         const val SIZE_TEAR_DOT = 20f
@@ -188,6 +188,15 @@ internal class Unpack3DMotion(private val dp: Float) {
     private var cut = 0f
     private var elapsed = -1f
     private var sweep = 0f
+    private var useTripoPouchSurface = false
+    private var supportPoints: FloatArray = Unpack3DMesh.HEADPHONES.supportPoints
+
+    fun setTripoSupport(points: FloatArray, tripoPouch: Boolean) {
+        if (points.isNotEmpty() && points.size % 3 == 0) {
+            supportPoints = points
+        }
+        useTripoPouchSurface = tripoPouch
+    }
 
     fun resize(width: Int, height: Int) {
         cx = width * 0.5f
@@ -419,9 +428,9 @@ internal class Unpack3DMotion(private val dp: Float) {
         val grip = lerp(START, END, cut)
         f.tip = lerp(-1f, grip + 0.055f, ease(0f, 0.10f, cut)) + 0.15f * ease(0.96f, 1f, cut)
         val u = grip * f.side * ease(0f, 0.18f, abs(cos(yaw)))
-        val gx = Unpack3DMesh.filmX(u, SEAM)
-        val gy = Unpack3DMesh.filmY(u, SEAM)
-        val gz = Unpack3DMesh.filmZ(u, SEAM, f.side)
+        val gx = if (useTripoPouchSurface) u * 0.96f else Unpack3DMesh.filmX(u, SEAM)
+        val gy = if (useTripoPouchSurface) SEAM else Unpack3DMesh.filmY(u, SEAM)
+        val gz = if (useTripoPouchSurface) 0.178f * f.side else Unpack3DMesh.filmZ(u, SEAM, f.side)
         val k = radius / max(0.25f, 1f - radius * (r[2] * gx + r[5] * gy + r[8] * gz) / f.focal)
         f.dotX = f.bag.x + k * (r[0] * gx + r[3] * gy + r[6] * gz)
         f.dotY = f.bag.y - k * (r[1] * gx + r[4] * gy + r[7] * gz)
@@ -481,10 +490,26 @@ internal class Unpack3DMotion(private val dp: Float) {
 
     private fun applyFloorConstraint(f: Frame) {
         val hp = f.headphones
-        val ground = floor - hp.radius * Unpack3DMesh.support(Unpack3DMesh.HEADPHONES, hp.rotation, f.squash, f.taper)
+        val ground = floor - hp.radius * supportDepth(supportPoints, hp.rotation, f.squash, f.taper)
         hp.y = min(ground, hp.y)
         val gap = max(0f, ground - hp.y)
         f.contact = 1f / (1f + 2.8f * gap / max(1f, hp.radius))
+    }
+
+    private fun supportDepth(pts: FloatArray, rotation: FloatArray, squash: Float, taper: Float): Float {
+        if (pts.isEmpty()) return 0.7f * squash
+        var low = 0f
+        var i = 0
+        while (i + 2 < pts.size) {
+            val x = pts[i]
+            val y = pts[i + 1]
+            val z = pts[i + 2]
+            val wy = rotation[1] * x + rotation[4] * y + rotation[7] * z
+            if (-wy > low) low = -wy
+            i += 3
+        }
+        val denom = (1f - low * taper).coerceAtLeast(0.35f)
+        return low * squash / denom
     }
 
     private fun fall(f: Frame, pour: Float, height: Float, turn: Float, free: Float, size: Float) {
@@ -624,9 +649,9 @@ internal class Unpack3DMotion(private val dp: Float) {
     private fun idleStar(f: Frame, targetY: Float, targetR: Float) {
         val t = idleTime * 0.001f
         val breathe = sin(t * 1.45f)
-        val shimmerYaw = 0.18f * sin(t * 0.72f)
-        val shimmerPitch = 0.07f * cos(t * 0.94f)
-        val shimmerRoll = 0.035f * sin(t * 0.55f)
+        val shimmerYaw = 0.24f * sin(t * 0.72f)
+        val shimmerPitch = 0.09f * cos(t * 0.94f)
+        val shimmerRoll = 0.04f * sin(t * 0.55f)
         f.star.place(
             centerX = cx,
             centerY = targetY - targetR * 0.04f * breathe,

@@ -36,7 +36,7 @@ internal class Unpack3DView(
 ) : TextureView(context), TextureView.SurfaceTextureListener {
 
     private val motion = Unpack3DMotion(resources.displayMetrics.density)
-    private val renderer = Unpack3DRenderer(motion) {
+    private val renderer = Unpack3DRenderer(context.applicationContext, motion) {
         if (isAttachedToWindow) onFailed()
     }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -58,7 +58,7 @@ internal class Unpack3DView(
         isOpaque = true
         surfaceTextureListener = this
         isFocusable = true
-        contentDescription = "Melodrift headphones pouch. Drag across the top zipper to open."
+        contentDescription = "Melodrift holographic headphone pouch. Drag across the top tear strip to open."
         setOnClickListener {
             val shouldStart = synchronized(motion) {
                 if (motion.opening()) false

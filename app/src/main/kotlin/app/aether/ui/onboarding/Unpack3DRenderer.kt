@@ -2,9 +2,11 @@
 // Copyright 2026 Fun Limited Liability Company.
 // SPDX-License-Identifier: Apache-2.0
 // Melodrift modifications: TextureView EGL14 host with MSAA for seamless Compose alpha fades,
-// 3D headphones & braided cable uniforms, 3D Melodrift star medallion & morph core flash.
+// Tripo Studio HD v2.5 textured 3D holographic headphone pouch, wired in-ear earphones,
+// and forged sterling-silver 3D Melodrift compass star medallion with jewel glow.
 package app.aether.ui.onboarding
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -29,6 +31,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal class Unpack3DRenderer(
+    private val context: Context,
     private val motion: Unpack3DMotion,
     private val onError: (String) -> Unit,
 ) {
@@ -45,6 +48,7 @@ internal class Unpack3DRenderer(
     private var width = 0
     private var height = 0
     private var ready = false
+    private var usingTripo = false
 
     private var modelProg = 0
     private var quadProg = 0
@@ -52,6 +56,7 @@ internal class Unpack3DRenderer(
     private var uObject = 0
     private var uRotation = 0
     private var uPart = 0
+    private var uUseTripo = 0
     private var uTear = 0
     private var uBody = 0
     private var uCableWhip = 0
@@ -59,6 +64,8 @@ internal class Unpack3DRenderer(
     private var uFloorY = 0
     private var uIllumination = 0
     private var uStamp = 0
+    private var uAlbedoMap = 0
+    private var uPrintMap = 0
     private var uStarAlpha = 0
     private var uHpAlpha = 0
     private var uQuadScreen = 0
@@ -66,11 +73,15 @@ internal class Unpack3DRenderer(
     private var uQuadPulse = 0
     private var uQuadFloorLight = 0
     private var uQuadDotColor = 0
+
     private var printTexId = 0
+    private var pouchTexId = 0
+    private var earphonesTexId = 0
+    private var logoTexId = 0
 
     private var bagGeom: GlGeometry? = null
     private var stripGeom: GlGeometry? = null
-    private var headphonesGeom: GlGeometry? = null
+    private var earphonesGeom: GlGeometry? = null
     private var starGeom: GlGeometry? = null
     private var emptyVao = 0
 
@@ -191,6 +202,7 @@ internal class Unpack3DRenderer(
         uObject = glGetUniformLocation(modelProg, "object")
         uRotation = glGetUniformLocation(modelProg, "rotation")
         uPart = glGetUniformLocation(modelProg, "part")
+        uUseTripo = glGetUniformLocation(modelProg, "useTripo")
         uTear = glGetUniformLocation(modelProg, "tear")
         uBody = glGetUniformLocation(modelProg, "body")
         uCableWhip = glGetUniformLocation(modelProg, "cableWhip")
@@ -198,6 +210,8 @@ internal class Unpack3DRenderer(
         uFloorY = glGetUniformLocation(modelProg, "floorY")
         uIllumination = glGetUniformLocation(modelProg, "illumination")
         uStamp = glGetUniformLocation(modelProg, "stamp")
+        uAlbedoMap = glGetUniformLocation(modelProg, "albedoMap")
+        uPrintMap = glGetUniformLocation(modelProg, "printMap")
         uStarAlpha = glGetUniformLocation(modelProg, "starAlpha")
         uHpAlpha = glGetUniformLocation(modelProg, "hpAlpha")
 
@@ -213,18 +227,58 @@ internal class Unpack3DRenderer(
         emptyVao = vaoArr[0]
 
         val needsFoil = synchronized(motion) { motion.needsFoil() }
-        if (needsFoil) {
-            bagGeom = GlGeometry(Unpack3DMesh.POUCH_BODY)
-            stripGeom = GlGeometry(Unpack3DMesh.POUCH_STRIP)
-            printTexId = uploadMedallionTexture()
+        val bundle = runCatching { Unpack3DAssets.loadBundle(context, loadPouch = needsFoil) }.getOrNull()
+        if (bundle != null) {
+            try {
+                usingTripo = true
+                if (needsFoil && bundle.pouchBody != null && bundle.pouchStrip != null && bundle.pouchTex != null) {
+                    bagGeom = GlGeometry.fromPacked(bundle.pouchBody)
+                    stripGeom = GlGeometry.fromPacked(bundle.pouchStrip)
+                    pouchTexId = uploadBitmapTexture(bundle.pouchTex, repeat = false)
+                    printTexId = uploadMedallionTexture()
+                }
+                earphonesGeom = GlGeometry.fromPacked(bundle.earphones)
+                earphonesTexId = uploadBitmapTexture(bundle.earphonesTex, repeat = false)
+                starGeom = GlGeometry.fromPacked(bundle.logo)
+                logoTexId = uploadBitmapTexture(bundle.logoTex, repeat = false)
+                synchronized(motion) {
+                    motion.setTripoSupport(bundle.earphones.supportPoints, tripoPouch = needsFoil && bagGeom != null)
+                }
+            } finally {
+                bundle.recycleBitmaps()
+            }
+        } else {
+            usingTripo = false
+            if (needsFoil) {
+                bagGeom = GlGeometry.fromMesh(Unpack3DMesh.POUCH_BODY)
+                stripGeom = GlGeometry.fromMesh(Unpack3DMesh.POUCH_STRIP)
+                printTexId = uploadMedallionTexture()
+            }
+            earphonesGeom = GlGeometry.fromMesh(Unpack3DMesh.HEADPHONES)
+            starGeom = GlGeometry.fromMesh(Unpack3DMesh.STAR)
         }
-        headphonesGeom = GlGeometry(Unpack3DMesh.HEADPHONES)
-        starGeom = GlGeometry(Unpack3DMesh.STAR)
 
         glUseProgram(modelProg)
-        glUniform3f(uStamp, Unpack3DMesh.MARK_X, Unpack3DMesh.MARK_Y, Unpack3DMesh.MARK_SIZE)
+        glUniform1i(uAlbedoMap, 0)
+        glUniform1i(uPrintMap, 1)
+        glUniform1i(uUseTripo, if (usingTripo) 1 else 0)
+        glUniform3f(uStamp, 0.58f, -0.56f, 0.30f)
         glClearColor(0f, 0f, 0f, 1f)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+    }
+
+    private fun uploadBitmapTexture(bmp: Bitmap, repeat: Boolean): Int {
+        val tex = IntArray(1)
+        glGenTextures(1, tex, 0)
+        glBindTexture(GL_TEXTURE_2D, tex[0])
+        GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0)
+        glGenerateMipmap(GL_TEXTURE_2D)
+        val wrap = if (repeat) GL_REPEAT else GL_CLAMP_TO_EDGE
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap)
+        return tex[0]
     }
 
     private fun uploadMedallionTexture(): Int {
@@ -242,7 +296,6 @@ internal class Unpack3DRenderer(
         ringPaint.strokeWidth = 5f
         c.drawCircle(cx, cy, sz * 0.34f, ringPaint)
 
-        // Draw crisp 8-point Melodrift compass star emblem inside the satin medallion.
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             style = Paint.Style.FILL
@@ -267,18 +320,9 @@ internal class Unpack3DRenderer(
             close()
         }
         c.drawPath(star, fillPaint)
-
-        val tex = IntArray(1)
-        glGenTextures(1, tex, 0)
-        glBindTexture(GL_TEXTURE_2D, tex[0])
-        GLUtils.texImage2D(GL_TEXTURE_2D, 0, bmp, 0)
+        val id = uploadBitmapTexture(bmp, repeat = false)
         bmp.recycle()
-        glGenerateMipmap(GL_TEXTURE_2D)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        return tex[0]
+        return id
     }
 
     private fun drawFrameInternal() {
@@ -287,7 +331,7 @@ internal class Unpack3DRenderer(
 
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
 
-        // 1. Studio floor light pool + dynamic contact shadow under pouch/headphones.
+        // 1. Studio floor light pool + dynamic contact shadow under pouch/earphones.
         if (frame.glow > 0.005f) {
             val poolW = min(width * 0.62f, height * 0.45f)
             drawOverlay(width * 0.5f, frame.floor, poolW, poolW * 0.175f, -1f - frame.contact, additive = false)
@@ -307,13 +351,15 @@ internal class Unpack3DRenderer(
         glUniform1f(uStarAlpha, frame.starAlpha)
 
         if (printTexId != 0) {
-            glActiveTexture(GL_TEXTURE0)
+            glActiveTexture(GL_TEXTURE1)
             glBindTexture(GL_TEXTURE_2D, printTexId)
         }
 
-        // Matte obsidian & brushed silver headphones pouch + peeling top strip.
+        // Holographic silver-iridescent headphone pouch + peeling top strip.
         val pouch = frame.bag
         if (pouch.radius > 0f && bagGeom != null) {
+            glActiveTexture(GL_TEXTURE0)
+            glBindTexture(GL_TEXTURE_2D, pouchTexId)
             glDisable(GL_BLEND)
             if (frame.cut == 0f) glEnable(GL_CULL_FACE) else glDisable(GL_CULL_FACE)
             drawPart(bagGeom!!, pouch, partId = 0)
@@ -325,11 +371,17 @@ internal class Unpack3DRenderer(
             stripGeom?.release()
             bagGeom = null
             stripGeom = null
+            if (pouchTexId != 0) {
+                glDeleteTextures(1, intArrayOf(pouchTexId), 0)
+                pouchTexId = 0
+            }
         }
 
-        // 3D Wired Over-Ear Headphones (with dynamic 3D braided cable & 3.5mm TRS jack).
+        // Tripo 3D Wired In-Ear Earphones (with dynamic braided cable whip & 3.5mm gold TRS jack).
         val hp = frame.headphones
-        if (hp.radius > 0f && frame.headphonesAlpha > 0.005f && headphonesGeom != null) {
+        if (hp.radius > 0f && frame.headphonesAlpha > 0.005f && earphonesGeom != null) {
+            glActiveTexture(GL_TEXTURE0)
+            glBindTexture(GL_TEXTURE_2D, earphonesTexId)
             glEnable(GL_CULL_FACE)
             if (frame.headphonesAlpha < 0.995f) {
                 glEnable(GL_BLEND)
@@ -337,13 +389,15 @@ internal class Unpack3DRenderer(
             } else {
                 glDisable(GL_BLEND)
             }
-            drawPart(headphonesGeom!!, hp, partId = 2)
+            drawPart(earphonesGeom!!, hp, partId = 2)
             glDisable(GL_BLEND)
         }
 
-        // 3D Faceted Metallic Silver Melodrift Compass Star.
+        // Tripo 3D Forged Sterling-Silver Melodrift Compass Star Logo.
         val star = frame.star
         if (star.radius > 0f && frame.starAlpha > 0.005f && starGeom != null) {
+            glActiveTexture(GL_TEXTURE0)
+            glBindTexture(GL_TEXTURE_2D, logoTexId)
             glEnable(GL_CULL_FACE)
             if (frame.starAlpha < 0.995f) {
                 glEnable(GL_BLEND)
@@ -359,15 +413,37 @@ internal class Unpack3DRenderer(
         glBindVertexArray(0)
         glDisable(GL_DEPTH_TEST)
 
-        // 3. Soft additive optical core flash during headphones -> star transformation.
-        if (frame.coreFlash > 0.005f) {
-            val flareR = max(frame.star.radius, frame.headphones.radius) * 1.45f
-            val flareX = if (frame.star.radius > 0f) frame.star.x else width * 0.5f
-            val flareY = if (frame.star.radius > 0f) frame.star.y else height * 0.4f
-            drawOverlay(flareX, flareY, flareR, flareR, 2f + frame.coreFlash, additive = true)
+        // 3. Soft additive optical core flash during earphones -> 3D logo transform + 3D-tracked jewel core glow.
+        val isFlash = frame.coreFlash > 0.08f
+        val coreIntensity = max(frame.coreFlash, frame.starAlpha * 0.36f * frame.starReach)
+        if (coreIntensity > 0.005f) {
+            val flareR = if (isFlash) {
+                max(frame.star.radius, frame.headphones.radius) * 1.45f
+            } else {
+                frame.star.radius * 0.50f
+            }
+            val flareX: Float
+            val flareY: Float
+            if (isFlash || frame.star.radius <= 0f) {
+                flareX = if (frame.star.radius > 0f) frame.star.x else width * 0.5f
+                flareY = if (frame.star.radius > 0f) frame.star.y else height * 0.4f
+            } else if (usingTripo) {
+                val hy = -0.203f * frame.starReach
+                val r = frame.star.rotation
+                val wx = r[3] * hy
+                val wy = r[4] * hy
+                val wz = r[5] * hy
+                val k = frame.star.radius / max(0.25f, 1f - wz * frame.star.radius / frame.focal)
+                flareX = frame.star.x + k * wx
+                flareY = frame.star.y - k * wy
+            } else {
+                flareX = frame.star.x
+                flareY = frame.star.y
+            }
+            drawOverlay(flareX, flareY, flareR, flareR, 2f + coreIntensity, additive = true)
         }
 
-        // 4. Luminous pulsing pearl-silver zipper drag dot & expanding ripple.
+        // 4. Luminous pulsing pearl-silver tear dot & expanding ripple.
         if (frame.dotRadius > 0f) {
             val dotBox = frame.dotRadius * 6.6f
             drawOverlay(frame.dotX, frame.dotY, dotBox, dotBox, frame.pulse, additive = false)
@@ -395,8 +471,8 @@ internal class Unpack3DRenderer(
         glUniform2f(uQuadScreen, width.toFloat(), height.toFloat())
         glUniform4f(uQuadRect, x, y, w, h)
         glUniform1f(uQuadPulse, phase)
-        // Pearl-silver dot tint matching Melodrift's monochrome obsidian/chrome aesthetic.
-        glUniform3f(uQuadDotColor, 0.92f, 0.94f, 0.98f)
+        // Pearl-silver dot with subtle holographic ice-blue undertone.
+        glUniform3f(uQuadDotColor, 0.88f, 0.94f, 1.0f)
         if (phase < 0f) {
             val focus = if (frame.headphones.radius > 0f) frame.headphones else frame.bag
             val spread = max(1f, focus.radius / kotlin.math.sqrt(max(0.5f, frame.squash)))
@@ -410,20 +486,22 @@ internal class Unpack3DRenderer(
         ready = false
         bagGeom?.release()
         stripGeom?.release()
-        headphonesGeom?.release()
+        earphonesGeom?.release()
         starGeom?.release()
         bagGeom = null
         stripGeom = null
-        headphonesGeom = null
+        earphonesGeom = null
         starGeom = null
         if (emptyVao != 0) {
             glDeleteVertexArrays(1, intArrayOf(emptyVao), 0)
             emptyVao = 0
         }
-        if (printTexId != 0) {
-            glDeleteTextures(1, intArrayOf(printTexId), 0)
-            printTexId = 0
-        }
+        val textures = intArrayOf(printTexId, pouchTexId, earphonesTexId, logoTexId).filter { it != 0 }.toIntArray()
+        if (textures.isNotEmpty()) glDeleteTextures(textures.size, textures, 0)
+        printTexId = 0
+        pouchTexId = 0
+        earphonesTexId = 0
+        logoTexId = 0
         if (modelProg != 0) {
             glDeleteProgram(modelProg)
             modelProg = 0
@@ -476,26 +554,43 @@ internal class Unpack3DRenderer(
         return prog
     }
 
-    private class GlGeometry(mesh: Unpack3DMesh) {
+    private class GlGeometry(
+        vertices: FloatArray,
+        indicesShort: ShortArray?,
+        indicesInt: IntArray?,
+    ) {
         private val ids = IntArray(3)
-        private val indexCount = mesh.indices.size
+        private val indexCount = indicesShort?.size ?: indicesInt!!.size
+        private val indexType = if (indicesShort != null) GL_UNSIGNED_SHORT else GL_UNSIGNED_INT
+
+        companion object {
+            fun fromPacked(mesh: Unpack3DAssets.PackedMesh) = GlGeometry(mesh.vertices, mesh.indicesShort, null)
+            fun fromMesh(mesh: Unpack3DMesh) = GlGeometry(mesh.vertices, null, mesh.indices)
+        }
 
         init {
             glGenVertexArrays(1, ids, 0)
             glGenBuffers(2, ids, 1)
             glBindVertexArray(ids[0])
 
-            val vBytes = mesh.vertices.size * 4
+            val vBytes = vertices.size * 4
             val vBuf = ByteBuffer.allocateDirect(vBytes).order(ByteOrder.nativeOrder()).asFloatBuffer()
-            vBuf.put(mesh.vertices).flip()
+            vBuf.put(vertices).flip()
             glBindBuffer(GL_ARRAY_BUFFER, ids[1])
             glBufferData(GL_ARRAY_BUFFER, vBytes, vBuf, GL_STATIC_DRAW)
 
-            val iBytes = mesh.indices.size * 4
-            val iBuf = ByteBuffer.allocateDirect(iBytes).order(ByteOrder.nativeOrder()).asIntBuffer()
-            iBuf.put(mesh.indices).flip()
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ids[2])
-            glBufferData(GL_ELEMENT_ARRAY_BUFFER, iBytes, iBuf, GL_STATIC_DRAW)
+            if (indicesShort != null) {
+                val iBytes = indicesShort.size * 2
+                val iBuf = ByteBuffer.allocateDirect(iBytes).order(ByteOrder.nativeOrder()).asShortBuffer()
+                iBuf.put(indicesShort).flip()
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER, iBytes, iBuf, GL_STATIC_DRAW)
+            } else {
+                val iBytes = indicesInt!!.size * 4
+                val iBuf = ByteBuffer.allocateDirect(iBytes).order(ByteOrder.nativeOrder()).asIntBuffer()
+                iBuf.put(indicesInt).flip()
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER, iBytes, iBuf, GL_STATIC_DRAW)
+            }
 
             val stride = Unpack3DMesh.STRIDE * 4
             glEnableVertexAttribArray(0)
@@ -509,7 +604,7 @@ internal class Unpack3DRenderer(
 
         fun draw() {
             glBindVertexArray(ids[0])
-            glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0)
+            glDrawElements(GL_TRIANGLES, indexCount, indexType, 0)
         }
 
         fun release() {

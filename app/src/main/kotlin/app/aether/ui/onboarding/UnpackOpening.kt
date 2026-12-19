@@ -79,11 +79,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * First-install interactive opening: uses real-time OpenGL ES 3.0 3D meshes (matte black & brushed
- * silver headphones pouch that orbits in 3D and tears open, wired over-ear headphones with a
- * flexible 3D braided cable & 3.5mm TRS jack that tumble out and bounce on the floor light pool,
- * then morph into a live interactive 3D faceted silver Melodrift compass star), with a Compose
- * Canvas fallback if GLES 3.0 is unavailable.
+ * First-install interactive opening: uses real-time OpenGL ES 3.0 rendering of Tripo Studio HD v2.5
+ * 3D models (holographic silver-iridescent headphone pouch that orbits in 3D and tears open along
+ * the top strip, fully wired in-ear earphones with braided cable & 3.5mm gold TRS jack that tumble
+ * out and bounce on the floor light pool, then transform into an interactive forged sterling-silver
+ * 3D Melodrift compass star logo), with a Compose Canvas fallback if GLES 3.0 is unavailable.
  */
 @Composable
 fun UnpackOpening(
@@ -201,7 +201,7 @@ private fun Unpack3DStage(
         ) {
             if (!opening && hintAlpha > 0.01f) {
                 Txt(
-                    text = "Drag the silver dot to open · spin the pouch",
+                    text = "Drag the glowing dot to open · spin the pouch",
                     style = Type.Meta.copy(fontSize = 14.sp),
                     color = Ink.Grey,
                     align = TextAlign.Center,

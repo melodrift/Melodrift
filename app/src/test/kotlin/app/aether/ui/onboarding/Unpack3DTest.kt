@@ -1,5 +1,6 @@
 package app.aether.ui.onboarding
 
+import java.io.File
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.max
@@ -108,6 +109,82 @@ class Unpack3DTest {
             m.advance(1000f / 120f, animate = true)
         }
         assertTrue(landings >= 2, "expected multiple floor contacts, got $landings")
+    }
+
+    @Test
+    fun packedTripoAssetsAreValidAndSupportBouncePhysics() {
+        val assetDir = File("src/main/assets/unpack").takeIf { it.isDirectory }
+            ?: File("app/src/main/assets/unpack")
+        assertTrue(assetDir.isDirectory, "unpack asset directory exists at ${assetDir.absolutePath}")
+
+        val names = listOf("pouch_body.m3d", "pouch_strip.m3d", "earphones.m3d", "logo.m3d")
+        val decoded = names.associateWith { Unpack3DAssets.decodeM3d(File(assetDir, it).readBytes()) }
+
+        for ((name, mesh) in decoded) {
+            val vertCount = mesh.vertices.size / Unpack3DMesh.STRIDE
+            assertTrue(vertCount in 100..65535, "$name vertCount=$vertCount")
+            assertEquals(0, mesh.indicesShort.size % 3, "$name indices divisible by 3")
+            for (rawIdx in mesh.indicesShort) {
+                val idx = rawIdx.toInt() and 0xFFFF
+                assertTrue(idx in 0 until vertCount, "$name index $idx out of bounds")
+            }
+            for (i in 0 until vertCount) {
+                val p = i * Unpack3DMesh.STRIDE
+                for (k in 0 until Unpack3DMesh.STRIDE) {
+                    assertTrue(mesh.vertices[p + k].isFinite(), "$name vertex $i[$k] finite")
+                }
+                val nx = mesh.vertices[p + 3]
+                val ny = mesh.vertices[p + 4]
+                val nz = mesh.vertices[p + 5]
+                val len = sqrt(nx * nx + ny * ny + nz * nz)
+                assertTrue(len > 0.9f && len < 1.1f, "$name vertex $i normal len=$len")
+            }
+        }
+
+        val pouchBody = decoded.getValue("pouch_body.m3d")
+        val pouchStrip = decoded.getValue("pouch_strip.m3d")
+        assertEquals(Unpack3DMotion.SEAM, pouchBody.seamY, 0.002f)
+        assertEquals(Unpack3DMotion.SEAM, pouchStrip.seamY, 0.002f)
+
+        val earphones = decoded.getValue("earphones.m3d")
+        assertTrue(earphones.supportPoints.size >= 30)
+        assertEquals(0, earphones.supportPoints.size % 3)
+
+        val m = Unpack3DMotion(dp = 1f)
+        m.setTripoSupport(earphones.supportPoints, tripoPouch = true)
+        val f = Unpack3DMotion.Frame()
+        m.resize(412, 829)
+        m.layout(300f, 178f)
+        m.open()
+        m.advance(350f + Unpack3DMotion.POUR_MS, animate = true)
+        var landings = 0
+        var grounded = false
+        val pts = earphones.supportPoints
+        while (m.introTime() < 0f && m.torn() >= 0.99f) {
+            m.sample(f)
+            if (f.headphones.radius > 0f && f.morphConverge == 0f && f.contact > 0f) {
+                val r = f.headphones.rotation
+                var bottom = 0f
+                var i = 0
+                while (i + 2 < pts.size) {
+                    val wy = r[1] * pts[i] + r[4] * pts[i + 1] + r[7] * pts[i + 2]
+                    val denom = (1f + f.taper * wy).coerceAtLeast(0.35f)
+                    bottom = max(bottom, -wy * f.squash / denom)
+                    i += 3
+                }
+                val gap = (f.floor - f.headphones.y) / f.headphones.radius - bottom
+                assertTrue(gap > -0.04f, "Tripo earphones penetrated floor: $gap")
+                if (f.contact >= 0.99f && !grounded) landings++
+                grounded = f.contact >= 0.99f
+            }
+            m.advance(1000f / 120f, animate = true)
+        }
+        assertTrue(landings >= 2, "expected multiple floor contacts on Tripo earphones, got $landings")
+
+        for (tex in listOf("pouch_tex.jpg", "earphones_tex.jpg", "logo_tex.jpg")) {
+            val fTex = File(assetDir, tex)
+            assertTrue(fTex.isFile && fTex.length() > 1024L, "$tex present and non-empty")
+        }
     }
 
     @Test
