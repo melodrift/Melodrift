@@ -23,6 +23,7 @@ import android.opengl.GLUtils
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
@@ -103,6 +104,7 @@ internal class Unpack3DRenderer(
             } catch (e: Throwable) {
                 releaseGlInternal()
                 val msg = e.message ?: e::class.java.simpleName
+                Log.e("MelodriftUnpack3D", "GLES3 unpack failed, falling back to Canvas: $msg", e)
                 Handler(Looper.getMainLooper()).post { onError(msg) }
             }
         }
@@ -151,7 +153,9 @@ internal class Unpack3DRenderer(
         val version = IntArray(2)
         check(EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) { "EGL init failed" }
 
-        val config = chooseConfig(samples = 4) ?: chooseConfig(samples = 0)
+        val config = chooseConfig(samples = 4, renderableBit = 0x0040)
+            ?: chooseConfig(samples = 0, renderableBit = 0x0040)
+            ?: chooseConfig(samples = 0, renderableBit = EGL14.EGL_OPENGL_ES2_BIT)
             ?: error("No compatible GLES3 EGLConfig")
         val ctxAttrs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
         eglContext = EGL14.eglCreateContext(eglDisplay, config, EGL14.EGL_NO_CONTEXT, ctxAttrs, 0)
@@ -164,10 +168,10 @@ internal class Unpack3DRenderer(
         EGL14.eglSwapInterval(eglDisplay, 1)
     }
 
-    private fun chooseConfig(samples: Int): EGLConfig? {
+    private fun chooseConfig(samples: Int, renderableBit: Int): EGLConfig? {
         val attrs = if (samples > 0) {
             intArrayOf(
-                EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT_KHR
+                EGL14.EGL_RENDERABLE_TYPE, renderableBit,
                 EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
                 EGL14.EGL_RED_SIZE, 8,
                 EGL14.EGL_GREEN_SIZE, 8,
@@ -180,7 +184,7 @@ internal class Unpack3DRenderer(
             )
         } else {
             intArrayOf(
-                EGL14.EGL_RENDERABLE_TYPE, 0x0040,
+                EGL14.EGL_RENDERABLE_TYPE, renderableBit,
                 EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
                 EGL14.EGL_RED_SIZE, 8,
                 EGL14.EGL_GREEN_SIZE, 8,
@@ -227,7 +231,9 @@ internal class Unpack3DRenderer(
         emptyVao = vaoArr[0]
 
         val needsFoil = synchronized(motion) { motion.needsFoil() }
-        val bundle = runCatching { Unpack3DAssets.loadBundle(context, loadPouch = needsFoil) }.getOrNull()
+        val bundle = runCatching { Unpack3DAssets.loadBundle(context, loadPouch = needsFoil) }
+            .onFailure { Log.e("MelodriftUnpack3D", "Failed to load Tripo M3D1 bundle, using procedural meshes", it) }
+            .getOrNull()
         if (bundle != null) {
             try {
                 usingTripo = true

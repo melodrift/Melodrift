@@ -229,6 +229,25 @@ class Unpack3DTest {
     }
 
     @Test
+    fun shadersStartWithVersion300EsAndAvoidUnsafePow() {
+        val shaders = listOf(
+            "VERTEX" to Unpack3DShaders.VERTEX,
+            "FRAGMENT" to Unpack3DShaders.FRAGMENT,
+            "QUAD" to Unpack3DShaders.QUAD,
+            "OVERLAY" to Unpack3DShaders.OVERLAY,
+        )
+        for ((name, src) in shaders) {
+            assertTrue(
+                src.startsWith("#version 300 es\n"),
+                "$name must start directly with '#version 300 es\\n' per GLSL ES 3.00 §3.3",
+            )
+            assertFalse(src.contains("pow(0"), "$name must not call pow with zero base")
+            assertFalse(src.contains("pow(max(0.0,"), "$name must not call pow(max(0.0, ...))")
+            assertFalse(src.contains("pow(min("), "$name must not call pow(min(...))")
+        }
+    }
+
+    @Test
     fun reducedMotionSettlesDirectlyToRevealedStar() {
         val m = Unpack3DMotion(dp = 1f)
         val f = Unpack3DMotion.Frame()
