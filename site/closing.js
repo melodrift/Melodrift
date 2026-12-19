@@ -259,7 +259,7 @@ export function initClosingBand() {
           delete copyBtn.dataset.copied;
         }, 1800);
       } catch {
-        copyLabel.textContent = '7f421e79…';
+        copyLabel.textContent = 'b59bd585…';
       }
     });
   }
@@ -267,7 +267,7 @@ export function initClosingBand() {
   // Live UTC studio telemetry readout (ticks once a minute).
   if (clockEl) {
     const tickClock = () => {
-      clockEl.textContent = `${new Date().toISOString().slice(11, 16)} UTC · EDITION 3.15.25`;
+      clockEl.textContent = `${new Date().toISOString().slice(11, 16)} UTC · EDITION 3.15.26`;
     };
     tickClock();
     window.setInterval(tickClock, 30000);
